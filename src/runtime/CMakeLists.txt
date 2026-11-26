@@ -31,6 +31,7 @@ set(PLATFORM_HEADERS
 )
 set(PLATFORM_SOURCES
     platform/fileio/fileio.cpp
+    platform/input/input.cpp
     platform/input/input_state.cpp
     platform/window/window.cpp
 )

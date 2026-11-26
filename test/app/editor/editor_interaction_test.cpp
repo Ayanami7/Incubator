@@ -28,7 +28,7 @@ namespace
                          EditorTest::setSharedEditorScene(app, editor, false);
                          first = app.scene().entities()[0].id;
                          second = app.scene().entities()[1].id;
-                         editor.select({});
+                         editor.controller().select({});
                          enableGlfwCallbacks(static_cast<GLFWwindow*>(app.window().getNativeHandle()));
                      },
                      [&](auto& app, const auto&) {
@@ -77,15 +77,15 @@ namespace
                              }
                          }
                      },
-                     [&](auto& app) { editor.cancelInteraction(app); },
+                     [&](auto& app) { editor.controller().cancelInteraction(app); },
                      [&](auto& app, auto extent, const auto& input) {
                          editor.input(app, extent, input);
                          if (issued && ((stage % 2 == 0 && input.select.pressed) || (stage % 2 == 1 && input.select.released)))
                          {
-                             if (stage == 1) EXPECT_EQ(editor.selected(), first);
-                             if (stage == 3) EXPECT_EQ(editor.selected(), second);
-                             if (stage == 5) { EXPECT_FALSE(editor.selected().valid()); editor.select(first); }
-                             if (stage == 6 || stage == 7) { EXPECT_TRUE(input.captureMouse && editor.selected() == first); }
+                             if (stage == 1) EXPECT_EQ(editor.controller().selected(), first);
+                             if (stage == 3) EXPECT_EQ(editor.controller().selected(), second);
+                             if (stage == 5) { EXPECT_FALSE(editor.controller().selected().valid()); editor.controller().select(first); }
+                             if (stage == 6 || stage == 7) { EXPECT_TRUE(input.captureMouse && editor.controller().selected() == first); }
                              issued = false;
                              if (++stage == 8)
                              {
@@ -96,8 +96,8 @@ namespace
                                  const auto press = makeViewportInput(reg, screenPos, false, true, true, false);
                                  const auto held = makeViewportInput(reg, screenPos, false, false, true, false);
                                  const auto release = makeViewportInput(reg, screenPos, false, false, false, true);
-                                 const auto preserved = [&] { EXPECT_EQ(editor.selected(), first); };
-                                 editor.select(first);
+                                 const auto preserved = [&] { EXPECT_EQ(editor.controller().selected(), first); };
+                                 editor.controller().select(first);
 
                                  auto outsidePress = press;
                                  outsidePress.captureMouse = true;
@@ -126,33 +126,33 @@ namespace
                                      editor.input(app, extent, cam);
                                      editor.input(app, extent, release);
                                      preserved();
-                                     editor.cancelInteraction(app);
+                                     editor.controller().cancelInteraction(app);
                                  }
                                  editor.input(app, extent, press);
-                                 editor.cancelInteraction(app);
+                                 editor.controller().cancelInteraction(app);
                                  editor.input(app, extent, release);
                                  preserved();
 
                                  for (float dpi : {1.0f, 1.5f, 2.0f})
                                  {
-                                     editor.select(first);
+                                     editor.controller().select(first);
                                      const Render::FrameExtent pixels{uint32_t(extent.width * dpi),
                                                                       uint32_t(extent.height * dpi)};
                                      editor.input(app, pixels, press);
                                      editor.input(app, pixels, release);
-                                     EXPECT_EQ(editor.selected(), second);
+                                     EXPECT_EQ(editor.controller().selected(), second);
                                  }
-                                 editor.select(first);
+                                 editor.controller().select(first);
                                  editor.input(app, extent, press);
-                                 EXPECT_FALSE(editor.load(app, "missing-scene.json"));
-                                 EXPECT_EQ(editor.selected(), first);
+                                 EXPECT_FALSE(editor.controller().load(app, "missing-scene.json"));
+                                 EXPECT_EQ(editor.controller().selected(), first);
                                  editor.input(app, extent, release);
-                                 EXPECT_EQ(editor.selected(), second);
+                                 EXPECT_EQ(editor.controller().selected(), second);
                                  editor.input(app, extent, press);
-                                 EXPECT_TRUE(editor.load(app, "assets/scenes/mixed.json"));
-                                 EXPECT_FALSE(editor.selected().valid());
+                                 EXPECT_TRUE(editor.controller().load(app, "assets/scenes/mixed.json"));
+                                 EXPECT_FALSE(editor.controller().selected().valid());
                                  editor.input(app, extent, release);
-                                 EXPECT_FALSE(editor.selected().valid());
+                                 EXPECT_FALSE(editor.controller().selected().valid());
                                  app.requestExit();
                              }
                          }
@@ -204,7 +204,7 @@ namespace
              [&](auto& app) {
                  auto* sceneList = app.sceneDrawList();
                  const int beforeVtx = sceneList ? sceneList->VtxBuffer.Size : 0;
-                 if (frame == 4) editor->select(target);
+                 if (frame == 4) editor->controller().select(target);
                  else if (frame == 5)
                  {
                      auto pose = app.scene().find(target)->transform;
@@ -213,13 +213,13 @@ namespace
                      pose.setScale(pose.scale() * glm::vec3(1.25f, 0.9f, 1.15f));
                      ASSERT_TRUE(app.scene().setTransform(target, pose));
                  }
-                 else if (frame == 6) { auto cam = app.scene().camera(); cam.setPosition(cam.position() + glm::vec3(0.8f, 0.4f, -0.8f)); app.scene().setCamera(cam); editor->beginOpen(); }
-                 else if (frame == 7) { editor->cancelFileAction(); ASSERT_TRUE(app.scene().setVisible(target, false)); }
+                 else if (frame == 6) { auto cam = app.scene().camera(); cam.setPosition(cam.position() + glm::vec3(0.8f, 0.4f, -0.8f)); app.scene().setCamera(cam); editor->controller().beginOpen(); }
+                 else if (frame == 7) { editor->controller().cancelFileAction(); ASSERT_TRUE(app.scene().setVisible(target, false)); }
                  else if (frame == 8) { ASSERT_TRUE(app.scene().setVisible(target, true)); glfwSetWindowSize(static_cast<GLFWwindow*>(app.window().getNativeHandle()), 1024, 640); }
                  else if (frame == 10)
                  {
-                     editor->deleteSelected(app);
-                     ASSERT_TRUE(editor->save(app, "overlay-saved.json"));
+                     editor->controller().deleteSelected(app);
+                     ASSERT_TRUE(editor->controller().save(app, "overlay-saved.json"));
                      std::ifstream file("overlay-saved.json");
                      const std::string json((std::istreambuf_iterator<char>(file)), {});
                      EXPECT_TRUE(json.find("selected") == std::string::npos && json.find("overlay") == std::string::npos);
@@ -230,21 +230,21 @@ namespace
                  if (frame == 3 || frame == 7 || frame == 10)
                  {
                      EXPECT_EQ(afterVtx, beforeVtx);
-                     if (frame == 7) EXPECT_EQ(editor->selected(), target);
-                     if (frame == 10) EXPECT_FALSE(editor->selected().valid());
+                     if (frame == 7) EXPECT_EQ(editor->controller().selected(), target);
+                     if (frame == 10) EXPECT_FALSE(editor->controller().selected().valid());
                  }
                  else if (frame == 4 || frame == 5 || frame == 6)
                  {
                      ASSERT_NE(sceneList, nullptr);
                      EXPECT_GT(afterVtx, beforeVtx);
-                     EXPECT_FALSE(Editor::projectSelectionBox(app.scene(), editor->selected(), app.sceneExtent(), app.viewportRegion()).empty());
+                     EXPECT_FALSE(Editor::projectSelectionBox(app.scene(), editor->controller().selected(), app.sceneExtent(), app.viewportRegion()).empty());
                  }
                  const auto counts = Render::Detail::RendererReviewAccess::resourceCounts(app.renderer());
                  EXPECT_TRUE(counts.meshes == baseline.meshes && counts.textures == baseline.textures && counts.materials == baseline.materials);
                  previous = app.renderer().prepareSceneTarget(app.sceneExtent());
                  glfwWaitEventsTimeout(0.04);
              },
-             [editor](auto& app) { editor->cancelInteraction(app); },
+             [editor](auto& app) { editor->controller().cancelInteraction(app); },
              [editor](auto& app, auto extent, const auto& input) { editor->input(app, extent, input); },
              [editor](auto& app) { editor->layout(app); }});
         cleanValidation();
@@ -268,13 +268,13 @@ namespace
             {[&](auto& app) {
                  // 验证旧 JSON v1（无 name 字段）可兼容加载且不保留选择。
                  editor.initialize(app, "assets/scenes/mixed.json");
-                 EXPECT_FALSE(editor.selected().valid());
+                 EXPECT_FALSE(editor.controller().selected().valid());
                  EditorTest::setSharedEditorScene(app, editor, false);
                  first = app.scene().entities()[0].id;
                  second = app.scene().entities()[1].id;
                  sharedModel = app.scene().find(first)->model;
                  EXPECT_EQ(app.scene().find(second)->model, sharedModel);
-                 editor.select({});
+                 editor.controller().select({});
                  enableGlfwCallbacks(static_cast<GLFWwindow*>(app.window().getNativeHandle()));
              },
              [&](auto& app, const auto&) {
@@ -321,21 +321,21 @@ namespace
                  if (stage == 2)
                  {
                      // 独家边界 #2：通过 Properties Duplicate 按钮与 duplicateSelected 共享底层 PreparedModel 且 0 GPU 上传。
-                     uiCopy = editor.selected();
+                     uiCopy = editor.controller().selected();
                      ASSERT_NE(uiCopy, first);
                      EXPECT_EQ(app.scene().find(uiCopy)->model, sharedModel);
                      stage = 3;
                  }
                  else if (stage == 3)
                  {
-                     editor.select(first);
+                     editor.controller().select(first);
                      ASSERT_TRUE(app.scene().setName(first, "主实例 ##"));
                      ASSERT_TRUE(app.scene().setVisible(first, false));
                      opensBeforeDuplicate = state->opens;
                      uploadsBeforeDuplicate = count("Uploaded mesh:");
-                     copy = editor.duplicateSelected(app);
+                     copy = editor.controller().duplicateSelected(app);
                      ASSERT_TRUE(copy.valid() && copy != first);
-                     EXPECT_EQ(editor.selected(), copy);
+                     EXPECT_EQ(editor.controller().selected(), copy);
                      EXPECT_EQ(app.scene().find(copy)->name, "主实例 ## 副本");
                      EXPECT_EQ(app.scene().find(copy)->model, sharedModel);
                      EXPECT_FALSE(app.scene().find(copy)->visible);
@@ -347,29 +347,29 @@ namespace
                  }
                  else if (stage == 6)
                  {
-                     ASSERT_EQ(editor.selected(), second);
-                     editor.deleteSelected(app);
-                     EXPECT_TRUE(!editor.selected().valid() && app.scene().find(second) == nullptr);
-                     ASSERT_TRUE(editor.save(app, "multi-instance-saved.json"));
-                     ASSERT_TRUE(editor.load(app, "multi-instance-saved.json"));
-                     EXPECT_FALSE(editor.selected().valid());
+                     ASSERT_EQ(editor.controller().selected(), second);
+                     editor.controller().deleteSelected(app);
+                     EXPECT_TRUE(!editor.controller().selected().valid() && app.scene().find(second) == nullptr);
+                     ASSERT_TRUE(editor.controller().save(app, "multi-instance-saved.json"));
+                     ASSERT_TRUE(editor.controller().load(app, "multi-instance-saved.json"));
+                     EXPECT_FALSE(editor.controller().selected().valid());
                      ASSERT_EQ(app.scene().entities().size(), 3u);
                      const auto& es = app.scene().entities();
                      EXPECT_TRUE(es[1].model == sharedModel && es[2].model == sharedModel &&
                                  count("Uploaded mesh:") == uploadsBeforeDuplicate);
-                     ASSERT_TRUE(editor.load(app, "assets/scenes/mixed.json"));
-                     EXPECT_TRUE(!editor.selected().valid() && app.scene().entities().size() == 2u);
+                     ASSERT_TRUE(editor.controller().load(app, "assets/scenes/mixed.json"));
+                     EXPECT_TRUE(!editor.controller().selected().valid() && app.scene().entities().size() == 2u);
                      app.requestExit();
                  }
              },
-             [&](auto& app) { editor.cancelInteraction(app); },
+             [&](auto& app) { editor.controller().cancelInteraction(app); },
              [&](auto& app, auto extent, const auto& input) {
                  editor.input(app, extent, input);
                  if (issued && (((stage == 0 || stage == 4) && input.select.pressed) ||
                                 ((stage == 1 || stage == 5) && input.select.released)))
                  {
-                     if (stage == 1) EXPECT_EQ(editor.selected(), first);
-                     if (stage == 5) EXPECT_EQ(editor.selected(), second);
+                     if (stage == 1) EXPECT_EQ(editor.controller().selected(), first);
+                     if (stage == 5) EXPECT_EQ(editor.controller().selected(), second);
                      ++stage;
                      issued = false;
                  }
@@ -554,20 +554,20 @@ namespace
             session.run({[&](auto& app) {
                              demo.initialize(app);
                              EditorTest::setSharedEditorScene(app, demo, false);
-                             const auto id = demo.selected();
+                             const auto id = demo.controller().selected();
                              const auto camPos = app.scene().camera().position();
                              App::UiInput in;
                              in.focusPressed = true;
                              in.captureKeyboard = true;
                              demo.input(app, {800, 600}, in);
                              EXPECT_EQ(app.scene().camera().position(), camPos);
-                             demo.select({});
-                             EXPECT_FALSE(demo.focusSelected(app, {800, 600}));
-                             demo.select(id);
+                             demo.controller().select({});
+                             EXPECT_FALSE(demo.controller().focusSelected(app, {800, 600}));
+                             demo.controller().select(id);
                              in.captureKeyboard = false;
                              demo.input(app, {800, 600}, in);
                              EXPECT_NE(app.scene().camera().position(), camPos);
-                             demo.resetCamera(app);
+                             demo.controller().resetCamera(app);
                              EXPECT_EQ(app.scene().camera().position(), glm::vec3(0, 0, 6));
                              const auto hooks = hookWindowCallbacks(static_cast<GLFWwindow*>(app.window().getNativeHandle()));
                              mouse = hooks.mouse; cursor = hooks.cursor; focus = hooks.focus;
@@ -614,7 +614,7 @@ namespace
                                      break;
                              }
                          },
-                         {}, [&](auto& app) { ++cancellations; demo.cancelInteraction(app); },
+                         {}, [&](auto& app) { ++cancellations; demo.controller().cancelInteraction(app); },
                          [&](auto& app, auto extent, const auto& input) { demo.input(app, extent, input); },
                          [&](auto& app) { app.sceneViewport("Scene"); region = app.viewportRegion(); }});
             EXPECT_EQ(frame, 18);
@@ -652,7 +652,7 @@ namespace
             session.run(
                 {[&](auto& app) {
                      editor.initialize(app, "assets/scenes/shadows.json");
-                     targetId = app.scene().entities().front().id; editor.select(targetId);
+                     targetId = app.scene().entities().front().id; editor.controller().select(targetId);
                      initialName = app.scene().find(targetId)->name; initialPos = app.scene().find(targetId)->transform.position();
                      initialLighting = app.scene().lighting(); initialClearColor = app.clearColor();
                      auto* h = static_cast<GLFWwindow*>(app.window().getNativeHandle());
@@ -673,19 +673,19 @@ namespace
                          case 2: case 5: ImGui::GetIO().AddKeyEvent(ImGuiKey_Enter, true); ++phase; break;
                          case 3: case 6: ImGui::GetIO().AddKeyEvent(ImGuiKey_Enter, false); ++phase; break;
                          case 4:
-                             EXPECT_TRUE(editor.canUndo() && app.scene().find(targetId)->name != initialName);
-                             ASSERT_TRUE(editor.undo(app));
+                             EXPECT_TRUE(editor.controller().canUndo() && app.scene().find(targetId)->name != initialName);
+                             ASSERT_TRUE(editor.controller().undo(app));
                              EXPECT_EQ(app.scene().find(targetId)->name, initialName);
                              ImGui::ActivateItemByID(itemId(props, idStr.c_str(), "##entity-name")); ++phase; break;
-                         case 7: EXPECT_FALSE(editor.canUndo()); scanItem(h, props, zeroSubId(props, "##position"), 8); break;
+                         case 7: EXPECT_FALSE(editor.controller().canUndo()); scanItem(h, props, zeroSubId(props, "##position"), 8); break;
                          case 8: hooks.mouse(h, 0, GLFW_PRESS, 0); ++phase; break;
                          case 9: hooks.cursor(h, foundX + 30.0, foundY); ++phase; break;
-                         case 10: hooks.cursor(h, foundX + 70.0, foundY); EXPECT_FALSE(editor.canUndo()); ++phase; break;
+                         case 10: hooks.cursor(h, foundX + 70.0, foundY); EXPECT_FALSE(editor.controller().canUndo()); ++phase; break;
                          case 11: hooks.mouse(h, 0, GLFW_RELEASE, 0); ++phase; break;
                          case 12:
                              ASSERT_NE(app.scene().find(targetId)->transform.position(), initialPos);
-                             ASSERT_TRUE(editor.undo(app));
-                             EXPECT_TRUE(app.scene().find(targetId)->transform.position() == initialPos && !editor.canUndo());
+                             ASSERT_TRUE(editor.controller().undo(app));
+                             EXPECT_TRUE(app.scene().find(targetId)->transform.position() == initialPos && !editor.controller().canUndo());
                              ++phase; break;
                          case 13: scanItem(h, props, itemId(props, "##background", "##ColorButton"), 14); break;
                          case 14: case 24: hooks.mouse(h, 0, GLFW_PRESS, 0); ++phase; break;
@@ -699,30 +699,30 @@ namespace
                              }
                              break;
                          case 17: case 27: hooks.mouse(h, 0, GLFW_PRESS, 0); ++phase; break;
-                         case 18: case 28: hooks.cursor(h, foundX + 60.0, foundY + 50.0); EXPECT_FALSE(editor.canUndo()); ++phase; break;
+                         case 18: case 28: hooks.cursor(h, foundX + 60.0, foundY + 50.0); EXPECT_FALSE(editor.controller().canUndo()); ++phase; break;
                          case 19: case 29: hooks.mouse(h, 0, GLFW_RELEASE, 0); ++phase; break;
                          case 20: case 30: ImGui::GetIO().AddKeyEvent(ImGuiKey_Escape, true); ++phase; break;
                          case 21: case 31: ImGui::GetIO().AddKeyEvent(ImGuiKey_Escape, false); ++phase; break;
                          case 22:
-                             ASSERT_NE(app.clearColor(), initialClearColor); ASSERT_TRUE(editor.undo(app));
-                             EXPECT_TRUE(app.clearColor() == initialClearColor && !editor.canUndo()); ++phase; break;
+                             ASSERT_NE(app.clearColor(), initialClearColor); ASSERT_TRUE(editor.controller().undo(app));
+                             EXPECT_TRUE(app.clearColor() == initialClearColor && !editor.controller().canUndo()); ++phase; break;
                          case 23: scanItem(h, props, itemId(props, "##lightColor", "##ColorButton"), 24); break;
                          case 32:
-                             ASSERT_NE(app.scene().lighting().color, initialLighting.color); ASSERT_TRUE(editor.undo(app));
-                             EXPECT_TRUE(app.scene().lighting().color == initialLighting.color && !editor.canUndo()); ++phase; break;
+                             ASSERT_NE(app.scene().lighting().color, initialLighting.color); ASSERT_TRUE(editor.controller().undo(app));
+                             EXPECT_TRUE(app.scene().lighting().color == initialLighting.color && !editor.controller().canUndo()); ++phase; break;
                          case 33: scanItem(h, props, props->GetID("##intensity"), 34); break;
                          case 34: hooks.mouse(h, 0, GLFW_PRESS, 0); ++phase; break;
-                         case 35: hooks.cursor(h, double(props->WorkRect.Min.x + 120.0f), foundY); EXPECT_FALSE(editor.canUndo()); ++phase; break;
-                         case 36: EXPECT_NE(app.scene().lighting().intensity, initialLighting.intensity); EXPECT_FALSE(editor.canUndo()); hooks.focus(h, GLFW_FALSE); ++phase; break;
+                         case 35: hooks.cursor(h, double(props->WorkRect.Min.x + 120.0f), foundY); EXPECT_FALSE(editor.controller().canUndo()); ++phase; break;
+                         case 36: EXPECT_NE(app.scene().lighting().intensity, initialLighting.intensity); EXPECT_FALSE(editor.controller().canUndo()); hooks.focus(h, GLFW_FALSE); ++phase; break;
                          case 37: EXPECT_FLOAT_EQ(app.scene().lighting().intensity, initialLighting.intensity); hooks.mouse(h, 0, GLFW_RELEASE, 0); hooks.focus(h, GLFW_TRUE); ++phase; break;
                          case 38:
                              EXPECT_FLOAT_EQ(app.scene().lighting().intensity, initialLighting.intensity);
-                             EXPECT_FALSE(editor.canUndo()); phase = 99; app.requestExit(); break;
+                             EXPECT_FALSE(editor.controller().canUndo()); phase = 99; app.requestExit(); break;
                      }
                  },
-                 [&](auto& app) { editor.ui(app); }, [&](auto& app) { editor.cancelInteraction(app); },
+                 [&](auto& app) { editor.ui(app); }, [&](auto& app) { editor.controller().cancelInteraction(app); },
                  [&](auto& app, auto extent, const auto& input) { editor.input(app, extent, input); },
-                 [&](auto& app) { editor.layout(app); }, [&](auto& app) { editor.requestClose(app); }});
+                 [&](auto& app) { editor.layout(app); }, [&](auto& app) { editor.controller().requestClose(app); }});
             EXPECT_EQ(phase, 99);
         }
         {
@@ -736,7 +736,7 @@ namespace
                 {[&](auto& app) {
                      editor.initialize(app, "assets/scenes/mixed.json");
                      targetId = app.scene().entities().front().id;
-                     editor.select(targetId);
+                     editor.controller().select(targetId);
                      savedName = app.scene().find(targetId)->name;
                      enableGlfwCallbacks(static_cast<GLFWwindow*>(app.window().getNativeHandle()));
                  },
@@ -760,7 +760,7 @@ namespace
                          case 3:
                              if (const auto* u = ImGui::FindWindowByName("Unsaved changes"); u && u->Active)
                              {
-                                 EXPECT_TRUE(editor.isDirty() && !app.scene().entities().empty());
+                                 EXPECT_TRUE(editor.controller().isDirty() && !app.scene().entities().empty());
                                  cancelDialog = true;
                                  ++step;
                              }
@@ -768,9 +768,9 @@ namespace
                          case 4:
                              if (const auto* u = ImGui::FindWindowByName("Unsaved changes"); !u || !u->Active)
                              {
-                                 EXPECT_TRUE(editor.isDirty() && !app.window().shouldClose() && editor.canUndo());
-                                 ASSERT_TRUE(editor.save(app, "pending-guard.json"));
-                                 EXPECT_FALSE(editor.isDirty());
+                                 EXPECT_TRUE(editor.controller().isDirty() && !app.window().shouldClose() && editor.controller().canUndo());
+                                 ASSERT_TRUE(editor.controller().save(app, "pending-guard.json"));
+                                 EXPECT_FALSE(editor.controller().isDirty());
                                  done = true;
                                  app.requestExit();
                              }
@@ -781,9 +781,9 @@ namespace
                      if (cancelDialog) { activateWindowButton("Unsaved changes", "Cancel"); cancelDialog = false; }
                      editor.ui(app);
                  },
-                 [&](auto& app) { editor.cancelInteraction(app); },
+                 [&](auto& app) { editor.controller().cancelInteraction(app); },
                  [&](auto& app, auto extent, const auto& input) { editor.input(app, extent, input); },
-                 [&](auto& app) { editor.layout(app); }, [&](auto& app) { editor.requestClose(app); }});
+                 [&](auto& app) { editor.layout(app); }, [&](auto& app) { editor.controller().requestClose(app); }});
             EXPECT_TRUE(done);
         }
         cleanValidation();
@@ -819,7 +819,7 @@ namespace
             {[&](auto& app) {
                  editor.initialize(app, "assets/scenes/shadows.json");
                  targetId = app.scene().entities().front().id;
-                 editor.select(targetId);
+                 editor.controller().select(targetId);
                  initialPos = app.scene().find(targetId)->transform.position();
                  hooks = hookWindowCallbacks(static_cast<GLFWwindow*>(app.window().getNativeHandle()));
              },
@@ -840,30 +840,30 @@ namespace
                      case 4: ImGui::GetIO().AddInputCharactersUTF8("X"); ++step; break;
                      case 5: ImGui::GetIO().AddKeyEvent(ImGuiKey_Enter, true); ++step; break;
                      case 6: ImGui::GetIO().AddKeyEvent(ImGuiKey_Enter, false); ++step; break;
-                     case 7: ImGui::SetWindowFocus("Objects"); EXPECT_TRUE(editor.canUndo()); injectCombo(ImGuiKey_Z, true); ++step; break;
+                     case 7: ImGui::SetWindowFocus("Objects"); EXPECT_TRUE(editor.controller().canUndo()); injectCombo(ImGuiKey_Z, true); ++step; break;
                      case 8: case 12: case 17: case 22: injectCombo(ImGuiKey_Z, false); ++step; break;
-                     case 9: EXPECT_TRUE(!editor.canUndo() && editor.canRedo()); injectCombo(ImGuiKey_Z, true, true); ++step; break;
+                     case 9: EXPECT_TRUE(!editor.controller().canUndo() && editor.controller().canRedo()); injectCombo(ImGuiKey_Z, true, true); ++step; break;
                      case 10: injectCombo(ImGuiKey_Z, false, true); ++step; break;
-                     case 11: EXPECT_TRUE(editor.canUndo() && !editor.canRedo()); injectCombo(ImGuiKey_Z, true); ++step; break;
-                     case 13: EXPECT_FALSE(editor.canUndo()); injectCombo(ImGuiKey_Y, true); ++step; break;
+                     case 11: EXPECT_TRUE(editor.controller().canUndo() && !editor.controller().canRedo()); injectCombo(ImGuiKey_Z, true); ++step; break;
+                     case 13: EXPECT_FALSE(editor.controller().canUndo()); injectCombo(ImGuiKey_Y, true); ++step; break;
                      case 14: injectCombo(ImGuiKey_Y, false); ++step; break;
-                     case 15: EXPECT_TRUE(editor.canUndo()); ImGui::ActivateItemByID(nameId); ++step; break;
+                     case 15: EXPECT_TRUE(editor.controller().canUndo()); ImGui::ActivateItemByID(nameId); ++step; break;
                      case 16: injectCombo(ImGuiKey_Z, true); ++step; break;
                      case 18: ImGui::GetIO().AddKeyEvent(ImGuiKey_Enter, true); ++step; break;
                      case 19: ImGui::GetIO().AddKeyEvent(ImGuiKey_Enter, false); ++step; break;
-                     case 20: EXPECT_TRUE(editor.canUndo()); editor.requestOpen(app); ++step; break;
+                     case 20: EXPECT_TRUE(editor.controller().canUndo()); editor.controller().requestOpen(app); ++step; break;
                      case 21: injectCombo(ImGuiKey_Z, true); ++step; break;
                      case 23:
-                         EXPECT_TRUE(editor.canUndo());
+                         EXPECT_TRUE(editor.controller().canUndo());
                          if (auto* u = ImGui::FindWindowByName("Unsaved changes")) ImGui::ActivateItemByID(u->GetID("Cancel"));
                          ++step;
                          break;
                      case 24: injectCombo(ImGuiKey_Z, true); hooks.focus(h, GLFW_FALSE); ++step; break;
                      case 25: hooks.focus(h, GLFW_TRUE); ++step; break;
-                     case 26: EXPECT_TRUE(editor.canUndo()); injectCombo(ImGuiKey_Z, false); ++step; break;
+                     case 26: EXPECT_TRUE(editor.controller().canUndo()); injectCombo(ImGuiKey_Z, false); ++step; break;
                      case 27: case 29: case 31: case 33:
-                         if (step == 29) EXPECT_TRUE(!editor.canUndo() && editor.canRedo());
-                         if (step == 31) EXPECT_TRUE(editor.canUndo());
+                         if (step == 29) EXPECT_TRUE(!editor.controller().canUndo() && editor.controller().canRedo());
+                         if (step == 31) EXPECT_TRUE(editor.controller().canUndo());
                          if (step == 33) EXPECT_TRUE(app.scene().entities().size() == 4u && app.scene().find(targetId)->transform.position() == initialPos);
                          ImGui::ActivateItemByID(menuId(bar, "Edit"));
                          ++step;
@@ -875,9 +875,9 @@ namespace
                      case 35: EXPECT_EQ(app.scene().entities().size(), 3u); done = true; app.requestExit(); break;
                  }
              },
-             [&](auto& app) { editor.ui(app); }, [&](auto& app) { editor.cancelInteraction(app); },
+             [&](auto& app) { editor.ui(app); }, [&](auto& app) { editor.controller().cancelInteraction(app); },
              [&](auto& app, auto extent, const auto& input) { editor.input(app, extent, input); },
-             [&](auto& app) { editor.layout(app); }, [&](auto& app) { editor.requestClose(app); }});
+             [&](auto& app) { editor.layout(app); }, [&](auto& app) { editor.controller().requestClose(app); }});
         EXPECT_TRUE(done);
         cleanValidation();
     }
@@ -900,7 +900,7 @@ namespace
                  editor.initialize(app, "assets/scenes/mixed.json");
                  targetId = app.scene().entities()[0].id;
                  otherId = app.scene().entities()[1].id;
-                 editor.select(targetId);
+                 editor.controller().select(targetId);
                  initialTransform = app.scene().find(targetId)->transform;
                  initialCamera = app.scene().camera();
                  hooks = hookWindowCallbacks(static_cast<GLFWwindow*>(app.window().getNativeHandle()));
@@ -913,13 +913,13 @@ namespace
                  if (step == 6) ++step;
                  else if (step == 7)
                  {
-                     EXPECT_FALSE(editor.gizmoDragging() || editor.canUndo() || editor.isDirty());
+                     EXPECT_FALSE(editor.controller().gizmoDragging() || editor.controller().canUndo() || editor.controller().isDirty());
                      EXPECT_EQ(app.scene().find(targetId)->transform.position(), initialTransform.position());
                      hooks.focus(static_cast<GLFWwindow*>(app.window().getNativeHandle()), GLFW_TRUE);
                      ++step;
                  }
              },
-             [&](auto& app) { editor.cancelInteraction(app); },
+             [&](auto& app) { editor.controller().cancelInteraction(app); },
              [&](auto& app, auto extent, const auto& realInput) {
                  const auto& reg = app.viewportRegion();
                  if (extent.width == 0 || extent.height == 0 || reg.size.x <= 0.0 || reg.size.y <= 0.0)
@@ -930,41 +930,41 @@ namespace
                  switch (step)
                  {
                      case 0: {
-                         const auto gizmo = Editor::projectGizmo(app.scene(), targetId, editor.gizmoMode(), extent, reg);
+                         const auto gizmo = Editor::projectGizmo(app.scene(), targetId, editor.controller().gizmoMode(), extent, reg);
                          ASSERT_TRUE(gizmo.visible);
                          xMidScreen = (gizmo.segments[0].segment.start + gizmo.segments[0].segment.end) * 0.5f;
                          xTipScreen = gizmo.segments[0].segment.end;
                          send({reg.origin.x - 20.0f, xMidScreen.y}, true, true, true, false);
-                         EXPECT_FALSE(editor.gizmoDragging());
+                         EXPECT_FALSE(editor.controller().gizmoDragging());
                          ++step;
                          break;
                      }
-                     case 1: send(xMidScreen, false, false, true, false); EXPECT_FALSE(editor.gizmoDragging()); send(xMidScreen, false, false, false, true); ++step; break;
+                     case 1: send(xMidScreen, false, false, true, false); EXPECT_FALSE(editor.controller().gizmoDragging()); send(xMidScreen, false, false, false, true); ++step; break;
                      case 2: {
-                         const auto gizmo = Editor::projectGizmo(app.scene(), targetId, editor.gizmoMode(), extent, reg);
+                         const auto gizmo = Editor::projectGizmo(app.scene(), targetId, editor.controller().gizmoMode(), extent, reg);
                          ASSERT_TRUE(gizmo.visible);
                          xTipScreen = gizmo.segments[0].segment.end;
-                         send(xTipScreen, false, true, true, false); ASSERT_TRUE(editor.gizmoDragging()); editor.setGizmoMode(Editor::GizmoMode::Rotate); EXPECT_EQ(editor.gizmoMode(), Editor::GizmoMode::Translate); ++step; break;
+                         send(xTipScreen, false, true, true, false); ASSERT_TRUE(editor.controller().gizmoDragging()); editor.controller().setGizmoMode(Editor::GizmoMode::Rotate); EXPECT_EQ(editor.controller().gizmoMode(), Editor::GizmoMode::Translate); ++step; break;
                      }
                      case 3:
                          send({reg.origin.x + reg.size.x + 120.0f, xTipScreen.y}, true, false, true, false, true);
-                         EXPECT_TRUE(editor.gizmoDragging() && app.scene().camera().position() == initialCamera.position());
+                         EXPECT_TRUE(editor.controller().gizmoDragging() && app.scene().camera().position() == initialCamera.position());
                          EXPECT_GT(app.scene().find(targetId)->transform.position().x, initialTransform.position().x + 0.5f);
                          ++step;
                          break;
                      case 4:
                          send({reg.origin.x + reg.size.x + 120.0f, xTipScreen.y}, true, false, false, true);
-                         EXPECT_TRUE(!editor.gizmoDragging() && editor.selected() == targetId);
+                         EXPECT_TRUE(!editor.controller().gizmoDragging() && editor.controller().selected() == targetId);
                          postDragTransform = app.scene().find(targetId)->transform;
-                         ASSERT_TRUE(editor.undo(app));
-                         EXPECT_TRUE(!editor.canUndo() && !editor.isDirty() && app.scene().find(targetId)->transform.position() == initialTransform.position());
-                         ASSERT_TRUE(editor.redo(app));
+                         ASSERT_TRUE(editor.controller().undo(app));
+                         EXPECT_TRUE(!editor.controller().canUndo() && !editor.controller().isDirty() && app.scene().find(targetId)->transform.position() == initialTransform.position());
+                         ASSERT_TRUE(editor.controller().redo(app));
                          EXPECT_EQ(app.scene().find(targetId)->transform.position(), postDragTransform.position());
-                         ASSERT_TRUE(editor.undo(app));
+                         ASSERT_TRUE(editor.controller().undo(app));
                          ++step;
                          break;
                      case 5: {
-                         const auto g = Editor::projectGizmo(app.scene(), targetId, editor.gizmoMode(), extent, reg);
+                         const auto g = Editor::projectGizmo(app.scene(), targetId, editor.controller().gizmoMode(), extent, reg);
                          xMidScreen = (g.segments[0].segment.start + g.segments[0].segment.end) * 0.5f;
                          send(xMidScreen, false, true, true, false);
                          send(xMidScreen + glm::vec2(60.0f, 0), false, false, true, false);
@@ -975,12 +975,12 @@ namespace
                      }
                      case 6: case 7: break;
                      case 8: {
-                         const auto g = Editor::projectGizmo(app.scene(), targetId, editor.gizmoMode(), extent, reg);
+                         const auto g = Editor::projectGizmo(app.scene(), targetId, editor.controller().gizmoMode(), extent, reg);
                          xMidScreen = (g.segments[0].segment.start + g.segments[0].segment.end) * 0.5f;
                          send(xMidScreen, false, true, true, false);
                          send(xMidScreen + glm::vec2(60.0f, 0), false, false, true, false);
-                         editor.select(app, otherId);
-                         EXPECT_TRUE(!editor.gizmoDragging() && !editor.canUndo() && editor.selected() == otherId &&
+                         editor.controller().select(app, otherId);
+                         EXPECT_TRUE(!editor.controller().gizmoDragging() && !editor.controller().canUndo() && editor.controller().selected() == otherId &&
                                      app.scene().find(targetId)->transform.position() == initialTransform.position());
                          ++step;
                          break;
@@ -988,15 +988,15 @@ namespace
                      case 9: {
                          const glm::vec2 blankPos(reg.origin.x + 4.0, reg.origin.y + 4.0);
                          send(blankPos, false, true, true, false);
-                         EXPECT_FALSE(editor.gizmoDragging());
+                         EXPECT_FALSE(editor.controller().gizmoDragging());
                          send(blankPos, false, false, false, true);
-                         EXPECT_FALSE(editor.selected().valid());
+                         EXPECT_FALSE(editor.controller().selected().valid());
                          done = true; app.requestExit();
                          break;
                      }
                  }
              },
-             [&](auto& app) { editor.layout(app); }, [&](auto& app) { editor.requestClose(app); }});
+             [&](auto& app) { editor.layout(app); }, [&](auto& app) { editor.controller().requestClose(app); }});
         EXPECT_TRUE(done);
         cleanValidation();
     }
@@ -1051,9 +1051,9 @@ namespace
                 {[&](auto& app) {
                      editor.initialize(app);
                      EditorTest::setSharedEditorScene(app, editor, false);
-                     modeledId = editor.selected();
+                     modeledId = editor.controller().selected();
                      emptyEntityId = app.scene().createEntity({}, Scene::Transform({0.5f, 0.25f, 0}), true, "Empty");
-                     editor.select(app, modeledId);
+                     editor.controller().select(app, modeledId);
                      enableGlfwCallbacks(h, false);
                  },
                  [&](auto& app, const auto&) {
@@ -1085,55 +1085,55 @@ namespace
                              const auto g = Editor::projectGizmo(app.scene(), modeledId, Editor::GizmoMode::Translate, ex, reg);
                              xMidScreen = (g.segments[0].segment.start + g.segments[0].segment.end) * 0.5f;
                              editor.input(app, ex, makeViewportInput(reg, xMidScreen, false, false, false, false));
-                             EXPECT_EQ(editor.hoveredGizmoAxis(), Editor::GizmoAxis::X);
+                             EXPECT_EQ(editor.controller().hoveredGizmoAxis(), Editor::GizmoAxis::X);
                              ++step; break;
                          }
                          case 1:
                              EXPECT_TRUE(s.x == 0 && s.hi > 0 && s.y > 0 && s.z > 0 && s.minHi > s.maxAxis);
                              editor.input(app, ex, makeViewportInput(reg, xMidScreen, false, true, true, false));
-                             ASSERT_TRUE(editor.gizmoDragging() && editor.activeGizmoAxis() == Editor::GizmoAxis::X);
+                             ASSERT_TRUE(editor.controller().gizmoDragging() && editor.controller().activeGizmoAxis() == Editor::GizmoAxis::X);
                              io.AddKeyEvent(ImGuiKey_E, true); ++step; break;
                          case 2:
-                             EXPECT_EQ(editor.gizmoMode(), Editor::GizmoMode::Translate);
+                             EXPECT_EQ(editor.controller().gizmoMode(), Editor::GizmoMode::Translate);
                              io.AddKeyEvent(ImGuiKey_E, false);
                              editor.input(app, ex, makeViewportInput(reg, xMidScreen + glm::vec2(70, 0), false, false, false, true));
                              editor.input(app, ex, makeViewportInput(reg, {reg.origin.x + 5, reg.origin.y + 5}, false, false, false, false));
-                             EXPECT_FALSE(editor.gizmoDragging()); ++step; break;
+                             EXPECT_FALSE(editor.controller().gizmoDragging()); ++step; break;
                          case 3: EXPECT_TRUE(s.x > 0 && s.hi == 0); pendingNavActivateId = ImGui::FindWindowByName("Properties")->GetID("Rotate (E)"); ++step; break;
                          case 4:
-                             EXPECT_EQ(editor.gizmoMode(), Editor::GizmoMode::Rotate);
+                             EXPECT_EQ(editor.controller().gizmoMode(), Editor::GizmoMode::Rotate);
                              rotateVertexCount = s.x + s.y + s.z;
                              EXPECT_GT(rotateVertexCount, translateVertexCount);
                              pendingNavActivateId = ImGui::FindWindowByName("Properties")->GetID("Scale (R)"); ++step; break;
-                         case 5: EXPECT_EQ(editor.gizmoMode(), Editor::GizmoMode::Scale); io.AddKeyEvent(ImGuiKey_W, true); ++step; break;
-                         case 6: EXPECT_EQ(editor.gizmoMode(), Editor::GizmoMode::Translate); io.AddKeyEvent(ImGuiKey_W, false); io.AddKeyEvent(ImGuiKey_R, true); ++step; break;
-                         case 7: EXPECT_EQ(editor.gizmoMode(), Editor::GizmoMode::Scale); io.AddKeyEvent(ImGuiKey_R, false); io.AddKeyEvent(ImGuiMod_Ctrl, true); io.AddKeyEvent(ImGuiKey_W, true); ++step; break;
+                         case 5: EXPECT_EQ(editor.controller().gizmoMode(), Editor::GizmoMode::Scale); io.AddKeyEvent(ImGuiKey_W, true); ++step; break;
+                         case 6: EXPECT_EQ(editor.controller().gizmoMode(), Editor::GizmoMode::Translate); io.AddKeyEvent(ImGuiKey_W, false); io.AddKeyEvent(ImGuiKey_R, true); ++step; break;
+                         case 7: EXPECT_EQ(editor.controller().gizmoMode(), Editor::GizmoMode::Scale); io.AddKeyEvent(ImGuiKey_R, false); io.AddKeyEvent(ImGuiMod_Ctrl, true); io.AddKeyEvent(ImGuiKey_W, true); ++step; break;
                          case 8:
-                             EXPECT_EQ(editor.gizmoMode(), Editor::GizmoMode::Scale);
+                             EXPECT_EQ(editor.controller().gizmoMode(), Editor::GizmoMode::Scale);
                              io.AddKeyEvent(ImGuiKey_W, false); io.AddKeyEvent(ImGuiMod_Ctrl, false);
                              pendingItemActivateId = ImHashStr("##entity-name", 0, ImGui::FindWindowByName("Properties")->GetID(std::to_string(modeledId.value()).c_str()));
                              ++step; break;
                          case 9: io.AddKeyEvent(ImGuiKey_W, true); io.AddInputCharacter('w'); ++step; break;
-                         case 10: EXPECT_TRUE(io.WantTextInput && editor.gizmoMode() == Editor::GizmoMode::Scale); io.AddKeyEvent(ImGuiKey_W, false); io.AddKeyEvent(ImGuiKey_Enter, true); ++step; break;
+                         case 10: EXPECT_TRUE(io.WantTextInput && editor.controller().gizmoMode() == Editor::GizmoMode::Scale); io.AddKeyEvent(ImGuiKey_W, false); io.AddKeyEvent(ImGuiKey_Enter, true); ++step; break;
                          case 11:
                              io.AddKeyEvent(ImGuiKey_Enter, false); ImGui::ClearActiveID();
                              io.AddMousePosEvent(float(reg.origin.x + 24), float(reg.origin.y + 24));
                              io.AddMouseButtonEvent(ImGuiMouseButton_Right, true); ++step; break;
                          case 12: io.AddKeyEvent(ImGuiKey_W, true); ++step; break;
-                         case 13: EXPECT_EQ(editor.gizmoMode(), Editor::GizmoMode::Scale); io.AddKeyEvent(ImGuiKey_W, false); io.AddMouseButtonEvent(ImGuiMouseButton_Right, false); ++step; break;
+                         case 13: EXPECT_EQ(editor.controller().gizmoMode(), Editor::GizmoMode::Scale); io.AddKeyEvent(ImGuiKey_W, false); io.AddMouseButtonEvent(ImGuiMouseButton_Right, false); ++step; break;
                          case 14:
                              if (!ImGui::GetCurrentContext()->InputEventsQueue.empty() || ImGui::IsMouseDown(ImGuiMouseButton_Right) || ImGui::IsKeyDown(ImGuiKey_W)) break;
                              io.AddKeyEvent(ImGuiKey_W, true); ++step; break;
-                         case 15: EXPECT_EQ(editor.gizmoMode(), Editor::GizmoMode::Translate); io.AddKeyEvent(ImGuiKey_W, false); editor.select(app, emptyEntityId); ++step; break;
+                         case 15: EXPECT_EQ(editor.controller().gizmoMode(), Editor::GizmoMode::Translate); io.AddKeyEvent(ImGuiKey_W, false); editor.controller().select(app, emptyEntityId); ++step; break;
                          case 16: EXPECT_TRUE(s.box == 0 && s.x > 0 && s.y > 0 && s.z > 0); emptyInitialAvgX = s.avgGizmoX; triggerEmptyDragThisFrame = true; ++step; break;
                          case 17:
                              EXPECT_TRUE(app.scene().find(emptyEntityId)->transform.position().x > 0.6f && s.avgGizmoX > emptyInitialAvgX + 10.0f && s.x == 0 && s.hi > 0);
                              editor.input(app, ex, makeViewportInput(reg, xMidScreen, false, false, false, true));
                              ASSERT_TRUE(app.scene().setVisible(emptyEntityId, false)); ++step; break;
-                         case 18: EXPECT_TRUE(s.x == 0 && s.y == 0 && s.z == 0); editor.select(app, {}); done = true; app.requestExit(); break;
+                         case 18: EXPECT_TRUE(s.x == 0 && s.y == 0 && s.z == 0); editor.controller().select(app, {}); done = true; app.requestExit(); break;
                      }
                  },
-                 {}, {}, [&](auto& app) { editor.layout(app); }, [&](auto& app) { editor.requestClose(app); }});
+                 {}, {}, [&](auto& app) { editor.layout(app); }, [&](auto& app) { editor.controller().requestClose(app); }});
             EXPECT_TRUE(done);
         }
         cleanValidation();
@@ -1161,8 +1161,8 @@ namespace
                      rootId = app.scene().entities()[0].id;
                      initialRootPos = app.scene().find(rootId)->transform.position();
                      child1Id = app.scene().entities()[1].id;
-                     editor.selectModel(true);
-                     child2Id = editor.createEntity(app);
+                     editor.controller().selectModel(true);
+                     child2Id = editor.controller().createEntity(app);
                      app.scene().setName(rootId, "ParentGroup");
                      app.scene().setName(child1Id, "ChildItem");
                      app.scene().setName(child2Id, "ChildItem");
@@ -1170,7 +1170,7 @@ namespace
                      app.scene().setTransform(child2Id, Scene::Transform({-0.5f, 0.2f, 0.0f}));
                      ASSERT_TRUE(editor.controller().setParent(app, child1Id, rootId));
                      ASSERT_TRUE(editor.controller().setParent(app, child2Id, rootId));
-                     editor.select(app, rootId);
+                     editor.controller().select(app, rootId);
                  },
                  [&](auto& app, const auto&) {
                      if (++frame > 120)
@@ -1195,9 +1195,9 @@ namespace
                              break;
                          }
                          case 1:
-                             EXPECT_EQ(editor.selected(), rootId);
+                             EXPECT_EQ(editor.controller().selected(), rootId);
                              // 驱动根对象旋转与平移，验证子物件世界姿态与拾取联动，以及撤销/重做和保存。
-                             editor.setGizmoMode(Editor::GizmoMode::Rotate);
+                             editor.controller().setGizmoMode(Editor::GizmoMode::Rotate);
                              ASSERT_TRUE(editor.controller().operations().setTransform(
                                  app.scene(), app.clearColor(),
                                  Scene::Transform({1.5f, 0.0f, 0.0f},
@@ -1216,12 +1216,12 @@ namespace
                                  ASSERT_TRUE(hit.has_value());
                                  EXPECT_EQ(hit->id, child1Id);
                              }
-                             ASSERT_TRUE(editor.undo(app));
+                             ASSERT_TRUE(editor.controller().undo(app));
                              EXPECT_EQ(app.scene().find(rootId)->transform.position(), initialRootPos);
-                             ASSERT_TRUE(editor.redo(app));
+                             ASSERT_TRUE(editor.controller().redo(app));
                              EXPECT_NEAR((*app.scene().worldMatrix(child1Id))[3][0], 1.5f, 1e-4f);
 
-                             ASSERT_TRUE(editor.save(app, "hierarchy-saved.json"));
+                             ASSERT_TRUE(editor.controller().save(app, "hierarchy-saved.json"));
                              // 验证打开非法 v2 场景失败时保留原场景、当前选择与文件关联。
                              {
                                  std::string raw;
@@ -1235,9 +1235,9 @@ namespace
                                  std::ofstream out("invalid-hierarchy.json", std::ios::binary | std::ios::trunc);
                                  out << raw;
                              }
-                             EXPECT_FALSE(editor.load(app, "invalid-hierarchy.json"));
-                             EXPECT_EQ(editor.scenePath(), "hierarchy-saved.json");
-                             EXPECT_EQ(editor.selected(), rootId);
+                             EXPECT_FALSE(editor.controller().load(app, "invalid-hierarchy.json"));
+                             EXPECT_EQ(editor.controller().scenePath(), "hierarchy-saved.json");
+                             EXPECT_EQ(editor.controller().selected(), rootId);
                              EXPECT_EQ(app.scene().entities().size(), 3u);
                              EXPECT_EQ(app.scene().find(child1Id)->parent, rootId);
                              done = true;
@@ -1246,10 +1246,10 @@ namespace
                      }
                  },
                  [&](auto& app) { editor.ui(app); },
-                 [&](auto& app) { editor.cancelInteraction(app); },
+                 [&](auto& app) { editor.controller().cancelInteraction(app); },
                  [&](auto& app, auto extent, const auto& input) { editor.input(app, extent, input); },
                  [&](auto& app) { editor.layout(app); },
-                 [&](auto& app) { editor.requestClose(app); }});
+                 [&](auto& app) { editor.controller().requestClose(app); }});
             EXPECT_TRUE(done);
         }
         cleanValidation();

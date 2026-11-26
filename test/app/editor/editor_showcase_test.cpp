@@ -83,13 +83,13 @@ namespace
                          case 2:
                              EXPECT_EQ(std::string(editor.controller().pathBufferData().data()),
                                        "assets/scenes/pbr-showcase.json");
-                             ASSERT_TRUE(editor.confirmFileAction(app));
+                             ASSERT_TRUE(editor.controller().confirmFileAction(app));
                              // 验证原有 mixed.json 与 shadows.json 仍可正常打开，再切回 pbr-showcase.json 检查存储值。
-                             ASSERT_TRUE(editor.load(app, "assets/scenes/mixed.json"));
+                             ASSERT_TRUE(editor.controller().load(app, "assets/scenes/mixed.json"));
                              EXPECT_EQ(app.scene().entities().size(), 2u);
-                             ASSERT_TRUE(editor.load(app, "assets/scenes/shadows.json"));
+                             ASSERT_TRUE(editor.controller().load(app, "assets/scenes/shadows.json"));
                              EXPECT_EQ(app.scene().entities().size(), 3u);
-                             ASSERT_TRUE(editor.load(app, "assets/scenes/pbr-showcase.json"));
+                             ASSERT_TRUE(editor.controller().load(app, "assets/scenes/pbr-showcase.json"));
 
                              ASSERT_EQ(app.scene().entities().size(), 3u);
                              EXPECT_EQ(app.scene().entities()[0].name, "Avocado Cut");
@@ -119,7 +119,7 @@ namespace
                              EXPECT_FLOAT_EQ(app.clearColor()[0], 0.08f);
                              EXPECT_TRUE(app.shadowSettings().enabled);
                              // 取消选中以获得无 Gizmo/包围盒干扰的纯净展示画面。
-                             editor.select(app, Scene::EntityId{});
+                             editor.controller().select(app, Scene::EntityId{});
                              settleFrames = 0;
                              ++step;
                              break;
@@ -147,10 +147,10 @@ namespace
                              for (const auto id : std::array{app.scene().entities()[0].id, app.scene().entities()[1].id,
                                                             app.scene().entities()[2].id})
                              {
-                                 editor.select(app, id);
-                                 ASSERT_TRUE(editor.setEntityShading(app, Render::ShadingMode::Lambert));
+                                 editor.controller().select(app, id);
+                                 ASSERT_TRUE(editor.controller().setEntityShading(app, Render::ShadingMode::Lambert));
                              }
-                             editor.select(app, Scene::EntityId{});
+                             editor.controller().select(app, Scene::EntityId{});
                              settleFrames = 0;
                              ++step;
                              break;
@@ -174,10 +174,10 @@ namespace
                      }
                  },
                  [&](auto& app) { editor.ui(app); },
-                 [&](auto& app) { editor.cancelInteraction(app); },
+                 [&](auto& app) { editor.controller().cancelInteraction(app); },
                  [&](auto& app, auto extent, const auto& input) { editor.input(app, extent, input); },
                  [&](auto& app) { editor.layout(app); },
-                 [&](auto& app) { editor.requestClose(app); }});
+                 [&](auto& app) { editor.controller().requestClose(app); }});
             EXPECT_TRUE(done);
         }
         cleanValidation();
@@ -208,14 +208,14 @@ namespace
                      EXPECT_EQ(app.scene().display().toneMapping, Render::ToneMappingMode::AcesFilmic);
                      EXPECT_TRUE(app.scene().display().skyboxEnabled);
                      EXPECT_TRUE(app.scene().display().bloomEnabled);
-                     editor.select(app.scene().entities()[1].id);
+                     editor.controller().select(app.scene().entities()[1].id);
                  },
                  [&](auto& app, const auto&) {
                      if (app.sceneExtent().width == 0u || app.sceneExtent().height == 0u)
                          return;
                      if (++step < 2)
                          return;
-                     ASSERT_TRUE(editor.exportScreenshot(app, pngPath)) << editor.message();
+                     ASSERT_TRUE(editor.exportScreenshot(app, pngPath)) << editor.controller().message();
                      ASSERT_TRUE(fs::exists(pngPath));
                      auto io = FileIO::createPlatformFileIO();
                      Resource::AssetSource cwdSource(*io, fs::current_path());
@@ -231,10 +231,10 @@ namespace
                      app.requestExit();
                  },
                  [&](auto& app) { editor.ui(app); },
-                 [&](auto& app) { editor.cancelInteraction(app); },
+                 [&](auto& app) { editor.controller().cancelInteraction(app); },
                  [&](auto& app, auto extent, const auto& input) { editor.input(app, extent, input); },
                  [&](auto& app) { editor.layout(app); },
-                 [&](auto& app) { editor.requestClose(app); }});
+                 [&](auto& app) { editor.controller().requestClose(app); }});
             fs::remove(pngPath);
             EXPECT_TRUE(done);
         }

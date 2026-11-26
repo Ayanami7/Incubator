@@ -72,17 +72,17 @@ int main(int argc, char** argv)
                      if (mode == "write")
                      {
                          Incubator::EditorTest::setSharedEditorScene(session, demo, false);
-                         demo.selectModel(true);
-                         tea = demo.createEntity(session);
+                         demo.controller().selectModel(true);
+                         tea = demo.controller().createEntity(session);
                          session.scene().setName(tea, "茶壶 ## 一");
                          session.scene().setTransform(
                              tea, Incubator::Scene::Transform({0, 0, 0}, {1, 0, 0, 0}, {-0.1f, 0.2f, 0.1f}));
-                         demo.select(session, tea);
+                         demo.controller().select(session, tea);
                      }
                      else if (mode == "read")
                      {
-                         if (demo.selected().valid() || demo.isDirty() || demo.canUndo() || demo.canRedo() ||
-                             demo.gizmoMode() != Incubator::Editor::GizmoMode::Translate)
+                         if (demo.controller().selected().valid() || demo.controller().isDirty() || demo.controller().canUndo() || demo.controller().canRedo() ||
+                             demo.controller().gizmoMode() != Incubator::Editor::GizmoMode::Translate)
                          {
                              std::cerr << "Editor session state should reset on fresh restart\n";
                              result = 1;
@@ -145,8 +145,8 @@ int main(int argc, char** argv)
                      {
                          const auto root = session.scene().entities()[0].id;
                          const auto child1 = session.scene().entities()[1].id;
-                         demo.selectModel(true);
-                         const auto child2 = demo.createEntity(session);
+                         demo.controller().selectModel(true);
+                         const auto child2 = demo.controller().createEntity(session);
                          session.scene().setName(root, "RootGroup");
                          session.scene().setName(child1, "ChildItem");
                          session.scene().setName(child2, "ChildItem");
@@ -158,7 +158,7 @@ int main(int argc, char** argv)
                              std::cerr << "Failed to reparent children in write-hierarchy\n";
                              result = 1;
                          }
-                         demo.select(session, root);
+                         demo.controller().select(session, root);
                          demo.controller().operations().setTransform(
                              session.scene(), session.clearColor(),
                              Incubator::Scene::Transform(
@@ -181,9 +181,9 @@ int main(int argc, char** argv)
                                          expectedOut << mat[c][r] << ' ';
                              expectedOut << '\n';
                          }
-                         if (!demo.save(session, argv[2]) || demo.isDirty())
+                         if (!demo.controller().save(session, argv[2]) || demo.controller().isDirty())
                          {
-                             std::cerr << demo.message();
+                             std::cerr << demo.controller().message();
                              result = 1;
                          }
                          writeDone = true;
@@ -191,7 +191,7 @@ int main(int argc, char** argv)
                      }
                      else if (mode == "read-hierarchy")
                      {
-                         if (demo.selected().valid() || demo.isDirty() || demo.canUndo() || demo.canRedo())
+                         if (demo.controller().selected().valid() || demo.controller().isDirty() || demo.controller().canUndo() || demo.controller().canRedo())
                          {
                              std::cerr << "Editor session state should reset on fresh hierarchy restart\n";
                              result = 1;
@@ -265,9 +265,9 @@ int main(int argc, char** argv)
                      }
 
                      // 1. 视口 Gizmo 平移（X 轴）
-                     demo.setGizmoMode(Incubator::Editor::GizmoMode::Translate);
+                     demo.controller().setGizmoMode(Incubator::Editor::GizmoMode::Translate);
                      const auto transGizmo =
-                         Incubator::Editor::projectGizmo(session.scene(), tea, demo.gizmoMode(), extent, region);
+                         Incubator::Editor::projectGizmo(session.scene(), tea, demo.controller().gizmoMode(), extent, region);
                      const auto xSeg = findAxisSegment(transGizmo, Incubator::Editor::GizmoAxis::X);
                      if (!xSeg)
                      {
@@ -291,9 +291,9 @@ int main(int argc, char** argv)
                      }
 
                      // 2. 视口 Gizmo 旋转（Z 轴圆环）并验证 Undo / Redo 闭环
-                     demo.setGizmoMode(Incubator::Editor::GizmoMode::Rotate);
+                     demo.controller().setGizmoMode(Incubator::Editor::GizmoMode::Rotate);
                      const auto rotGizmo =
-                         Incubator::Editor::projectGizmo(session.scene(), tea, demo.gizmoMode(), extent, region);
+                         Incubator::Editor::projectGizmo(session.scene(), tea, demo.controller().gizmoMode(), extent, region);
                      const auto zRingSeg = findAxisSegment(rotGizmo, Incubator::Editor::GizmoAxis::Z);
                      if (!zRingSeg)
                      {
@@ -311,9 +311,9 @@ int main(int argc, char** argv)
                      demo.input(session, extent,
                                 makeViewportInput(region, zRingPt + zRingTangent * 60.0f, false, false, true));
                      const auto rotAfterDrag = session.scene().find(tea)->transform.rotation();
-                     if (std::abs(rotAfterDrag.w) >= 0.999f || !demo.undo(session) ||
+                     if (std::abs(rotAfterDrag.w) >= 0.999f || !demo.controller().undo(session) ||
                          std::abs(session.scene().find(tea)->transform.rotation().w) < 0.999f ||
-                         !demo.redo(session) ||
+                         !demo.controller().redo(session) ||
                          std::abs(glm::dot(session.scene().find(tea)->transform.rotation(), rotAfterDrag)) < 0.9999f)
                      {
                          std::cerr << "Gizmo rotate undo/redo roundtrip failed\n";
@@ -321,9 +321,9 @@ int main(int argc, char** argv)
                      }
 
                      // 3. 视口 Gizmo 缩放（局部 X 轴）
-                     demo.setGizmoMode(Incubator::Editor::GizmoMode::Scale);
+                     demo.controller().setGizmoMode(Incubator::Editor::GizmoMode::Scale);
                      const auto scaleGizmo =
-                         Incubator::Editor::projectGizmo(session.scene(), tea, demo.gizmoMode(), extent, region);
+                         Incubator::Editor::projectGizmo(session.scene(), tea, demo.controller().gizmoMode(), extent, region);
                      const auto scaleXSeg = findAxisSegment(scaleGizmo, Incubator::Editor::GizmoAxis::X);
                      if (!scaleXSeg)
                      {
@@ -348,17 +348,17 @@ int main(int argc, char** argv)
                      }
 
                      // 4. 复制、临时删除与 Undo/Redo、空实体及隔离目录新模型导入共享
-                     demo.select(session, tea);
-                     const auto teaCopy = demo.duplicateSelected(session);
+                     demo.controller().select(session, tea);
+                     const auto teaCopy = demo.controller().duplicateSelected(session);
                      if (!teaCopy.valid())
                      {
                          std::cerr << "Duplicate failed\n";
                          result = 1;
                      }
-                     const auto temp = demo.createEntity(session);
-                     demo.select(session, temp);
-                     demo.deleteSelected(session);
-                     if (!demo.undo(session) || !session.scene().find(temp) || !demo.redo(session) ||
+                     const auto temp = demo.controller().createEntity(session);
+                     demo.controller().select(session, temp);
+                     demo.controller().deleteSelected(session);
+                     if (!demo.controller().undo(session) || !session.scene().find(temp) || !demo.controller().redo(session) ||
                          session.scene().find(temp))
                      {
                          std::cerr << "Delete undo/redo failed\n";
@@ -369,17 +369,17 @@ int main(int argc, char** argv)
                      std::filesystem::copy_file("assets/models/utah_teapot/utah_teapot.obj",
                                                 "assets/models/restart-import/sculpture.obj",
                                                 std::filesystem::copy_options::overwrite_existing);
-                     if (!demo.addModel(session, "models/restart-import/sculpture.obj") ||
-                         !demo.addModel(session, "models/restart-import/sculpture.obj"))
+                     if (!demo.controller().addModel(session, "models/restart-import/sculpture.obj") ||
+                         !demo.controller().addModel(session, "models/restart-import/sculpture.obj"))
                      {
-                         std::cerr << demo.message();
+                         std::cerr << demo.controller().message();
                          result = 1;
                      }
                      // 将 Avocado（entities[0]）切换为 PBR 着色模式以验证跨进程持久化恢复。
-                     demo.select(session, session.scene().entities()[0].id);
-                     if (!demo.setEntityShading(session, Incubator::Render::ShadingMode::Pbr))
+                     demo.controller().select(session, session.scene().entities()[0].id);
+                     if (!demo.controller().setEntityShading(session, Incubator::Render::ShadingMode::Pbr))
                      {
-                         std::cerr << "Failed to switch Avocado shading to PBR: " << demo.message() << "\n";
+                         std::cerr << "Failed to switch Avocado shading to PBR: " << demo.controller().message() << "\n";
                          result = 1;
                      }
                      session.scene().setCamera(Incubator::Scene::Camera({1, 2, 8}, {1, 0, 0, 0}, {0.9f, 0.2f, 90}));
@@ -396,9 +396,9 @@ int main(int argc, char** argv)
                                      << finalTeaTransform.scale().x << ' ' << finalTeaTransform.scale().y << ' '
                                      << finalTeaTransform.scale().z << '\n';
                      }
-                     if (!demo.save(session, argv[2]) || demo.isDirty())
+                     if (!demo.controller().save(session, argv[2]) || demo.controller().isDirty())
                      {
-                         std::cerr << demo.message();
+                         std::cerr << demo.controller().message();
                          result = 1;
                      }
                      else
@@ -419,10 +419,10 @@ int main(int argc, char** argv)
                      session.requestExit();
                  },
                  [&](auto& session) { demo.ui(session); },
-                 [&](auto& session) { demo.cancelInteraction(session); },
+                 [&](auto& session) { demo.controller().cancelInteraction(session); },
                  [&](auto& session, auto extent, const auto& input) { demo.input(session, extent, input); },
                  [&](auto& session) { demo.layout(session); },
-                 [&](auto& session) { demo.requestClose(session); }});
+                 [&](auto& session) { demo.controller().requestClose(session); }});
 
         if ((mode == "write" || mode == "write-hierarchy") && !writeDone)
         {

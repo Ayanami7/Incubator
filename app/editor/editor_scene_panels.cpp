@@ -63,12 +63,12 @@ namespace Incubator::Editor
         }
         ImGui::PopID();
         if (hasBreadcrumbTarget)
-            browseDirectory(breadcrumbTarget);
+            controller_.browseDirectory(breadcrumbTarget);
 
         if (!controller_.assetDirectory().empty())
         {
             if (ImGui::Button("Up"))
-                parentDirectory();
+                controller_.parentDirectory();
             ImGui::SameLine();
         }
         bool revealImported = false;
@@ -86,15 +86,15 @@ namespace Incubator::Editor
         }
         ImGui::SameLine();
         if (ImGui::Button("Refresh"))
-            browseDirectory(controller_.assetDirectory());
-        ImGui::Text("Listed: %zu | Cached: %zu", controller_.assetEntries().size(), cachedModels());
+            controller_.browseDirectory(controller_.assetDirectory());
+        ImGui::Text("Listed: %zu | Cached: %zu", controller_.assetEntries().size(), controller_.cachedModels());
         if (ImGui::IsItemHovered())
             ImGui::SetTooltip(
                 "Listed: directory entries only. Cached: prepared models.\n"
                 "Neither count represents CPU loads or live GPU objects.\n"
                 "Submitted frames retain GPU resources until completion.");
         if (ImGui::Button("Clear unused models", {-1, 0}))
-            collectUnusedModels();
+            controller_.collectUnusedModels();
         if (!controller_.assetError().empty())
         {
             ImGui::PushStyleColor(ImGuiCol_Text, EditorTheme::errorColor());
@@ -167,7 +167,7 @@ namespace Incubator::Editor
                 if (entry.kind == Resource::AssetKind::Model)
                 {
                     if (ImGui::Button("Add"))
-                        addModel(app, entry.path);
+                        controller_.addModel(app, entry.path);
                     ImGui::SameLine();
                     if (ImGui::Button("Reload"))
                         controller_.reloadAsset(app, entry.path);
@@ -177,7 +177,7 @@ namespace Incubator::Editor
             ImGui::EndTable();
         }
         if (!enter.empty())
-            browseDirectory(enter);
+            controller_.browseDirectory(enter);
         ImGui::End();
     }
 
@@ -190,7 +190,7 @@ namespace Incubator::Editor
         if (ImGui::Combo("##model", &modelIndex, "Avocado\0Teapot\0"))
             controller_.selectModel(modelIndex == 1);
         if (ImGui::Button("Create object", {-1, 0}))
-            createEntity(app);
+            controller_.createEntity(app);
         if (ImGui::Button("More..."))
             ImGui::OpenPopup("Object actions");
         if (ImGui::BeginPopup("Object actions"))
@@ -236,7 +236,7 @@ namespace Incubator::Editor
                 controller_.setParent(app, selectedId, {});
             ImGui::Separator();
             if (ImGui::MenuItem("Clear scene", nullptr, false, !app.scene().entities().empty()))
-                requestClear(app);
+                controller_.requestClear(app);
             ImGui::EndPopup();
         }
         ImGui::Separator();
@@ -288,7 +288,7 @@ namespace Incubator::Editor
                     ImGui::SameLine(0.0f, 4.0f);
                 }
                 if (ImGui::Selectable("##entity", controller_.selected() == entity.id))
-                    select(app, entity.id);
+                    controller_.select(app, entity.id);
                 const auto pos = ImGui::GetItemRectMin();
                 const float textY = pos.y + (ImGui::GetItemRectSize().y - ImGui::GetFontSize()) * 0.5f;
                 const ImU32 nameColor = entity.visible

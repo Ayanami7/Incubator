@@ -23,6 +23,16 @@ namespace Incubator::App
         std::string displayVertexShader = "shaders/display.vert.spv";
         std::string displayFragmentShader = "shaders/display.frag.spv";
         std::string fxaaFragmentShader = "shaders/fxaa.frag.spv";
+        std::string shadowVertexShader = "shaders/shadow.vert.spv";
+        std::string shadowMaskVertexShader = "shaders/shadow_mask.vert.spv";
+        std::string shadowMaskFragmentShader = "shaders/shadow_mask.frag.spv";
+        std::string skyboxVertexShader = "shaders/skybox.vert.spv";
+        std::string skyboxFragmentShader = "shaders/skybox.frag.spv";
+        std::string bloomPrefilterShader = "shaders/bloom_prefilter.frag.spv";
+        std::string bloomDownsampleShader = "shaders/bloom_downsample.frag.spv";
+        std::string bloomUpsampleShader = "shaders/bloom_upsample.frag.spv";
+        std::string debugLineVertexShader = "shaders/debug_line.vert.spv";
+        std::string debugLineFragmentShader = "shaders/debug_line.frag.spv";
         std::string iblIrradiance = "ibl/studio_irradiance.ktx";
         std::string iblPrefiltered = "ibl/studio_prefiltered.ktx";
         std::string iblBrdfLut = "ibl/studio_brdf_lut.ktx";

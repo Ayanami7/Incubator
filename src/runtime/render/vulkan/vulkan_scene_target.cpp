@@ -39,20 +39,18 @@ namespace Incubator::Render::Vulkan
         }
     }  // namespace
 
-    VulkanDisplayPass::VulkanDisplayPass(const VulkanDevice& device, VkFormat outputFormat,
+    VulkanDisplayPass::VulkanDisplayPass(const VulkanDevice& device, const VulkanDisplayPassDesc& desc,
                                          const std::vector<uint32_t>& vertexShader,
-                                         const std::vector<uint32_t>& fragmentShader, SamplerDesc samplerDesc,
-                                         VkSamplerAddressMode addressMode, uint32_t pushConstantSize,
-                                         uint32_t samplerCount, bool additiveBlend)
-        : device_(device), sampler_(device, samplerDesc, 1, addressMode)
+                                         const std::vector<uint32_t>& fragmentShader)
+        : device_(device), sampler_(device, desc.samplerDesc, 1, desc.addressMode)
     {
         VkShaderModule vertexModule = VK_NULL_HANDLE;
         VkShaderModule fragmentModule = VK_NULL_HANDLE;
         try
         {
-            if (samplerCount == 0u || samplerCount > 2u)
+            if (desc.samplerCount == 0u || desc.samplerCount > 2u)
                 throw Error::Exception(Error::Code::RENDER, "VulkanDisplayPass supports 1 or 2 samplers");
-            if (samplerCount > 1u)
+            if (desc.samplerCount > 1u)
             {
                 constexpr std::array<uint8_t, 4> black{0, 0, 0, 0};
                 fallbackBloom_ = VulkanImage::uploadRgba8(device_, {1, 1}, VK_FORMAT_R8G8B8A8_UNORM, black,
@@ -74,16 +72,16 @@ namespace Incubator::Render::Vulkan
                 {1, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, nullptr},
             }};
             VkDescriptorSetLayoutCreateInfo setLayoutInfo{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO};
-            setLayoutInfo.bindingCount = samplerCount;
+            setLayoutInfo.bindingCount = desc.samplerCount;
             setLayoutInfo.pBindings = bindings.data();
             checkVk(vkCreateDescriptorSetLayout(device_.handle(), &setLayoutInfo, nullptr, &setLayout_),
                     "vkCreateDescriptorSetLayout(fullscreen)");
 
-            const VkPushConstantRange pushRange{VK_SHADER_STAGE_FRAGMENT_BIT, 0, pushConstantSize};
+            const VkPushConstantRange pushRange{VK_SHADER_STAGE_FRAGMENT_BIT, 0, desc.pushConstantSize};
             VkPipelineLayoutCreateInfo layoutInfo{VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO};
             layoutInfo.setLayoutCount = 1;
             layoutInfo.pSetLayouts = &setLayout_;
-            if (pushConstantSize > 0)
+            if (desc.pushConstantSize > 0)
             {
                 layoutInfo.pushConstantRangeCount = 1;
                 layoutInfo.pPushConstantRanges = &pushRange;
@@ -127,7 +125,7 @@ namespace Incubator::Render::Vulkan
             VkPipelineColorBlendAttachmentState blendAttachment{};
             blendAttachment.colorWriteMask = VK_COLOR_COMPONENT_R_BIT | VK_COLOR_COMPONENT_G_BIT |
                                              VK_COLOR_COMPONENT_B_BIT | VK_COLOR_COMPONENT_A_BIT;
-            if (additiveBlend)
+            if (desc.additiveBlend)
             {
                 blendAttachment.blendEnable = VK_TRUE;
                 blendAttachment.srcColorBlendFactor = VK_BLEND_FACTOR_ONE;
@@ -142,7 +140,7 @@ namespace Incubator::Render::Vulkan
             blend.pAttachments = &blendAttachment;
             VkPipelineRenderingCreateInfo rendering{VK_STRUCTURE_TYPE_PIPELINE_RENDERING_CREATE_INFO};
             rendering.colorAttachmentCount = 1;
-            rendering.pColorAttachmentFormats = &outputFormat;
+            rendering.pColorAttachmentFormats = &desc.outputFormat;
 
             VkGraphicsPipelineCreateInfo pipelineInfo{VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO};
             pipelineInfo.pNext = &rendering;

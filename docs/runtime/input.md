@@ -5,7 +5,7 @@
 Input 提供 GLFW 常量到引擎枚举的转换，以及由窗口适配填充的自有 `InputState`。
 状态算法不调用 GLFW、Render 或 ImGui；Window 已通过实际回调填充本实例状态；Demo 的批次适配见下方说明。
 
-- `input.h`：已有 KeyCode、MouseButton、KeyState 和内联 GLFW 转换函数。
+- `input.h` / `input.cpp`：声明与实现 KeyCode、MouseButton、KeyState 和 GLFW 转换函数（公开头文件不再引入 `<GLFW/glfw3.h>`）。
 - `input_state.h/.cpp`：按轮次累计原始状态，可按值复制，无全局单例。
 - 命名空间：`Incubator::Input`。
 
@@ -116,7 +116,7 @@ enum class KeyState : uint8_t
 };
 ```
 
-### 转换函数（全内联）
+### 转换函数
 
 ```cpp
 // GLFW 按键码 -> 引擎 KeyCode
@@ -246,7 +246,7 @@ void mouseButtonCallback(GLFWwindow* window, int button, int action, int mods)
 
 ## 依赖
 
-- `GLFW/glfw3.h`：仅使用其中的 `GLFW_KEY_*`、`GLFW_MOUSE_BUTTON_*`、`GLFW_PRESS/RELEASE/REPEAT` 常量，均为编译时常量，**无运行时链接依赖**
+- `input.cpp` 内部包含 `GLFW/glfw3.h`：仅使用其中的 `GLFW_KEY_*`、`GLFW_MOUSE_BUTTON_*`、`GLFW_PRESS/RELEASE/REPEAT` 常量；`input.h` 公开头文件本身无第三方平台依赖
 - 无其他内部依赖
 
 ## 注意事项

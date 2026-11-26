@@ -173,9 +173,15 @@ namespace Incubator::Render
             throw Error::Exception(Error::Code::RENDER, "Display shaders must contain SPIR-V words");
         auto vertexWords = vertexShader.words();
         displayPass_ = std::make_unique<Vulkan::VulkanDisplayPass>(
-            device_, VK_FORMAT_R8G8B8A8_UNORM, vertexWords, fragmentShader.words(),
-            SamplerDesc{TextureFilter::Linear, TextureFilter::Linear, MipFilter::BaseLevel},
-            VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE, uint32_t(sizeof(Vulkan::VulkanDisplayParams)), 2u);
+            device_,
+            Vulkan::VulkanDisplayPassDesc{
+                .outputFormat = VK_FORMAT_R8G8B8A8_UNORM,
+                .samplerDesc = {TextureFilter::Linear, TextureFilter::Linear, MipFilter::BaseLevel},
+                .addressMode = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE,
+                .pushConstantSize = uint32_t(sizeof(Vulkan::VulkanDisplayParams)),
+                .samplerCount = 2u,
+            },
+            vertexWords, fragmentShader.words());
         displayVertexShader_ = std::move(vertexWords);
     }
 
@@ -188,9 +194,14 @@ namespace Incubator::Render
         if (fragmentShader.words().empty())
             throw Error::Exception(Error::Code::RENDER, "FXAA fragment shader must contain SPIR-V words");
         fxaaPass_ = std::make_unique<Vulkan::VulkanDisplayPass>(
-            device_, VK_FORMAT_R8G8B8A8_UNORM, displayVertexShader_, fragmentShader.words(),
-            SamplerDesc{TextureFilter::Linear, TextureFilter::Linear, MipFilter::BaseLevel},
-            VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE, 0);
+            device_,
+            Vulkan::VulkanDisplayPassDesc{
+                .outputFormat = VK_FORMAT_R8G8B8A8_UNORM,
+                .samplerDesc = {TextureFilter::Linear, TextureFilter::Linear, MipFilter::BaseLevel},
+                .addressMode = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE,
+                .pushConstantSize = 0,
+            },
+            displayVertexShader_, fragmentShader.words());
     }
 
     void Renderer::Impl::prepareSkyboxResources(const Resource::ShaderResource& vertexShader,
@@ -218,15 +229,22 @@ namespace Incubator::Render
         if (prefilterShader.words().empty() || downsampleShader.words().empty() || upsampleShader.words().empty())
             throw Error::Exception(Error::Code::RENDER, "Bloom shaders must contain SPIR-V words");
         const SamplerDesc linearSampler{TextureFilter::Linear, TextureFilter::Linear, MipFilter::BaseLevel};
+        const Vulkan::VulkanDisplayPassDesc hdrPassDesc{
+            .outputFormat = VK_FORMAT_R16G16B16A16_SFLOAT,
+            .samplerDesc = linearSampler,
+            .addressMode = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE,
+            .pushConstantSize = 16u,
+            .samplerCount = 1u,
+            .additiveBlend = false,
+        };
+        auto upsampleDesc = hdrPassDesc;
+        upsampleDesc.additiveBlend = true;
         auto prefilter = std::make_unique<Vulkan::VulkanDisplayPass>(
-            device_, VK_FORMAT_R16G16B16A16_SFLOAT, displayVertexShader_, prefilterShader.words(),
-            linearSampler, VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE, 16u, 1u, false);
+            device_, hdrPassDesc, displayVertexShader_, prefilterShader.words());
         auto downsample = std::make_unique<Vulkan::VulkanDisplayPass>(
-            device_, VK_FORMAT_R16G16B16A16_SFLOAT, displayVertexShader_, downsampleShader.words(),
-            linearSampler, VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE, 16u, 1u, false);
+            device_, hdrPassDesc, displayVertexShader_, downsampleShader.words());
         auto upsample = std::make_unique<Vulkan::VulkanDisplayPass>(
-            device_, VK_FORMAT_R16G16B16A16_SFLOAT, displayVertexShader_, upsampleShader.words(),
-            linearSampler, VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE, 16u, 1u, true);
+            device_, upsampleDesc, displayVertexShader_, upsampleShader.words());
         bloomPrefilterPass_ = std::move(prefilter);
         bloomDownsamplePass_ = std::move(downsample);
         bloomUpsamplePass_ = std::move(upsample);

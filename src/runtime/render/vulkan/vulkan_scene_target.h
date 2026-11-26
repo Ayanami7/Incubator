@@ -36,18 +36,24 @@ namespace Incubator::Render::Vulkan
         const class VulkanDisplayPass* upsamplePass = nullptr;
     };
 
+    /// @brief 全屏后处理/显示 Pass 创建参数描述符。
+    struct VulkanDisplayPassDesc
+    {
+        VkFormat outputFormat = VK_FORMAT_R8G8B8A8_UNORM;
+        SamplerDesc samplerDesc{TextureFilter::Nearest, TextureFilter::Nearest, MipFilter::Nearest};
+        VkSamplerAddressMode addressMode = VK_SAMPLER_ADDRESS_MODE_REPEAT;
+        uint32_t pushConstantSize = sizeof(VulkanDisplayParams);
+        uint32_t samplerCount = 1u;
+        bool additiveBlend = false;
+    };
+
     /// @brief 持有全屏后处理/显示 Pass 共享管线、采样器与描述符布局。
     class VulkanDisplayPass
     {
     public:
-        VulkanDisplayPass(const VulkanDevice& device, VkFormat outputFormat,
+        VulkanDisplayPass(const VulkanDevice& device, const VulkanDisplayPassDesc& desc,
                           const std::vector<uint32_t>& vertexShader,
-                          const std::vector<uint32_t>& fragmentShader,
-                          SamplerDesc samplerDesc = {TextureFilter::Nearest, TextureFilter::Nearest,
-                                                   MipFilter::Nearest},
-                          VkSamplerAddressMode addressMode = VK_SAMPLER_ADDRESS_MODE_REPEAT,
-                          uint32_t pushConstantSize = sizeof(VulkanDisplayParams),
-                          uint32_t samplerCount = 1u, bool additiveBlend = false);
+                          const std::vector<uint32_t>& fragmentShader);
         ~VulkanDisplayPass();
 
         VulkanDisplayPass(const VulkanDisplayPass&) = delete;

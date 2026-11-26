@@ -26,11 +26,6 @@ namespace Incubator::Editor
         : pickExternalModel_(std::move(picker)), pickScreenshotPath_(std::move(screenshotPicker))
     {}
 
-    bool EditorScene::addModel(Editor::EditorApp& app, std::string_view path, const Scene::Transform& transform)
-    {
-        return controller_.addModel(app, path, transform);
-    }
-
     void EditorScene::initialize(Editor::EditorApp& app, std::string_view path)
     {
         controller_.initialize(app, path);
@@ -78,101 +73,6 @@ namespace Incubator::Editor
         }
     }
 
-    Scene::EntityId EditorScene::createEntity(Editor::EditorApp& app)
-    {
-        return controller_.createEntity(app);
-    }
-
-    bool EditorScene::browseDirectory(std::string_view path)
-    {
-        return controller_.browseDirectory(path);
-    }
-
-    const std::string& EditorScene::assetDirectory() const
-    {
-        return controller_.assetDirectory();
-    }
-
-    const std::vector<Resource::AssetEntry>& EditorScene::assetEntries() const
-    {
-        return controller_.assetEntries();
-    }
-
-    const std::string& EditorScene::assetError() const
-    {
-        return controller_.assetError();
-    }
-
-    bool EditorScene::parentDirectory()
-    {
-        return controller_.parentDirectory();
-    }
-
-    void EditorScene::selectModel(bool useObj)
-    {
-        controller_.selectModel(useObj);
-    }
-
-    bool EditorScene::save(Editor::EditorApp& app, std::string_view path)
-    {
-        return controller_.save(app, path);
-    }
-
-    bool EditorScene::load(Editor::EditorApp& app, std::string_view path, bool rethrow)
-    {
-        return controller_.load(app, path, rethrow);
-    }
-
-    bool EditorScene::save(Editor::EditorApp& app)
-    {
-        return controller_.save(app);
-    }
-
-    void EditorScene::beginSaveAs()
-    {
-        controller_.beginSaveAs();
-    }
-
-    void EditorScene::beginOpen()
-    {
-        controller_.beginOpen();
-    }
-
-    void EditorScene::cancelFileAction()
-    {
-        controller_.cancelFileAction();
-    }
-
-    void EditorScene::requestOpen(Editor::EditorApp& app)
-    {
-        controller_.requestOpen(app);
-    }
-
-    void EditorScene::requestClear(Editor::EditorApp& app)
-    {
-        controller_.requestClear(app);
-    }
-
-    void EditorScene::requestExit(Editor::EditorApp& app)
-    {
-        controller_.requestExit(app);
-    }
-
-    void EditorScene::requestClose(Editor::EditorApp& app)
-    {
-        controller_.requestClose(app);
-    }
-
-    void EditorScene::operationPath(std::string_view path)
-    {
-        controller_.operationPath(path);
-    }
-
-    bool EditorScene::confirmFileAction(Editor::EditorApp& app)
-    {
-        return controller_.confirmFileAction(app);
-    }
-
     void EditorScene::layout(Editor::EditorApp& app)
     {
         menu(app);
@@ -188,109 +88,9 @@ namespace Incubator::Editor
         workspace_.reset();
     }
 
-    std::string EditorScene::statusText() const
-    {
-        return controller_.statusText();
-    }
-
-    const std::string& EditorScene::message() const
-    {
-        return controller_.message();
-    }
-
-    std::string_view EditorScene::scenePath() const
-    {
-        return controller_.scenePath();
-    }
-
-    Scene::EntityId EditorScene::selected() const
-    {
-        return controller_.selected();
-    }
-
-    void EditorScene::select(Scene::EntityId id)
-    {
-        controller_.select(id);
-    }
-
-    void EditorScene::select(Editor::EditorApp& app, Scene::EntityId id)
-    {
-        controller_.select(app, id);
-    }
-
-    GizmoMode EditorScene::gizmoMode() const noexcept
-    {
-        return controller_.gizmoMode();
-    }
-
-    void EditorScene::setGizmoMode(GizmoMode mode) noexcept
-    {
-        controller_.setGizmoMode(mode);
-    }
-
-    GizmoAxis EditorScene::hoveredGizmoAxis() const noexcept
-    {
-        return controller_.hoveredGizmoAxis();
-    }
-
-    bool EditorScene::gizmoDragging() const noexcept
-    {
-        return controller_.gizmoDragging();
-    }
-
-    GizmoAxis EditorScene::activeGizmoAxis() const noexcept
-    {
-        return controller_.activeGizmoAxis();
-    }
-
-    void EditorScene::deleteSelected(Editor::EditorApp& app)
-    {
-        controller_.deleteSelected(app);
-    }
-
-    bool EditorScene::undo(Editor::EditorApp& app)
-    {
-        return controller_.undo(app);
-    }
-
-    bool EditorScene::redo(Editor::EditorApp& app)
-    {
-        return controller_.redo(app);
-    }
-
-    bool EditorScene::setEntityShading(Editor::EditorApp& app, Render::ShadingMode shading)
-    {
-        return controller_.setEntityShading(app, shading);
-    }
-
-    Scene::EntityId EditorScene::duplicateSelected(Editor::EditorApp& app)
-    {
-        return controller_.duplicateSelected(app);
-    }
-
-    void EditorScene::clear(Editor::EditorApp& app)
-    {
-        controller_.clear(app);
-    }
-
-    void EditorScene::cancelInteraction(Editor::EditorApp& app)
-    {
-        controller_.cancelInteraction(app);
-    }
-
-    bool EditorScene::focusSelected(Editor::EditorApp& app, Render::FrameExtent extent)
-    {
-        return controller_.focusSelected(app, extent);
-    }
-
     void EditorScene::input(Editor::EditorApp& app, Render::FrameExtent extent, const App::UiInput& input)
     {
         controller_.input(app, extent, input, ImGui::GetIO().MouseDragThreshold);
-    }
-
-    void EditorScene::resetCamera(Editor::EditorApp& app)
-    {
-        controller_.resetCamera(app);
     }
 
     void EditorScene::ui(Editor::EditorApp& app)
@@ -405,9 +205,9 @@ namespace Incubator::Editor
             }
         }
         if (controller_.consumeSaveRequested())
-            save(app);
+            controller_.save(app);
         if (confirm)
-            confirmFileAction(app);
+            controller_.confirmFileAction(app);
         handleShortcuts(app);
         drawSelectionOverlay(app);
     }
@@ -466,11 +266,11 @@ namespace Incubator::Editor
         if (ImGui::BeginMenu("File"))
         {
             if (ImGui::MenuItem("Open..."))
-                requestOpen(app);
+                controller_.requestOpen(app);
             if (ImGui::MenuItem("Save"))
                 controller_.requestSave();
             if (ImGui::MenuItem("Save As..."))
-                beginSaveAs();
+                controller_.beginSaveAs();
             if (ImGui::MenuItem("Export Screenshot..."))
                 requestExportScreenshot(app);
             ImGui::Separator();
@@ -482,21 +282,22 @@ namespace Incubator::Editor
             }
             ImGui::Separator();
             if (ImGui::MenuItem("Exit"))
-                requestExit(app);
+                controller_.requestExit(app);
             ImGui::EndMenu();
         }
         if (ImGui::BeginMenu("Edit"))
         {
-            if (ImGui::MenuItem("Undo", "Ctrl+Z", false, canUndo()))
-                undo(app);
-            if (ImGui::MenuItem("Redo", "Ctrl+Y", false, canRedo()))
-                redo(app);
+            if (ImGui::MenuItem("Undo", "Ctrl+Z", false, controller_.canUndo()))
+                controller_.undo(app);
+            if (ImGui::MenuItem("Redo", "Ctrl+Y", false, controller_.canRedo()))
+                controller_.redo(app);
             ImGui::Separator();
-            const bool hasSelection = selected().valid() && app.scene().find(selected()) != nullptr;
+            const bool hasSelection =
+                controller_.selected().valid() && app.scene().find(controller_.selected()) != nullptr;
             if (ImGui::MenuItem("Duplicate", nullptr, false, hasSelection))
-                duplicateSelected(app);
+                controller_.duplicateSelected(app);
             if (ImGui::MenuItem("Delete", nullptr, false, hasSelection))
-                deleteSelected(app);
+                controller_.deleteSelected(app);
             ImGui::EndMenu();
         }
         if (ImGui::BeginMenu("View"))
@@ -528,27 +329,27 @@ namespace Incubator::Editor
 
             // 文件操作组（动态保存标签使用固定 ID 防止脏状态切换时吞掉点击）
             if (ImGui::Button("Open..."))
-                requestOpen(app);
+                controller_.requestOpen(app);
             ImGui::SameLine();
-            if (ImGui::Button(isDirty() ? "Save *###toolbar-save" : "Save###toolbar-save"))
+            if (ImGui::Button(controller_.isDirty() ? "Save *###toolbar-save" : "Save###toolbar-save"))
                 controller_.requestSave();
             ImGui::SameLine();
             if (ImGui::Button("Save As..."))
-                beginSaveAs();
+                controller_.beginSaveAs();
 
             verticalSeparator();
 
             // 历史操作组
-            ImGui::BeginDisabled(!canUndo());
+            ImGui::BeginDisabled(!controller_.canUndo());
             if (ImGui::Button("Undo"))
-                undo(app);
+                controller_.undo(app);
             ImGui::EndDisabled();
             if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
                 ImGui::SetTooltip("Undo (Ctrl+Z)");
             ImGui::SameLine();
-            ImGui::BeginDisabled(!canRedo());
+            ImGui::BeginDisabled(!controller_.canRedo());
             if (ImGui::Button("Redo"))
-                redo(app);
+                controller_.redo(app);
             ImGui::EndDisabled();
             if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
                 ImGui::SetTooltip("Redo (Ctrl+Y)");
@@ -557,14 +358,14 @@ namespace Incubator::Editor
 
             // Gizmo 模式切换组
             const auto gizmoToolbarButton = [&](const char* label, GizmoMode mode) {
-                const bool active = gizmoMode() == mode;
+                const bool active = controller_.gizmoMode() == mode;
                 if (active)
                 {
                     ImGui::PushStyleColor(ImGuiCol_Button, EditorTheme::accentColor());
                     ImGui::PushStyleColor(ImGuiCol_ButtonHovered, EditorTheme::accentColor());
                 }
                 if (ImGui::Button(label))
-                    setGizmoMode(mode);
+                    controller_.setGizmoMode(mode);
                 if (active)
                     ImGui::PopStyleColor(2);
             };
@@ -577,7 +378,7 @@ namespace Incubator::Editor
             verticalSeparator();
 
             // 视图与阴影快捷组
-            const auto* selectedEntity = app.scene().find(selected());
+            const auto* selectedEntity = app.scene().find(controller_.selected());
             const bool canFocus = selectedEntity && selectedEntity->model && selectedEntity->model->bounds();
             ImGui::BeginDisabled(!canFocus);
             if (ImGui::Button("Focus (F)"))
@@ -585,12 +386,12 @@ namespace Incubator::Editor
                 const auto focusExtent = (controller_.lastExtent().width > 0 && controller_.lastExtent().height > 0)
                                              ? controller_.lastExtent()
                                              : app.sceneExtent();
-                focusSelected(app, focusExtent);
+                controller_.focusSelected(app, focusExtent);
             }
             ImGui::EndDisabled();
             ImGui::SameLine();
             if (ImGui::Button("Reset View"))
-                resetCamera(app);
+                controller_.resetCamera(app);
             ImGui::SameLine();
             ImGui::Checkbox("Shadows", &app.shadowSettings().enabled);
         }
@@ -610,7 +411,7 @@ namespace Incubator::Editor
         {
             if (controller_.messageError())
                 ImGui::PushStyleColor(ImGuiCol_Text, EditorTheme::errorColor());
-            const auto text = statusText();
+            const auto text = controller_.statusText();
             ImGui::TextUnformatted(text.c_str());
             if (controller_.messageError())
                 ImGui::PopStyleColor();
@@ -626,7 +427,7 @@ namespace Incubator::Editor
 
             char statsBuffer[96]{};
             std::snprintf(statsBuffer, sizeof(statsBuffer), "Entities: %zu | Cached: %zu",
-                          app.scene().entities().size(), cachedModels());
+                          app.scene().entities().size(), controller_.cachedModels());
             const float statsWidth = ImGui::CalcTextSize(statsBuffer).x;
             const float itemRightLocal = ImGui::GetItemRectMax().x - ImGui::GetWindowPos().x;
             const float rightEdge = ImGui::GetWindowContentRegionMax().x;
@@ -652,9 +453,9 @@ namespace Incubator::Editor
                 },
                 {},
                 [demo](auto& app) { demo->ui(app); },
-                [demo](auto& app) { demo->cancelInteraction(app); },
+                [demo](auto& app) { demo->controller().cancelInteraction(app); },
                 [demo](auto& app, auto extent, const auto& input) { demo->input(app, extent, input); },
                 [demo](auto& app) { demo->layout(app); },
-                [demo](auto& app) { demo->requestClose(app); }};
+                [demo](auto& app) { demo->controller().requestClose(app); }};
     }
 }  // namespace Incubator::Editor

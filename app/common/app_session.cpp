@@ -20,14 +20,32 @@
 
 namespace Incubator::App
 {
+    namespace
+    {
+        template <class ResourceT, size_t N>
+        std::array<Resource::CpuResource, N> requireResources(Resource::ResourceType type,
+                                                              const std::array<std::string_view, N>& paths,
+                                                              const char* errorMessage)
+        {
+            auto& manager = Resource::ResourceManager::instance();
+            std::array<Resource::CpuResource, N> holds;
+            bool ok = true;
+            for (size_t i = 0; i < N; ++i)
+            {
+                holds[i] = manager.hold<ResourceT>(type, paths[i]);
+                ok &= holds[i].template get<ResourceT>() != nullptr;
+            }
+            if (!ok)
+                throw Error::Exception(Error::Code::RENDER, errorMessage);
+            return holds;
+        }
+    }  // namespace
+
     AppSession::AppSession(std::string name, const SessionOptions& options, std::unique_ptr<FileIO::FileIO> fileIO)
         : name_(std::move(name)),
+          options_(options),
           fileIO_(std::move(fileIO)),
-          clearColor_(options.clearColor),
-          fxaaFragmentShader_(options.fxaaFragmentShader),
-          iblIrradiancePath_(options.iblIrradiance),
-          iblPrefilteredPath_(options.iblPrefiltered),
-          iblBrdfLutPath_(options.iblBrdfLut)
+          clearColor_(options.clearColor)
     {
         shadowSettings_.depthBias = 0.003f;
         auto& manager = Resource::ResourceManager::instance();
@@ -47,24 +65,17 @@ namespace Incubator::App
                                    std::make_unique<Resource::TextureLoader>(*assetSource_));
             manager.registerLoader(Resource::ResourceType::MODEL,
                                    std::make_unique<Resource::ModelLoader>(*assetSource_));
-            const auto vertex =
-                manager.hold<Resource::ShaderResource>(Resource::ResourceType::SHADER, options.vertexShader);
-            const auto fragment =
-                manager.hold<Resource::ShaderResource>(Resource::ResourceType::SHADER, options.fragmentShader);
-            const auto displayVertex =
-                manager.hold<Resource::ShaderResource>(Resource::ResourceType::SHADER, options.displayVertexShader);
-            const auto displayFragment =
-                manager.hold<Resource::ShaderResource>(Resource::ResourceType::SHADER, options.displayFragmentShader);
-            const auto* vertexData = vertex.get<Resource::ShaderResource>();
-            const auto* fragmentData = fragment.get<Resource::ShaderResource>();
-            const auto* displayVertexData = displayVertex.get<Resource::ShaderResource>();
-            const auto* displayFragmentData = displayFragment.get<Resource::ShaderResource>();
-            if (!vertexData || !fragmentData || !displayVertexData || !displayFragmentData)
-                throw Error::Exception(Error::Code::RENDER, "Cannot load application scene shaders");
+            const auto shaders = requireResources<Resource::ShaderResource, 4>(
+                Resource::ResourceType::SHADER,
+                {options_.vertexShader, options_.fragmentShader, options_.displayVertexShader,
+                 options_.displayFragmentShader},
+                "Cannot load application scene shaders");
             window_ = Window::createPlatformWindow(options.window);
             renderer_ = std::make_unique<Render::Renderer>(*window_, options.validation);
-            renderer_->prepareSceneResources(*vertexData, *fragmentData);
-            renderer_->prepareDisplayResources(*displayVertexData, *displayFragmentData);
+            renderer_->prepareSceneResources(*shaders[0].get<Resource::ShaderResource>(),
+                                             *shaders[1].get<Resource::ShaderResource>());
+            renderer_->prepareDisplayResources(*shaders[2].get<Resource::ShaderResource>(),
+                                               *shaders[3].get<Resource::ShaderResource>());
             scene_ = std::make_unique<Scene::Scene>();
         }
         catch (...)
@@ -169,18 +180,78 @@ namespace Incubator::App
     {
         requireOpen();
         debugLineBuilder_ = std::move(builder);
-        if (debugLineBuilder_ && !debugLineResourcesPrepared_)
+        if (debugLineBuilder_)
+            ensureDebugLineResources();
+    }
+
+    void AppSession::ensureFxaaResources()
+    {
+        if (prepared_.fxaa)
+            return;
+        const auto fxaa = requireResources<Resource::ShaderResource, 1>(
+            Resource::ResourceType::SHADER, {options_.fxaaFragmentShader}, "Cannot load application FXAA shader");
+        renderer_->prepareFxaaResources(*fxaa[0].get<Resource::ShaderResource>());
+        prepared_.fxaa = true;
+    }
+
+    void AppSession::ensureDebugLineResources()
+    {
+        if (prepared_.debugLine)
+            return;
+        const auto debugShaders = requireResources<Resource::ShaderResource, 2>(
+            Resource::ResourceType::SHADER, {options_.debugLineVertexShader, options_.debugLineFragmentShader},
+            "Cannot load application debug line shaders");
+        renderer_->prepareDebugLineResources(*debugShaders[0].get<Resource::ShaderResource>(),
+                                             *debugShaders[1].get<Resource::ShaderResource>());
+        prepared_.debugLine = true;
+    }
+
+    void AppSession::ensureFrameResources(const Scene::SceneFrame& frame, bool hasLayout)
+    {
+        if ((frame.iblEnabled || frame.display.skyboxEnabled) && !prepared_.ibl)
         {
-            auto& manager = Resource::ResourceManager::instance();
-            const auto debugVert = manager.hold<Resource::ShaderResource>(Resource::ResourceType::SHADER,
-                                                                          "shaders/debug_line.vert.spv");
-            const auto debugFrag = manager.hold<Resource::ShaderResource>(Resource::ResourceType::SHADER,
-                                                                          "shaders/debug_line.frag.spv");
-            if (!debugVert || !debugFrag)
-                throw Error::Exception(Error::Code::RENDER, "Cannot load application debug line shaders");
-            renderer_->prepareDebugLineResources(*debugVert.get<Resource::ShaderResource>(),
-                                                 *debugFrag.get<Resource::ShaderResource>());
-            debugLineResourcesPrepared_ = true;
+            const auto textures = requireResources<Resource::FloatTextureResource, 3>(
+                Resource::ResourceType::TEXTURE,
+                {options_.iblIrradiance, options_.iblPrefiltered, options_.iblBrdfLut},
+                "Cannot load application IBL environment assets");
+            const auto irr = renderer_->createTexture(*textures[0].get<Resource::FloatTextureResource>());
+            const auto pre = renderer_->createTexture(*textures[1].get<Resource::FloatTextureResource>());
+            const auto lut = renderer_->createTexture(*textures[2].get<Resource::FloatTextureResource>());
+            renderer_->prepareIblResources(irr, pre, lut);
+            prepared_.ibl = true;
+        }
+        if (!hasLayout)
+            return;
+        if (frame.display.skyboxEnabled && !prepared_.skybox)
+        {
+            const auto skyboxShaders = requireResources<Resource::ShaderResource, 2>(
+                Resource::ResourceType::SHADER, {options_.skyboxVertexShader, options_.skyboxFragmentShader},
+                "Cannot load application skybox shaders");
+            renderer_->prepareSkyboxResources(*skyboxShaders[0].get<Resource::ShaderResource>(),
+                                              *skyboxShaders[1].get<Resource::ShaderResource>());
+            prepared_.skybox = true;
+        }
+        if (frame.display.bloomEnabled && !prepared_.bloom)
+        {
+            const auto bloomShaders = requireResources<Resource::ShaderResource, 3>(
+                Resource::ResourceType::SHADER,
+                {options_.bloomPrefilterShader, options_.bloomDownsampleShader, options_.bloomUpsampleShader},
+                "Cannot load application bloom shaders");
+            renderer_->prepareBloomResources(*bloomShaders[0].get<Resource::ShaderResource>(),
+                                             *bloomShaders[1].get<Resource::ShaderResource>(),
+                                             *bloomShaders[2].get<Resource::ShaderResource>());
+            prepared_.bloom = true;
+        }
+        if (frame.shadow && !prepared_.shadow)
+        {
+            const auto shadowShaders = requireResources<Resource::ShaderResource, 3>(
+                Resource::ResourceType::SHADER,
+                {options_.shadowVertexShader, options_.shadowMaskVertexShader, options_.shadowMaskFragmentShader},
+                "Cannot load application shadow shader");
+            renderer_->prepareShadowResources(*shadowShaders[0].get<Resource::ShaderResource>(),
+                                              *shadowShaders[1].get<Resource::ShaderResource>(),
+                                              *shadowShaders[2].get<Resource::ShaderResource>());
+            prepared_.shadow = true;
         }
     }
 
@@ -199,16 +270,8 @@ namespace Incubator::App
         sceneExtent_ = App::viewportExtent(size.x, size.y, w > 0 ? double(fw) / w : 0, h > 0 ? double(fh) / h : 0);
         if (sceneExtent_.width && sceneExtent_.height)
         {
-            if (fxaaEnabled_ && !fxaaResourcesPrepared_)
-            {
-                const auto fxaa = Resource::ResourceManager::instance().hold<Resource::ShaderResource>(
-                    Resource::ResourceType::SHADER, fxaaFragmentShader_);
-                const auto* shader = fxaa.get<Resource::ShaderResource>();
-                if (!shader)
-                    throw Error::Exception(Error::Code::RENDER, "Cannot load application FXAA shader");
-                renderer_->prepareFxaaResources(*shader);
-                fxaaResourcesPrepared_ = true;
-            }
+            if (fxaaEnabled_)
+                ensureFxaaResources();
             sceneOutput_ = renderer_->prepareSceneTarget(sceneExtent_, fxaaEnabled_);
             const auto origin = ImGui::GetCursorScreenPos();
             ImGui::Image(static_cast<ImTextureID>(renderer_->sceneImage(sceneOutput_)), size);
@@ -292,86 +355,13 @@ namespace Incubator::App
                 }
                 const auto frame = Scene::extractSceneFrame(*scene_, renderExtent, true, shadowSettings_, iblEnabled_);
                 renderer_->imgui().endFrame();
-                if (frame && (frame->iblEnabled || frame->display.skyboxEnabled) && !iblResourcesPrepared_)
-                {
-                    auto& manager = Resource::ResourceManager::instance();
-                    const auto irrHold =
-                        manager.hold<Resource::FloatTextureResource>(Resource::ResourceType::TEXTURE, iblIrradiancePath_);
-                    const auto preHold =
-                        manager.hold<Resource::FloatTextureResource>(Resource::ResourceType::TEXTURE, iblPrefilteredPath_);
-                    const auto lutHold =
-                        manager.hold<Resource::FloatTextureResource>(Resource::ResourceType::TEXTURE, iblBrdfLutPath_);
-                    const auto* irrData = irrHold.get<Resource::FloatTextureResource>();
-                    const auto* preData = preHold.get<Resource::FloatTextureResource>();
-                    const auto* lutData = lutHold.get<Resource::FloatTextureResource>();
-                    if (!irrData || !preData || !lutData)
-                        throw Error::Exception(Error::Code::RENDER, "Cannot load application IBL environment assets");
-                    const auto irr = renderer_->createTexture(*irrData);
-                    const auto pre = renderer_->createTexture(*preData);
-                    const auto lut = renderer_->createTexture(*lutData);
-                    renderer_->prepareIblResources(irr, pre, lut);
-                    iblResourcesPrepared_ = true;
-                }
-                if (callbacks.layout && frame && frame->display.skyboxEnabled && !skyboxResourcesPrepared_)
-                {
-                    auto& manager = Resource::ResourceManager::instance();
-                    const auto skyVert =
-                        manager.hold<Resource::ShaderResource>(Resource::ResourceType::SHADER, "shaders/skybox.vert.spv");
-                    const auto skyFrag =
-                        manager.hold<Resource::ShaderResource>(Resource::ResourceType::SHADER, "shaders/skybox.frag.spv");
-                    if (!skyVert || !skyFrag)
-                        throw Error::Exception(Error::Code::RENDER, "Cannot load application skybox shaders");
-                    renderer_->prepareSkyboxResources(*skyVert.get<Resource::ShaderResource>(),
-                                                      *skyFrag.get<Resource::ShaderResource>());
-                    skyboxResourcesPrepared_ = true;
-                }
-                if (callbacks.layout && frame && frame->display.bloomEnabled && !bloomResourcesPrepared_)
-                {
-                    auto& manager = Resource::ResourceManager::instance();
-                    const auto prefilter = manager.hold<Resource::ShaderResource>(
-                        Resource::ResourceType::SHADER, "shaders/bloom_prefilter.frag.spv");
-                    const auto downsample = manager.hold<Resource::ShaderResource>(
-                        Resource::ResourceType::SHADER, "shaders/bloom_downsample.frag.spv");
-                    const auto upsample = manager.hold<Resource::ShaderResource>(
-                        Resource::ResourceType::SHADER, "shaders/bloom_upsample.frag.spv");
-                    if (!prefilter || !downsample || !upsample)
-                        throw Error::Exception(Error::Code::RENDER, "Cannot load application bloom shaders");
-                    renderer_->prepareBloomResources(*prefilter.get<Resource::ShaderResource>(),
-                                                     *downsample.get<Resource::ShaderResource>(),
-                                                     *upsample.get<Resource::ShaderResource>());
-                    bloomResourcesPrepared_ = true;
-                }
-                if (callbacks.layout && frame && frame->shadow && !shadowResourcesPrepared_)
-                {
-                    const auto depth = Resource::ResourceManager::instance().hold<Resource::ShaderResource>(
-                        Resource::ResourceType::SHADER, "shaders/shadow.vert.spv");
-                    const auto* shader = depth.get<Resource::ShaderResource>();
-                    const auto maskVertex = Resource::ResourceManager::instance().hold<Resource::ShaderResource>(
-                        Resource::ResourceType::SHADER, "shaders/shadow_mask.vert.spv");
-                    const auto maskFragment = Resource::ResourceManager::instance().hold<Resource::ShaderResource>(
-                        Resource::ResourceType::SHADER, "shaders/shadow_mask.frag.spv");
-                    if (!shader || !maskVertex || !maskFragment)
-                        throw Error::Exception(Error::Code::RENDER, "Cannot load application shadow shader");
-                    renderer_->prepareShadowResources(*shader, *maskVertex.get<Resource::ShaderResource>(),
-                                                     *maskFragment.get<Resource::ShaderResource>());
-                    shadowResourcesPrepared_ = true;
-                }
+                if (frame)
+                    ensureFrameResources(*frame, static_cast<bool>(callbacks.layout));
                 debugLines_.clear();
                 if (callbacks.layout && frame && debugLineBuilder_)
                     debugLineBuilder_(debugLines_);
-                if (callbacks.layout && !debugLines_.empty() && !debugLineResourcesPrepared_)
-                {
-                    auto& manager = Resource::ResourceManager::instance();
-                    const auto debugVert = manager.hold<Resource::ShaderResource>(Resource::ResourceType::SHADER,
-                                                                                  "shaders/debug_line.vert.spv");
-                    const auto debugFrag = manager.hold<Resource::ShaderResource>(Resource::ResourceType::SHADER,
-                                                                                  "shaders/debug_line.frag.spv");
-                    if (!debugVert || !debugFrag)
-                        throw Error::Exception(Error::Code::RENDER, "Cannot load application debug line shaders");
-                    renderer_->prepareDebugLineResources(*debugVert.get<Resource::ShaderResource>(),
-                                                         *debugFrag.get<Resource::ShaderResource>());
-                    debugLineResourcesPrepared_ = true;
-                }
+                if (callbacks.layout && !debugLines_.empty())
+                    ensureDebugLineResources();
                 auto* data = renderer_->imgui().drawData();
                 const auto record = [&](void* commands) { renderer_->imgui().recordDrawData(data, commands); };
                 if (callbacks.layout && frame)

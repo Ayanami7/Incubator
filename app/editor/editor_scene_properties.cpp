@@ -184,24 +184,24 @@ namespace Incubator::Editor
                     operations.setTransform(app.scene(), app.clearColor(), resetTransform);
                 }
                 if (ImGui::Button("Duplicate", {halfWidth, 0.0f}))
-                    duplicateSelected(app);
+                    controller_.duplicateSelected(app);
                 ImGui::SameLine();
                 if (ImGui::Button("Delete selected", {halfWidth, 0.0f}))
-                    deleteSelected(app);
+                    controller_.deleteSelected(app);
             }
             else
                 ImGui::TextWrapped("Select an object to edit.");
             ImGui::Separator();
             const float thirdWidth = std::max(40.0f, (availWidth - style.ItemSpacing.x * 2.0f) / 3.0f);
             const auto gizmoModeButton = [&](const char* label, GizmoMode mode) {
-                const bool active = gizmoMode() == mode;
+                const bool active = controller_.gizmoMode() == mode;
                 if (active)
                 {
                     ImGui::PushStyleColor(ImGuiCol_Button, EditorTheme::accentColor());
                     ImGui::PushStyleColor(ImGuiCol_ButtonHovered, EditorTheme::accentColor());
                 }
                 if (ImGui::Button(label, {thirdWidth, 0.0f}))
-                    setGizmoMode(mode);
+                    controller_.setGizmoMode(mode);
                 if (active)
                     ImGui::PopStyleColor(2);
             };
@@ -213,7 +213,7 @@ namespace Incubator::Editor
             if (const auto* selectedEntity = app.scene().find(controller_.selected());
                 selectedEntity && selectedEntity->parent.valid())
             {
-                if (gizmoMode() != GizmoMode::Translate)
+                if (controller_.gizmoMode() != GizmoMode::Translate)
                 {
                     ImGui::TextColored(EditorTheme::mutedTextColor(),
                                        "Child Gizmo: Translate only (world axes); use Properties for Rotate/Scale.");
@@ -237,11 +237,11 @@ namespace Incubator::Editor
                 const auto focusExtent = (controller_.lastExtent().width > 0 && controller_.lastExtent().height > 0)
                                              ? controller_.lastExtent()
                                              : app.sceneExtent();
-                focusSelected(app, focusExtent);
+                controller_.focusSelected(app, focusExtent);
             }
             ImGui::SameLine();
             if (ImGui::Button("Reset view", {halfWidth, 0.0f}))
-                resetCamera(app);
+                controller_.resetCamera(app);
             rowLabel("FXAA");
             ImGui::Checkbox("##fxaa", &app.fxaaEnabled());
             rowLabel("Studio IBL");

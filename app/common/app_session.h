@@ -17,6 +17,11 @@
 
 struct ImDrawList;
 
+namespace Incubator::Scene
+{
+    struct SceneFrame;
+}
+
 namespace Incubator::App
 {
     struct FrameTime
@@ -153,28 +158,33 @@ namespace Incubator::App
         }
 
         void run(FrameCallbacks& callbacks);
+        void ensureFxaaResources();
+        void ensureDebugLineResources();
+        void ensureFrameResources(const Scene::SceneFrame& frame, bool hasLayout);
         void close() noexcept;
 
+        struct PreparedResources
+        {
+            bool shadow = false;
+            bool fxaa = false;
+            bool ibl = false;
+            bool skybox = false;
+            bool bloom = false;
+            bool debugLine = false;
+        };
+
         std::string name_;
+        SessionOptions options_;
         std::unique_ptr<FileIO::FileIO> fileIO_;
         std::unique_ptr<Resource::AssetSource> assetSource_;
         std::unique_ptr<Window::Window> window_;
         std::unique_ptr<Render::Renderer> renderer_;
         std::unique_ptr<Scene::Scene> scene_;
         std::array<float, 4> clearColor_;
-        std::string fxaaFragmentShader_;
-        std::string iblIrradiancePath_;
-        std::string iblPrefilteredPath_;
-        std::string iblBrdfLutPath_;
         Render::ShadowSettings shadowSettings_{};
-        bool shadowResourcesPrepared_ = false;
         bool fxaaEnabled_ = false;
-        bool fxaaResourcesPrepared_ = false;
         bool iblEnabled_ = false;
-        bool iblResourcesPrepared_ = false;
-        bool skyboxResourcesPrepared_ = false;
-        bool bloomResourcesPrepared_ = false;
-        bool debugLineResourcesPrepared_ = false;
+        PreparedResources prepared_{};
         std::function<void(std::vector<Render::DebugLine>&)> debugLineBuilder_;
         std::vector<Render::DebugLine> debugLines_;
         Render::FrameExtent sceneExtent_{};

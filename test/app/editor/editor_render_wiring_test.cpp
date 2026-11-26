@@ -95,23 +95,23 @@ namespace
                          else if (frame == 9)
                          {
                              app.shadowSettings().depthBias = 0.002f;
-                             ASSERT_TRUE(demo->save(app, "shadow-saved.json"));
+                             ASSERT_TRUE(demo->controller().save(app, "shadow-saved.json"));
                              { std::ifstream file("shadow-saved.json"); const std::string json((std::istreambuf_iterator<char>(file)), {}); EXPECT_EQ(json.find("\"shadow"), std::string::npos); }
                              app.shadowSettings().enabled = false; app.shadowSettings().depthBias = 0.003f;
-                             ASSERT_TRUE(demo->load(app, "shadow-saved.json"));
-                             EXPECT_TRUE(demo->scenePath() == "shadow-saved.json" && !app.shadowSettings().enabled && app.shadowSettings().depthBias == 0.003f);
+                             ASSERT_TRUE(demo->controller().load(app, "shadow-saved.json"));
+                             EXPECT_TRUE(demo->controller().scenePath() == "shadow-saved.json" && !app.shadowSettings().enabled && app.shadowSettings().depthBias == 0.003f);
                          }
                          else if (frame == 10)
                          {
-                             ASSERT_TRUE(demo->load(app, "assets/scenes/mixed.json"));
+                             ASSERT_TRUE(demo->controller().load(app, "assets/scenes/mixed.json"));
                              ASSERT_EQ(app.scene().entities().size(), 2u);
                              EXPECT_TRUE(app.scene().entities()[0].model == models[0] && app.scene().entities()[1].model == models[1]);
-                             ASSERT_TRUE(demo->save(app, "mixed-copy.json") && demo->load(app, "mixed-copy.json"));
+                             ASSERT_TRUE(demo->controller().save(app, "mixed-copy.json") && demo->controller().load(app, "mixed-copy.json"));
                              EXPECT_FALSE(app.shadowSettings().enabled);
                          }
                          else if (frame == 11)
                          {
-                             ASSERT_TRUE(demo->load(app, "assets/scenes/shadows.json"));
+                             ASSERT_TRUE(demo->controller().load(app, "assets/scenes/shadows.json"));
                              ASSERT_EQ(app.scene().entities().size(), 3u);
                              for (size_t i = 0; i < 3; ++i) EXPECT_EQ(app.scene().entities()[i].model, models[i]);
                              app.shadowSettings().enabled = true; app.shadowSettings().depthBias = previewBias;
@@ -119,7 +119,7 @@ namespace
                          previous = app.renderer().prepareSceneTarget(app.sceneExtent());
                          glfwWaitEventsTimeout(0.04);
                      },
-                     [demo](auto& app) { demo->cancelInteraction(app); },
+                     [demo](auto& app) { demo->controller().cancelInteraction(app); },
                      [demo](auto& app, auto extent, const auto& input) { demo->input(app, extent, input); },
                      [demo](auto& app) { demo->layout(app); }});
         EXPECT_TRUE(shadowImages.size() == 2u && count("Created shadow target:") == 2u);
@@ -143,10 +143,10 @@ namespace
                 {[&](auto& app) {
                      editor.initialize(app);
                      EditorTest::setSharedEditorScene(app, editor, false);
-                     avocadoId = editor.selected();
+                     avocadoId = editor.controller().selected();
                      // 添加 Utah Teapot 并排展示。
-                     editor.selectModel(true);
-                     teapotId = editor.createEntity(app);
+                     editor.controller().selectModel(true);
+                     teapotId = editor.controller().createEntity(app);
                      app.scene().setTransform(teapotId,
                                               Scene::Transform({0.25f, 0.0f, 0.0f}, {1, 0, 0, 0}, {0.1f, 0.1f, 0.1f}));
                      // 将 minimal_gltf 的 bin 拷贝到相对位置供 unlit.gltf 引用。
@@ -184,11 +184,11 @@ namespace
                          std::ofstream out("assets/models/test_unlit/unlit.gltf", std::ios::binary);
                          out << unlitGltf;
                      }
-                     ASSERT_TRUE(editor.addModel(app, "models/test_unlit/unlit.gltf",
+                     ASSERT_TRUE(editor.controller().addModel(app, "models/test_unlit/unlit.gltf",
                                                  Scene::Transform({-0.35f, 0.0f, 0.0f}, {1, 0, 0, 0}, {0.2f, 0.2f, 0.2f})));
-                     unlitId = editor.selected();
-                     editor.select(app, avocadoId);
-                     initialCached = editor.cachedModels();
+                     unlitId = editor.controller().selected();
+                     editor.controller().select(app, avocadoId);
+                     initialCached = editor.controller().cachedModels();
                      enableGlfwCallbacks(handle, false);
                  },
                  [&](auto& app, const auto&) {
@@ -224,7 +224,7 @@ namespace
                              ASSERT_EQ(app.scene().find(avocadoId)->model->source().options().shading,
                                        Render::ShadingMode::Pbr);
                              // 将 Teapot 也通过 ##entity-shading 切换为 PBR。
-                             editor.select(app, teapotId);
+                             editor.controller().select(app, teapotId);
                              ++step;
                              break;
                          case 3:
@@ -253,46 +253,46 @@ namespace
                              pbrShot = WindowCapture::capture(app.window());
                              WindowCapture::save(pbrShot, "review/editor-pbr.ppm");
                              EXPECT_GT(pbrShot.width, 0u);
-                             afterPbrCached = editor.cachedModels();
+                             afterPbrCached = editor.controller().cachedModels();
                              EXPECT_GT(afterPbrCached, initialCached);
 
                              // Undo -> 回到 Lambert，Redo -> 回到 PBR，缓存条目不增长（零重复上传）。
-                             EXPECT_TRUE(editor.undo(app));
+                             EXPECT_TRUE(editor.controller().undo(app));
                              EXPECT_EQ(app.scene().find(teapotId)->model->source().options().shading,
                                        Render::ShadingMode::Lambert);
-                             EXPECT_TRUE(editor.redo(app));
+                             EXPECT_TRUE(editor.controller().redo(app));
                              EXPECT_EQ(app.scene().find(teapotId)->model->source().options().shading,
                                        Render::ShadingMode::Pbr);
-                             EXPECT_EQ(editor.cachedModels(), afterPbrCached);
+                             EXPECT_EQ(editor.controller().cachedModels(), afterPbrCached);
 
                              // 验证资产自带 unlit 材质切换后可正常撤销，且成功切换会清空旧 Redo 分支。
-                             editor.select(app, unlitId);
-                             EXPECT_TRUE(editor.setEntityShading(app, Render::ShadingMode::Unlit));
-                             EXPECT_TRUE(editor.setEntityShading(app, Render::ShadingMode::Pbr));
-                             EXPECT_TRUE(editor.undo(app));
-                             EXPECT_TRUE(editor.canRedo());
-                             EXPECT_TRUE(editor.setEntityShading(app, Render::ShadingMode::Lambert));
-                             EXPECT_FALSE(editor.canRedo());
+                             editor.controller().select(app, unlitId);
+                             EXPECT_TRUE(editor.controller().setEntityShading(app, Render::ShadingMode::Unlit));
+                             EXPECT_TRUE(editor.controller().setEntityShading(app, Render::ShadingMode::Pbr));
+                             EXPECT_TRUE(editor.controller().undo(app));
+                             EXPECT_TRUE(editor.controller().canRedo());
+                             EXPECT_TRUE(editor.controller().setEntityShading(app, Render::ShadingMode::Lambert));
+                             EXPECT_FALSE(editor.controller().canRedo());
 
                              // 验证在未提交面板事务下切换着色模式失败时：先结算面板事务，再保留原模型、修改状态与历史。
                              std::filesystem::copy_file("assets/models/test_unlit/unlit.gltf",
                                                         "assets/models/test_unlit/fail_switch.gltf",
                                                         std::filesystem::copy_options::overwrite_existing);
-                             ASSERT_TRUE(editor.addModel(app, "models/test_unlit/fail_switch.gltf"));
-                             const Scene::EntityId failId = editor.selected();
+                             ASSERT_TRUE(editor.controller().addModel(app, "models/test_unlit/fail_switch.gltf"));
+                             const Scene::EntityId failId = editor.controller().selected();
                              editor.controller().beginPanelTransaction(app, Editor::PanelTransactionKind::Entity);
                              editor.controller().operations().rename(app.scene(), app.clearColor(), "RenamedBeforeFail");
                              ASSERT_TRUE(editor.controller().operations().inTransaction());
                              std::filesystem::remove("assets/models/test_unlit/fail_switch.gltf");
                              Resource::ResourceManager::instance().reset();
-                             EXPECT_FALSE(editor.setEntityShading(app, Render::ShadingMode::Pbr));
+                             EXPECT_FALSE(editor.controller().setEntityShading(app, Render::ShadingMode::Pbr));
                              EXPECT_FALSE(editor.controller().operations().inTransaction());
-                             EXPECT_TRUE(editor.isDirty());
-                             EXPECT_TRUE(editor.canUndo());
+                             EXPECT_TRUE(editor.controller().isDirty());
+                             EXPECT_TRUE(editor.controller().canUndo());
                              EXPECT_EQ(app.scene().find(failId)->name, "RenamedBeforeFail");
                              EXPECT_EQ(app.scene().find(failId)->model->source().options().shading,
                                        Render::ShadingMode::Lambert);
-                             EXPECT_TRUE(editor.undo(app));
+                             EXPECT_TRUE(editor.controller().undo(app));
                              EXPECT_NE(app.scene().find(failId)->name, "RenamedBeforeFail");
                              done = true;
                              app.requestExit();
@@ -301,10 +301,10 @@ namespace
                      }
                  },
                  [&](auto& app) { editor.ui(app); },
-                 [&](auto& app) { editor.cancelInteraction(app); },
+                 [&](auto& app) { editor.controller().cancelInteraction(app); },
                  [&](auto& app, auto extent, const auto& input) { editor.input(app, extent, input); },
                  [&](auto& app) { editor.layout(app); },
-                 [&](auto& app) { editor.requestClose(app); }});
+                 [&](auto& app) { editor.controller().requestClose(app); }});
             EXPECT_TRUE(done);
         }
         cleanValidation();
@@ -358,25 +358,25 @@ namespace
                      auto explicitScene = Scene::captureScene(app.scene(), app.clearColor());
                      explicitScene.display = {Render::ToneMappingMode::Off, 1.5f};
                      Scene::writeScene(app.fileIO(), "assets/scenes/explicit_display.json", explicitScene);
-                     ASSERT_TRUE(editor.load(app, "assets/scenes/explicit_display.json"));
+                     ASSERT_TRUE(editor.controller().load(app, "assets/scenes/explicit_display.json"));
                      EXPECT_EQ(app.scene().display(), (Render::DisplaySettings{Render::ToneMappingMode::Off, 1.5f}));
 
                      // 切回 mixed.json（默认 Reinhard / 0 EV，且清空历史），再搭建 Avocado + Teapot + 地面 + 高强方向光场景。
-                     ASSERT_TRUE(editor.load(app, "assets/scenes/mixed.json"));
+                     ASSERT_TRUE(editor.controller().load(app, "assets/scenes/mixed.json"));
                      const Scene::EntityId avocadoId = app.scene().entities()[0].id;
-                     editor.select(app, avocadoId);
-                     ASSERT_TRUE(editor.setEntityShading(app, Render::ShadingMode::Pbr));
-                     editor.selectModel(true);
-                     const Scene::EntityId teapotId = editor.createEntity(app);
+                     editor.controller().select(app, avocadoId);
+                     ASSERT_TRUE(editor.controller().setEntityShading(app, Render::ShadingMode::Pbr));
+                     editor.controller().selectModel(true);
+                     const Scene::EntityId teapotId = editor.controller().createEntity(app);
                      app.scene().setTransform(teapotId,
                                               Scene::Transform({0.25f, 0.0f, 0.0f}, {1, 0, 0, 0}, {0.1f, 0.1f, 0.1f}));
-                     ASSERT_TRUE(editor.setEntityShading(app, Render::ShadingMode::Pbr));
-                     ASSERT_TRUE(editor.addModel(
+                     ASSERT_TRUE(editor.controller().setEntityShading(app, Render::ShadingMode::Pbr));
+                     ASSERT_TRUE(editor.controller().addModel(
                          app, "models/shadows/receiver.obj",
                          Scene::Transform({0.0f, -0.18f, 0.0f},
                                           glm::angleAxis(-glm::half_pi<float>(), glm::vec3(1, 0, 0)),
                                           {1.5f, 1.5f, 1.0f})));
-                     editor.select(app, avocadoId);
+                     editor.controller().select(app, avocadoId);
                      app.shadowSettings().enabled = true;
                      app.scene().setLighting({{-0.4f, -0.8f, -0.6f}, {1.0f, 0.98f, 0.92f}, 3.5f, 0.1f});
                      app.scene().setDisplay({Render::ToneMappingMode::Reinhard, 0.0f});
@@ -426,7 +426,7 @@ namespace
                              if (app.scene().display().toneMapping == Render::ToneMappingMode::Off)
                              {
                                  EXPECT_FLOAT_EQ(app.scene().display().exposureEv, 0.0f);
-                                 EXPECT_TRUE(editor.canUndo());
+                                 EXPECT_TRUE(editor.controller().canUndo());
                                  ++step;
                              }
                              break;
@@ -437,7 +437,7 @@ namespace
                              WindowCapture::save(offShot, "review/hdr-off.ppm");
                              EXPECT_GT(offShot.width, 0u);
                              // 撤销回到 Reinhard 并扫描定位 ##display-exposure-ev。
-                             EXPECT_TRUE(editor.undo(app));
+                             EXPECT_TRUE(editor.controller().undo(app));
                              EXPECT_EQ(app.scene().display().toneMapping, Render::ToneMappingMode::Reinhard);
                              EXPECT_FLOAT_EQ(app.scene().display().exposureEv, 0.0f);
                              ++step;
@@ -466,9 +466,9 @@ namespace
                              const float draggedEv = app.scene().display().exposureEv;
                              EXPECT_GT(draggedEv, 0.5f);
                              // 连续拖动仅增加 1 条历史，撤销一次应直接回到 0 EV。
-                             EXPECT_TRUE(editor.undo(app));
+                             EXPECT_TRUE(editor.controller().undo(app));
                              EXPECT_FLOAT_EQ(app.scene().display().exposureEv, 0.0f);
-                             EXPECT_TRUE(editor.redo(app));
+                             EXPECT_TRUE(editor.controller().redo(app));
                              EXPECT_FLOAT_EQ(app.scene().display().exposureEv, draggedEv);
 
                              // 切到 Off 并切回 Reinhard，确认 EV 保留。
@@ -477,8 +477,8 @@ namespace
                                  app, {Render::ToneMappingMode::Reinhard, draggedEv}));
 
                              // 保存到新文件并加载恢复显示模式与 EV，同时验证最小化恢复。
-                             ASSERT_TRUE(editor.save(app, "assets/scenes/hdr_roundtrip.json"));
-                             ASSERT_TRUE(editor.load(app, "assets/scenes/hdr_roundtrip.json"));
+                             ASSERT_TRUE(editor.controller().save(app, "assets/scenes/hdr_roundtrip.json"));
+                             ASSERT_TRUE(editor.controller().load(app, "assets/scenes/hdr_roundtrip.json"));
                              EXPECT_EQ(app.scene().display().toneMapping, Render::ToneMappingMode::Reinhard);
                              EXPECT_NEAR(app.scene().display().exposureEv, draggedEv, 1e-4f);
 
@@ -496,10 +496,10 @@ namespace
                      }
                  },
                  [&](auto& app) { editor.ui(app); },
-                 [&](auto& app) { editor.cancelInteraction(app); },
+                 [&](auto& app) { editor.controller().cancelInteraction(app); },
                  [&](auto& app, auto extent, const auto& input) { editor.input(app, extent, input); },
                  [&](auto& app) { editor.layout(app); },
-                 [&](auto& app) { editor.requestClose(app); }});
+                 [&](auto& app) { editor.controller().requestClose(app); }});
             EXPECT_TRUE(done);
         }
         cleanValidation();
@@ -525,7 +525,7 @@ namespace
                      editor.initialize(app, "assets/scenes/mixed.json");
                      ASSERT_FALSE(app.scene().entities().empty());
                      targetId = app.scene().entities()[0].id;
-                     editor.select(app, targetId);
+                     editor.controller().select(app, targetId);
                      EXPECT_FALSE(app.fxaaEnabled());
                      EXPECT_FALSE(Resource::ResourceRegistry::instance()
                                       .lookup(Resource::ResourceType::SHADER, "shaders/fxaa.frag.spv")
@@ -597,9 +597,9 @@ namespace
                                          hit && hit->id == targetId)
                                          picked = true;
                              EXPECT_TRUE(picked && region.size.x > 0 && region.size.y > 0);
-                             EXPECT_FALSE(editor.isDirty());
-                             EXPECT_FALSE(editor.canUndo());
-                             ASSERT_TRUE(editor.save(app, "fxaa-clean.json"));
+                             EXPECT_FALSE(editor.controller().isDirty());
+                             EXPECT_FALSE(editor.controller().canUndo());
+                             ASSERT_TRUE(editor.controller().save(app, "fxaa-clean.json"));
                              std::ifstream savedFile("fxaa-clean.json");
                              const std::string json((std::istreambuf_iterator<char>(savedFile)), {});
                              EXPECT_EQ(json.find("fxaa"), std::string::npos);
@@ -637,8 +637,8 @@ namespace
                              break;
                          case 5:
                              EXPECT_FALSE(app.sceneOutput().fxaaEnabled());
-                             EXPECT_FALSE(editor.isDirty());
-                             EXPECT_FALSE(editor.canUndo());
+                             EXPECT_FALSE(editor.controller().isDirty());
+                             EXPECT_FALSE(editor.controller().canUndo());
                              done = true;
                              app.requestExit();
                              break;
@@ -665,10 +665,10 @@ namespace
                          checkedSameFrameOff = true;
                      }
                  },
-                 [&](auto& app) { editor.cancelInteraction(app); },
+                 [&](auto& app) { editor.controller().cancelInteraction(app); },
                  [&](auto& app, auto extent, const auto& input) { editor.input(app, extent, input); },
                  [&](auto& app) { editor.layout(app); },
-                 [&](auto& app) { editor.requestClose(app); }});
+                 [&](auto& app) { editor.controller().requestClose(app); }});
             EXPECT_TRUE(done && checkedSameFrameOn && checkedSameFrameOff);
         }
         cleanValidation();
@@ -745,7 +745,7 @@ namespace
                              if (++waitCounter >= 4 && stats.hasCompletedSample && stats.shadowDrawCount == 0u)
                              {
                                  EXPECT_EQ(stats.sceneDrawCount, expectedSceneDraws);
-                                 EXPECT_FALSE(editor.isDirty());
+                                 EXPECT_FALSE(editor.controller().isDirty());
                                  done = true;
                                  app.requestExit();
                              }
@@ -753,10 +753,10 @@ namespace
                      }
                  },
                  [&](auto& app) { editor.ui(app); },
-                 [&](auto& app) { editor.cancelInteraction(app); },
+                 [&](auto& app) { editor.controller().cancelInteraction(app); },
                  [&](auto& app, auto extent, const auto& input) { editor.input(app, extent, input); },
                  [&](auto& app) { editor.layout(app); },
-                 [&](auto& app) { editor.requestClose(app); }});
+                 [&](auto& app) { editor.controller().requestClose(app); }});
             EXPECT_TRUE(done);
         }
         cleanValidation();
@@ -832,8 +832,8 @@ namespace
                                  });
                              ASSERT_EQ(onPixels.size(), offPixels.size());
                              EXPECT_NE(onPixels, offPixels);
-                             EXPECT_FALSE(editor.isDirty());
-                             EXPECT_FALSE(editor.canUndo());
+                             EXPECT_FALSE(editor.controller().isDirty());
+                             EXPECT_FALSE(editor.controller().canUndo());
 
                              // 关闭开关后须恢复关闭时的 PBR 像素基线且不产生脏状态或 Undo。
                              propsWin->Scroll.y = propsWin->ScrollMax.y;
@@ -851,18 +851,18 @@ namespace
                                          device, image, 0, {baseExtent.width, baseExtent.height});
                                  });
                              EXPECT_EQ(offAgainPixels, offPixels);
-                             EXPECT_FALSE(editor.isDirty());
-                             EXPECT_FALSE(editor.canUndo());
+                             EXPECT_FALSE(editor.controller().isDirty());
+                             EXPECT_FALSE(editor.controller().canUndo());
                              done = true;
                              app.requestExit();
                              break;
                      }
                  },
                  [&](auto& app) { editor.ui(app); },
-                 [&](auto& app) { editor.cancelInteraction(app); },
+                 [&](auto& app) { editor.controller().cancelInteraction(app); },
                  [&](auto& app, auto extent, const auto& input) { editor.input(app, extent, input); },
                  [&](auto& app) { editor.layout(app); },
-                 [&](auto& app) { editor.requestClose(app); }});
+                 [&](auto& app) { editor.controller().requestClose(app); }});
             EXPECT_TRUE(done);
         }
         cleanValidation();
@@ -891,7 +891,7 @@ namespace
                      ASSERT_GE(app.scene().entities().size(), 2u);
                      cutId = app.scene().entities()[0].id;
                      peelId = app.scene().entities()[1].id;
-                     editor.select(app, cutId);
+                     editor.controller().select(app, cutId);
                  },
                  [&](auto& app, const auto&) {
                      if (++frame > 240)
@@ -938,10 +938,10 @@ namespace
                              ASSERT_EQ(app.scene().find(cutId)->materialOverrides.size(), 1u);
                              EXPECT_EQ(app.scene().find(cutId)->materialOverrides[0].value.metallicMode,
                                        Render::MaterialParameterMode::FixedValue);
-                             EXPECT_TRUE(editor.canUndo());
-                             EXPECT_TRUE(editor.undo(app));
+                             EXPECT_TRUE(editor.controller().canUndo());
+                             EXPECT_TRUE(editor.controller().undo(app));
                              EXPECT_TRUE(app.scene().find(cutId)->materialOverrides.empty());
-                             EXPECT_TRUE(editor.redo(app));
+                             EXPECT_TRUE(editor.controller().redo(app));
                              ASSERT_EQ(app.scene().find(cutId)->materialOverrides.size(), 1u);
 
                              // 开始连续拖动事务，模拟颜色+粗糙度+金属度连续调整（最后应仅压入 1 步 Undo）。
@@ -961,11 +961,11 @@ namespace
                                      app.scene(), app.clearColor(), ov));
                              }
                              editor.controller().commitPanelTransactions(app);
-                             EXPECT_TRUE(editor.isDirty());
+                             EXPECT_TRUE(editor.controller().isDirty());
                              // 再撤销 1 步即回退整次连续拖动，重做 1 步恢复到最终覆盖。
-                             EXPECT_TRUE(editor.undo(app));
+                             EXPECT_TRUE(editor.controller().undo(app));
                              EXPECT_FLOAT_EQ(app.scene().find(cutId)->materialOverrides[0].value.roughness, 1.0f);
-                             EXPECT_TRUE(editor.redo(app));
+                             EXPECT_TRUE(editor.controller().redo(app));
                              EXPECT_FLOAT_EQ(app.scene().find(cutId)->materialOverrides[0].value.roughness, 0.12f);
                              EXPECT_TRUE(app.scene().find(peelId)->materialOverrides.empty());
                              waitFrames = 0;
@@ -982,7 +982,7 @@ namespace
                              EXPECT_NE(overriddenPixels, initialPixels);
 
                              // 测试实体复制保留覆盖、隔离编辑与 1.2 保存重开恢复 GPU 引用。
-                             ASSERT_TRUE(editor.save(app, savePath));
+                             ASSERT_TRUE(editor.controller().save(app, savePath));
                              {
                                  std::ifstream in(savePath, std::ios::binary);
                                  const std::string savedText((std::istreambuf_iterator<char>(in)),
@@ -991,14 +991,14 @@ namespace
                                  EXPECT_NE(savedText.find("\"materialOverrides\""), std::string::npos);
                              }
                              savedPixels = overriddenPixels;
-                             ASSERT_TRUE(editor.load(app, "assets/scenes/mixed.json"));
-                             ASSERT_TRUE(editor.load(app, savePath));
+                             ASSERT_TRUE(editor.controller().load(app, "assets/scenes/mixed.json"));
+                             ASSERT_TRUE(editor.controller().load(app, savePath));
                              ASSERT_EQ(app.scene().entities().size(), 3u);
                              cutId = app.scene().entities()[0].id;
                              peelId = app.scene().entities()[1].id;
                              ASSERT_EQ(app.scene().find(cutId)->materialOverrides.size(), 1u);
                              EXPECT_TRUE(app.scene().find(peelId)->materialOverrides.empty());
-                             editor.select(app, cutId);
+                             editor.controller().select(app, cutId);
                              waitFrames = 0;
                              ++step;
                              break;
@@ -1030,29 +1030,29 @@ namespace
                                          TextureGpuReview::captureMip(d, img, 0, {extent.width, extent.height});
                                  });
                              EXPECT_EQ(resetPixels, initialPixels);
-                             EXPECT_TRUE(editor.undo(app));
+                             EXPECT_TRUE(editor.controller().undo(app));
                              EXPECT_EQ(app.scene().find(cutId)->materialOverrides.size(), 1u);
-                             EXPECT_TRUE(editor.redo(app));
+                             EXPECT_TRUE(editor.controller().redo(app));
                              EXPECT_TRUE(app.scene().find(cutId)->materialOverrides.empty());
 
                              // 复制实体与更换模型时正确处理覆盖，且源 Unlit 保留导入行为不被面板覆写。
                              ASSERT_TRUE(editor.controller().setMaterialOverride(
                                  app, {0u, {0.4f, 0.8f, 0.9f}, Render::MaterialParameterMode::FixedValue, 0.2f,
                                        Render::MaterialParameterMode::FixedValue, 0.9f}));
-                             const auto dupId = editor.duplicateSelected(app);
+                             const auto dupId = editor.controller().duplicateSelected(app);
                              ASSERT_TRUE(dupId.valid());
                              EXPECT_EQ(app.scene().find(dupId)->materialOverrides.size(), 1u);
-                             EXPECT_TRUE(editor.setEntityShading(app, Render::ShadingMode::Lambert));
+                             EXPECT_TRUE(editor.controller().setEntityShading(app, Render::ShadingMode::Lambert));
                              EXPECT_TRUE(app.scene().find(dupId)->materialOverrides.empty());
-                             EXPECT_TRUE(editor.setEntityShading(app, Render::ShadingMode::Unlit));
+                             EXPECT_TRUE(editor.controller().setEntityShading(app, Render::ShadingMode::Unlit));
                              EXPECT_FALSE(editor.controller().setMaterialOverride(
                                  app, {0u, {1.0f, 1.0f, 1.0f}, Render::MaterialParameterMode::FixedValue, 0.5f,
                                        Render::MaterialParameterMode::FixedValue, 0.5f}));
                              EXPECT_TRUE(app.scene().find(dupId)->materialOverrides.empty());
                              EXPECT_EQ(app.scene().find(cutId)->materialOverrides.size(), 1u);
-                             editor.select(app, cutId);
+                             editor.controller().select(app, cutId);
                              EXPECT_TRUE(editor.controller().resetAllMaterialOverrides(app));
-                             ASSERT_TRUE(editor.save(app, savePath));
+                             ASSERT_TRUE(editor.controller().save(app, savePath));
                              {
                                  std::ifstream in(savePath, std::ios::binary);
                                  const std::string savedNoOverride((std::istreambuf_iterator<char>(in)),
@@ -1065,10 +1065,10 @@ namespace
                      }
                  },
                  [&](auto& app) { editor.ui(app); },
-                 [&](auto& app) { editor.cancelInteraction(app); },
+                 [&](auto& app) { editor.controller().cancelInteraction(app); },
                  [&](auto& app, auto extent, const auto& input) { editor.input(app, extent, input); },
                  [&](auto& app) { editor.layout(app); },
-                 [&](auto& app) { editor.requestClose(app); }});
+                 [&](auto& app) { editor.controller().requestClose(app); }});
             EXPECT_TRUE(done);
         }
         cleanValidation();
@@ -1089,7 +1089,7 @@ namespace
                 {[&](auto& app) {
                      editor.initialize(app, "assets/scenes/shadows.json");
                      ASSERT_FALSE(app.scene().entities().empty());
-                     editor.select(app.scene().entities().front().id);
+                     editor.controller().select(app.scene().entities().front().id);
                  },
                  [&](auto& app, const auto&) {
                      auto* propsWin = ImGui::FindWindowByName("Properties");
@@ -1114,7 +1114,7 @@ namespace
                              EXPECT_NE(propsWin->GetID("##local-light-add-point"), 0u);
                              EXPECT_NE(propsWin->GetID("##local-light-add-spot"), 0u);
 
-                             EXPECT_FALSE(editor.isDirty());
+                             EXPECT_FALSE(editor.controller().isDirty());
                              app.shadowSettings().enabled = true;
                              app.shadowSettings().cascadeCount = 3u;
                              app.shadowSettings().resolution = 2048u;
@@ -1123,10 +1123,10 @@ namespace
                              editor.debugOptions().showGrid = true;
                              editor.debugOptions().showSelectionBounds = true;
                              editor.debugOptions().showLightGizmos = true;
-                             EXPECT_FALSE(editor.isDirty());
+                             EXPECT_FALSE(editor.controller().isDirty());
 
                              const auto dbgLines =
-                                 Editor::buildViewportDebugLines(app.scene(), editor.selected(), editor.debugOptions());
+                                 Editor::buildViewportDebugLines(app.scene(), editor.controller().selected(), editor.debugOptions());
                              EXPECT_GE(dbgLines.size(), 42u + 12u + 3u);
 
                              // 通过控制器添加点光/聚光并切换 ACES + Skybox + Bloom，等待下一帧完成渲染再截图。
@@ -1134,7 +1134,7 @@ namespace
                              ASSERT_TRUE(editor.controller().addLocalLight(app, Render::LocalLightType::Spot));
                              ASSERT_TRUE(editor.controller().setDisplay(
                                  app, {Render::ToneMappingMode::AcesFilmic, 0.2f, true, true, 1.0f, 0.4f}));
-                             EXPECT_TRUE(editor.isDirty());
+                             EXPECT_TRUE(editor.controller().isDirty());
                              ++step;
                              break;
                          }
@@ -1146,7 +1146,7 @@ namespace
                          }
                          case 2:
                          {
-                             ASSERT_TRUE(editor.exportScreenshot(app, pngPath)) << editor.message();
+                             ASSERT_TRUE(editor.exportScreenshot(app, pngPath)) << editor.controller().message();
                              ASSERT_TRUE(fs::exists(pngPath));
                              auto io = FileIO::createPlatformFileIO();
                              Resource::AssetSource cwdSource(*io, fs::current_path());
@@ -1171,9 +1171,9 @@ namespace
                              EXPECT_TRUE(hasVariance);
 
                              // 验证 Undo 连续恢复 Display 与局部光源并保持工作区可保存。
-                             ASSERT_TRUE(editor.undo(app));
+                             ASSERT_TRUE(editor.controller().undo(app));
                              EXPECT_EQ(app.scene().display().toneMapping, Render::ToneMappingMode::Reinhard);
-                             ASSERT_TRUE(editor.undo(app));
+                             ASSERT_TRUE(editor.controller().undo(app));
                              EXPECT_EQ(app.scene().lighting().localLights.size(), 1u);
                              done = true;
                              app.requestExit();
@@ -1182,10 +1182,10 @@ namespace
                      }
                  },
                  [&](auto& app) { editor.ui(app); },
-                 [&](auto& app) { editor.cancelInteraction(app); },
+                 [&](auto& app) { editor.controller().cancelInteraction(app); },
                  [&](auto& app, auto extent, const auto& input) { editor.input(app, extent, input); },
                  [&](auto& app) { editor.layout(app); },
-                 [&](auto& app) { editor.requestClose(app); }});
+                 [&](auto& app) { editor.controller().requestClose(app); }});
             fs::remove(pngPath);
             EXPECT_TRUE(done);
         }

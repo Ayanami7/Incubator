@@ -7,8 +7,8 @@ namespace Incubator::EditorTest
     /// @brief 为共享实例、场景替换及持久化测试构造双实例场景。
     inline void setSharedEditorScene(Editor::EditorApp& app, Editor::EditorScene& demo, bool useObj)
     {
-        demo.selectModel(useObj);
-        const auto model = app.scene().find(demo.createEntity(app))->model;
+        demo.controller().selectModel(useObj);
+        const auto model = app.scene().find(demo.controller().createEntity(app))->model;
         auto scene = std::make_unique<Scene::Scene>();
         scene->setCamera(Scene::Camera({0, 0, 6}));
         scene->setLighting({{-0.6f, -0.8f, -1}, {1, 0.95f, 0.9f}, 1, 0.15f});
@@ -19,6 +19,6 @@ namespace Incubator::EditorTest
         const auto first = scene->createEntity(model, transform(-offset));
         scene->createEntity(model, transform(offset));
         app.setScene(std::move(scene));
-        demo.select(first);
+        demo.controller().select(first);
     }
 }  // namespace Incubator::EditorTest

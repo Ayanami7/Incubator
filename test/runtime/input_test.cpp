@@ -2,6 +2,8 @@
 
 #include "runtime/platform/input/input.h"
 
+#include <GLFW/glfw3.h>
+
 #include <array>
 #include <cstddef>
 #include <utility>
