@@ -15,6 +15,8 @@ set(INCUBATOR_SHADER_SOURCES
     bloom_upsample.frag
     debug_line.vert
     debug_line.frag
+    outline_mask.frag
+    outline_composite.frag
 )
 
 set(INCUBATOR_SHADER_SPIRV_FILES)

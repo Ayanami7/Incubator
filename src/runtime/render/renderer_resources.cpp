@@ -264,6 +264,33 @@ namespace Incubator::Render
             vertexShader.words(), fragmentShader.words());
     }
 
+    void Renderer::Impl::prepareOutlineResources(const Resource::ShaderResource& maskFragmentShader,
+                                                 const Resource::ShaderResource& compositeFragmentShader)
+    {
+        if (!bindingSet_ || vertexShader_.empty())
+            throw Error::Exception(Error::Code::RENDER, "Prepare scene resources before outline resources");
+        if (!displayPass_ || displayVertexShader_.empty())
+            throw Error::Exception(Error::Code::RENDER, "Prepare display resources before outline resources");
+        if (outlineMaskPipeline_ || outlineCompositePass_)
+            throw Error::Exception(Error::Code::RENDER, "Outline resources are already prepared");
+        if (maskFragmentShader.words().empty() || compositeFragmentShader.words().empty())
+            throw Error::Exception(Error::Code::RENDER, "Outline shaders must contain SPIR-V words");
+        auto maskPipeline = std::make_unique<Vulkan::VulkanPipeline>(
+            device_, VK_FORMAT_R8_UNORM, VK_FORMAT_UNDEFINED, bindingSet_->layout(), bindingSet_->materialLayout(),
+            vertexShader_, maskFragmentShader.words(), false, VK_CULL_MODE_NONE, false);
+        Vulkan::VulkanDisplayPassDesc compositeDesc{};
+        compositeDesc.outputFormat = VK_FORMAT_R8G8B8A8_UNORM;
+        compositeDesc.samplerDesc = {TextureFilter::Nearest, TextureFilter::Nearest, MipFilter::Nearest};
+        compositeDesc.addressMode = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
+        compositeDesc.pushConstantSize = sizeof(Vulkan::VulkanOutlineParams);
+        compositeDesc.samplerCount = 1u;
+        compositeDesc.additiveBlend = false;
+        auto compositePass = std::make_unique<Vulkan::VulkanDisplayPass>(
+            device_, compositeDesc, displayVertexShader_, compositeFragmentShader.words());
+        outlineMaskPipeline_ = std::move(maskPipeline);
+        outlineCompositePass_ = std::move(compositePass);
+    }
+
     void Renderer::Impl::prepareIblResources(const Texture& irradiance, const Texture& prefiltered, const Texture& brdfLut)
     {
         if (!bindingSet_)
@@ -536,6 +563,14 @@ namespace Incubator::Render
         if (!impl_)
             throw Error::Exception(Error::Code::RENDER, "Renderer has been moved from");
         impl_->prepareDebugLineResources(vertexShader, fragmentShader);
+    }
+
+    void Renderer::prepareOutlineResources(const Resource::ShaderResource& maskFragmentShader,
+                                           const Resource::ShaderResource& compositeFragmentShader)
+    {
+        if (!impl_)
+            throw Error::Exception(Error::Code::RENDER, "Renderer has been moved from");
+        impl_->prepareOutlineResources(maskFragmentShader, compositeFragmentShader);
     }
 
     void Renderer::prepareIblResources(const Texture& irradiance, const Texture& prefiltered,

@@ -13,11 +13,14 @@ namespace Incubator::Scene
 {
     Render::FrameInput SceneFrame::input() const&
     {
-        return {extent, camera, draws, lighting, shadow, shadowDraws, display, iblEnabled};
+        Render::FrameInput result{extent, camera, draws, lighting, shadow, shadowDraws, display, iblEnabled};
+        result.outlineDraws = outlineDraws;
+        return result;
     }
 
     std::optional<SceneFrame> extractSceneFrame(const Scene& scene, Render::FrameExtent extent, bool frustumCulling,
-                                                const Render::ShadowSettings& shadows, bool iblEnabled)
+                                                const Render::ShadowSettings& shadows, bool iblEnabled,
+                                                EntityId selectedEntity)
     {
         if (extent.width == 0 || extent.height == 0)
             return std::nullopt;
@@ -37,6 +40,7 @@ namespace Incubator::Scene
         std::vector<Render::DrawItem> maskDraws;
         std::vector<BlendDraw> blendDraws;
         std::vector<Render::DrawItem> shadowDraws;
+        std::vector<Render::DrawItem> outlineDraws;
         std::optional<Math::Aabb> casterBounds;
 
         const auto drawAlphaMode = [](const Model::PreparedModel& model, size_t index) -> Render::AlphaMode {
@@ -123,6 +127,8 @@ namespace Incubator::Scene
             for (size_t i = 0; i < drawCount; ++i)
             {
                 auto draw = makeEntityDraw(model, i, transform, entity.materialOverrides);
+                if (selectedEntity.valid() && entity.id == selectedEntity)
+                    outlineDraws.push_back(draw);
                 switch (drawAlphaMode(model, i))
                 {
                     case Render::AlphaMode::Mask:
@@ -170,7 +176,7 @@ namespace Incubator::Scene
         for (auto& blend : blendDraws)
             draws.push_back(std::move(blend.item));
 
-        return SceneFrame{extent,           camera,     std::move(draws),
-                          scene.lighting(), shadow,     std::move(shadowDraws), scene.display(), iblEnabled};
+        return SceneFrame{extent,           camera,     std::move(draws),      scene.lighting(), shadow,
+                          std::move(shadowDraws), std::move(outlineDraws), scene.display(),  iblEnabled};
     }
 }  // namespace Incubator::Scene

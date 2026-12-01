@@ -171,11 +171,12 @@ namespace Incubator
                     VkPipelineMultisampleStateCreateInfo multisample{};
                     multisample.sType = VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO;
                     multisample.rasterizationSamples = VK_SAMPLE_COUNT_1_BIT;
+                    const bool hasDepth = depthFormat_ != VK_FORMAT_UNDEFINED;
                     VkPipelineDepthStencilStateCreateInfo depthStencil{};
                     depthStencil.sType = VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO;
-                    depthStencil.depthTestEnable = VK_TRUE;
-                    depthStencil.depthWriteEnable = (!depthOnly && (!depthWriteEnable || alphaBlend)) ? VK_FALSE
-                                                                                                      : VK_TRUE;
+                    depthStencil.depthTestEnable = hasDepth ? VK_TRUE : VK_FALSE;
+                    depthStencil.depthWriteEnable =
+                        (!hasDepth || (!depthOnly && (!depthWriteEnable || alphaBlend))) ? VK_FALSE : VK_TRUE;
                     depthStencil.depthCompareOp = depthCompareOp;
                     VkPipelineColorBlendAttachmentState blendAttachment{};
                     blendAttachment.colorWriteMask = VK_COLOR_COMPONENT_R_BIT | VK_COLOR_COMPONENT_G_BIT |

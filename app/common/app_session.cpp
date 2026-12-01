@@ -184,6 +184,25 @@ namespace Incubator::App
             ensureDebugLineResources();
     }
 
+    void AppSession::setSelectedEntityProvider(std::function<Scene::EntityId()> provider)
+    {
+        requireOpen();
+        selectedEntityProvider_ = std::move(provider);
+    }
+
+    void AppSession::ensureOutlineResources()
+    {
+        if (prepared_.outline)
+            return;
+        const auto outlineShaders = requireResources<Resource::ShaderResource, 2>(
+            Resource::ResourceType::SHADER,
+            {options_.outlineMaskFragmentShader, options_.outlineCompositeFragmentShader},
+            "Cannot load application outline shaders");
+        renderer_->prepareOutlineResources(*outlineShaders[0].get<Resource::ShaderResource>(),
+                                           *outlineShaders[1].get<Resource::ShaderResource>());
+        prepared_.outline = true;
+    }
+
     void AppSession::ensureFxaaResources()
     {
         if (prepared_.fxaa)
@@ -353,10 +372,15 @@ namespace Incubator::App
                     renderer_->imgui().endFrame();
                     break;
                 }
-                const auto frame = Scene::extractSceneFrame(*scene_, renderExtent, true, shadowSettings_, iblEnabled_);
+                const Scene::EntityId selectedEntity =
+                    (callbacks.layout && selectedEntityProvider_) ? selectedEntityProvider_() : Scene::EntityId{};
+                const auto frame = Scene::extractSceneFrame(*scene_, renderExtent, true, shadowSettings_, iblEnabled_,
+                                                            selectedEntity);
                 renderer_->imgui().endFrame();
                 if (frame)
                     ensureFrameResources(*frame, static_cast<bool>(callbacks.layout));
+                if (callbacks.layout && frame && !frame->outlineDraws.empty())
+                    ensureOutlineResources();
                 debugLines_.clear();
                 if (callbacks.layout && frame && debugLineBuilder_)
                     debugLineBuilder_(debugLines_);
@@ -389,6 +413,7 @@ namespace Incubator::App
     void AppSession::close() noexcept
     {
         debugLineBuilder_ = {};
+        selectedEntityProvider_ = {};
         debugLines_.clear();
         sceneDrawList_ = nullptr;
         scene_.reset();

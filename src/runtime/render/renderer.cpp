@@ -354,7 +354,31 @@ namespace Incubator::Render
         if (!input.debugLines.empty() && !debugLinePipeline_)
             throw Error::Exception(Error::Code::RENDER,
                                    "Prepare debug line resources before submitting debug lines");
+        if (!input.outlineDraws.empty() && (!outlineMaskPipeline_ || !outlineCompositePass_))
+            throw Error::Exception(Error::Code::RENDER,
+                                   "Prepare outline resources before submitting outline draws");
         auto draws = resolveDraws(input, resources, hdrPipelines_);
+        std::vector<Vulkan::VulkanDrawItem> outlineDraws;
+        if (!input.outlineDraws.empty())
+        {
+            outlineDraws.reserve(input.outlineDraws.size());
+            for (const auto& draw : input.outlineDraws)
+            {
+                auto gpuMesh = draw.mesh.impl_.lock();
+                if (!gpuMesh || gpuMesh->owner != &device_)
+                    throw Error::Exception(Error::Code::RENDER, "Outline mesh is invalid or belongs to another Renderer");
+                auto gpuMaterial = draw.material.impl_.lock();
+                if (!gpuMaterial || gpuMaterial->owner != &device_)
+                    throw Error::Exception(Error::Code::RENDER,
+                                           "Outline material is invalid or belongs to another Renderer");
+                outlineDraws.push_back({gpuMesh->vertexBuffer->handle(), gpuMesh->indexBuffer->handle(),
+                                        gpuMesh->indexCount, gpuMaterial->binding.descriptorSet(),
+                                        objectData(draw.model), outlineMaskPipeline_.get(),
+                                        VK_FRONT_FACE_COUNTER_CLOCKWISE, false});
+                resources.push_back(std::move(gpuMesh));
+                resources.push_back(std::move(gpuMaterial));
+            }
+        }
         const auto debugVertices = buildDebugLineVertices(input.debugLines);
         const bool drawSkybox =
             input.display.skyboxEnabled && iblIrradiance_ != nullptr && skyboxPipeline_ != nullptr;
@@ -410,6 +434,13 @@ namespace Incubator::Render
             bloomPrefilterPass_.get(),
             bloomDownsamplePass_.get(),
             bloomUpsamplePass_.get()};
+        const Vulkan::VulkanOutlineParams outlineParams{
+            input.outlineColor,
+            1.0f / float(std::max(1u, input.extent.width)),
+            1.0f / float(std::max(1u, input.extent.height)),
+            2.0f,
+            0.0f};
+        const bool doOutline = !outlineDraws.empty() && bindingSet_ && outlineCompositePass_;
         const Vulkan::ViewportSampleInput sampleInput{
             static_cast<uint32_t>(draws.size()),
             static_cast<uint32_t>(shadow ? shadowDraws.size() * shadow->layerCount() : 0)};
@@ -426,6 +457,14 @@ namespace Incubator::Render
                             Vulkan::VulkanCommandList::drawShadow(
                                 depth, bindingSet_->descriptorSet(index), shadowDraws, cascadeIndex);
                         });
+                    std::function<void(VkCommandBuffer)> drawOutlineMask;
+                    if (doOutline)
+                    {
+                        drawOutlineMask = [&](VkCommandBuffer maskCmd) {
+                            Vulkan::VulkanCommandList::drawIndexed(maskCmd, *outlineMaskPipeline_,
+                                                                   bindingSet_->descriptorSet(index), outlineDraws);
+                        };
+                    }
                     target->target->record(cmd, *displayPass_, displayParams,
                                            [&](VkCommandBuffer scene) {
                                                if (bindingSet_)
@@ -439,7 +478,9 @@ namespace Incubator::Render
                                                            static_cast<uint32_t>(debugVertices.size()));
                                                }
                                            },
-                                           output.fxaaEnabled() ? fxaaPass_.get() : nullptr, bloomParams);
+                                           output.fxaaEnabled() ? fxaaPass_.get() : nullptr, bloomParams,
+                                           doOutline ? outlineCompositePass_.get() : nullptr, drawOutlineMask,
+                                           outlineParams);
                 },
                 sampleInput))
         {

@@ -115,6 +115,11 @@ namespace Incubator::Editor
         {
             session_.setDebugLineBuilder(std::move(builder));
         }
+        /// @brief 注册离屏视口当前选中实体提供器（用于渲染选中轮廓描边；为空时零开销）。
+        void setSelectedEntityProvider(std::function<Scene::EntityId()> provider)
+        {
+            session_.setSelectedEntityProvider(std::move(provider));
+        }
         /// @brief 返回本轮布局准备的场景输出引用，供同一帧采样与提交共用。
         const Render::SceneOutput& sceneOutput() const
         {

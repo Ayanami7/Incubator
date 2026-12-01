@@ -33,6 +33,8 @@ namespace Incubator::App
         std::string bloomUpsampleShader = "shaders/bloom_upsample.frag.spv";
         std::string debugLineVertexShader = "shaders/debug_line.vert.spv";
         std::string debugLineFragmentShader = "shaders/debug_line.frag.spv";
+        std::string outlineMaskFragmentShader = "shaders/outline_mask.frag.spv";
+        std::string outlineCompositeFragmentShader = "shaders/outline_composite.frag.spv";
         std::string iblIrradiance = "ibl/studio_irradiance.ktx";
         std::string iblPrefiltered = "ibl/studio_prefiltered.ktx";
         std::string iblBrdfLut = "ibl/studio_brdf_lut.ktx";

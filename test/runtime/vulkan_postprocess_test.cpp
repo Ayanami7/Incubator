@@ -1104,4 +1104,103 @@ namespace
         }
         expectCleanValidation();
     }
+
+    TEST_F(VulkanPostprocessTest, SelectionOutlineRendersCrispSilhouetteAndPreservesInterior)
+    {
+        auto window = createWindow();
+        SceneAssets assets;
+        {
+            Renderer renderer(*window, RendererValidationMode::Required);
+            renderer.prepareSceneResources(*assets.vertex, *assets.fragment);
+            renderer.prepareDisplayResources(*assets.displayVertex, *assets.displayFragment);
+
+            auto& manager = Resource::ResourceManager::instance();
+            const auto maskFrag =
+                manager.hold<Resource::ShaderResource>(Resource::ResourceType::SHADER, "shaders/outline_mask.frag.spv");
+            const auto compFrag = manager.hold<Resource::ShaderResource>(Resource::ResourceType::SHADER,
+                                                                         "shaders/outline_composite.frag.spv");
+            ASSERT_TRUE(maskFrag && compFrag);
+
+            const auto white = renderer.createTexture(Resource::TextureResource({}, 1, 1, {255, 255, 255, 255}));
+            const auto plane = createLitPlane(renderer);
+            MaterialDesc blueDesc{white, {0.0f, 0.0f, 0.0f}};
+            blueDesc.shading = ShadingMode::Pbr;
+            blueDesc.emissiveTexture = white;
+            blueDesc.emissiveFactor = {0.05f, 0.20f, 0.85f};
+            const auto blueMat = renderer.createMaterial(blueDesc);
+
+            const FrameExtent ext{64, 64};
+            glm::mat4 proj = glm::orthoRH_ZO(-2.0f, 2.0f, -2.0f, 2.0f, 0.1f, 10.0f);
+            proj[1][1] *= -1.0f;
+            const CameraMatrices cam{glm::lookAtRH(glm::vec3(0, 0, 0), glm::vec3(0, 0, -1), glm::vec3(0, 1, 0)), proj};
+            // 居中放置 2×2 平面，覆盖像素区间 [16, 48) × [16, 48)。
+            const std::array draws{
+                DrawItem{plane, blueMat,
+                         glm::translate(glm::mat4(1.0f), {0.0f, 0.0f, -2.0f}) *
+                             glm::scale(glm::mat4(1.0f), {2.0f, 2.0f, 1.0f})},
+            };
+
+            // 未准备 Outline 资源前提交非空 outlineDraws 应抛出 RENDER。
+            window->pollEvents();
+            ASSERT_TRUE(renderer.beginUiFrame());
+            const auto unreadyOut = renderer.prepareSceneTarget(ext);
+            renderer.imgui().endFrame();
+            FrameInput unreadyInput{ext, cam, draws};
+            unreadyInput.outlineDraws = draws;
+            EXPECT_THROW(renderer.drawSceneTarget(unreadyOut, unreadyInput, {0, 0, 0, 1}), Error::Exception);
+
+            renderer.prepareOutlineResources(*maskFrag.get<Resource::ShaderResource>(),
+                                             *compFrag.get<Resource::ShaderResource>());
+            EXPECT_THROW(renderer.prepareOutlineResources(*maskFrag.get<Resource::ShaderResource>(),
+                                                          *compFrag.get<Resource::ShaderResource>()),
+                         Error::Exception);
+
+            // 提交选中轮廓（亮橙黄色），验证轮廓外缘呈描边色、内部保持原网格蓝色、远离处保持黑色背景。
+            window->pollEvents();
+            ASSERT_TRUE(renderer.beginUiFrame());
+            const auto out = renderer.prepareSceneTarget(ext);
+            renderer.imgui().endFrame();
+            FrameInput outlineInput{ext, cam, draws};
+            outlineInput.outlineDraws = draws;
+            outlineInput.outlineColor = {1.0f, 0.75f, 0.20f, 1.0f};
+            renderer.drawSceneTarget(out, outlineInput, {0, 0, 0, 1});
+
+            const auto captured = renderer.captureLastSceneViewport();
+            ASSERT_TRUE(captured && captured->extent == ext);
+            const auto px = [&](uint32_t x, uint32_t y) {
+                const size_t offset = (size_t(y) * ext.width + x) * 4u;
+                return std::array<uint8_t, 4>{captured->rgba8[offset], captured->rgba8[offset + 1u],
+                                              captured->rgba8[offset + 2u], captured->rgba8[offset + 3u]};
+            };
+            // 网格内部中心 (32, 32) 保持蓝色，不被描边覆盖。
+            const auto center = px(32u, 32u);
+            EXPECT_GT(center[2], 140u);
+            EXPECT_LT(center[0], 120u);
+            // 紧贴左边缘外侧 1px (15, 32) 应呈现橙黄色描边。
+            const auto border = px(15u, 32u);
+            EXPECT_GT(border[0], 220u);
+            EXPECT_GT(border[1], 160u);
+            EXPECT_LT(border[2], 90u);
+            // 远离轮廓的背景 (4, 4) 保持黑色。
+            const auto bg = px(4u, 4u);
+            EXPECT_LT(bg[0], 10u);
+            EXPECT_LT(bg[1], 10u);
+            EXPECT_LT(bg[2], 10u);
+
+            // 验证清空 outlineDraws 与视口尺寸变更时无 Validation/Sync 错误。
+            for (const auto& [targetExt, useOutline] :
+                 {std::pair{FrameExtent{64, 64}, false}, std::pair{FrameExtent{80, 64}, true}})
+            {
+                window->pollEvents();
+                ASSERT_TRUE(renderer.beginUiFrame());
+                const auto nextOut = renderer.prepareSceneTarget(targetExt);
+                renderer.imgui().endFrame();
+                FrameInput nextInput{targetExt, cam, draws};
+                if (useOutline)
+                    nextInput.outlineDraws = draws;
+                renderer.drawSceneTarget(nextOut, nextInput, {0, 0, 0, 1});
+            }
+        }
+        expectCleanValidation();
+    }
 }  // namespace

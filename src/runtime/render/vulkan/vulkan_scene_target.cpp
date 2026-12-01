@@ -221,6 +221,17 @@ namespace Incubator::Render::Vulkan
                                                    VK_IMAGE_ASPECT_COLOR_BIT);
     }
 
+    void VulkanSceneTarget::ensureOutlineMaskTarget()
+    {
+        if (!ldrColor_)
+            throw Error::Exception(Error::Code::RENDER, "Selection outline requires dual HDR/LDR scene target");
+        if (outlineMask_)
+            return;
+        constexpr VkImageUsageFlags maskUsage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT;
+        outlineMask_ = std::make_shared<VulkanImage>(device_, ldrColor_->extent(), VK_FORMAT_R8_UNORM, maskUsage,
+                                                     VK_IMAGE_ASPECT_COLOR_BIT);
+    }
+
     const VulkanImage& VulkanSceneTarget::color(bool fxaa) const
     {
         if (fxaa)
@@ -406,7 +417,10 @@ namespace Incubator::Render::Vulkan
     void VulkanSceneTarget::record(VkCommandBuffer cmd, const VulkanDisplayPass& displayPass,
                                    const VulkanDisplayParams& displayParams,
                                    const std::function<void(VkCommandBuffer)>& drawScene,
-                                   const VulkanDisplayPass* fxaaPass, const VulkanBloomParams& bloom)
+                                   const VulkanDisplayPass* fxaaPass, const VulkanBloomParams& bloom,
+                                   const VulkanDisplayPass* outlineCompositePass,
+                                   const std::function<void(VkCommandBuffer)>& drawOutlineMask,
+                                   const VulkanOutlineParams& outlineParams)
     {
         if (!ldrColor_)
             throw Error::Exception(Error::Code::RENDER, "Display pass requires dual HDR/LDR scene target");
@@ -420,6 +434,12 @@ namespace Incubator::Render::Vulkan
         {
             ensureFxaaTarget();
             ensureSingleSamplerSet(*fxaaPass, ldrDescriptorSet_, *ldrColor_);
+        }
+        const bool doOutline = outlineCompositePass != nullptr && static_cast<bool>(drawOutlineMask);
+        if (doOutline)
+        {
+            ensureOutlineMaskTarget();
+            ensureSingleSamplerSet(*outlineCompositePass, outlineMaskDescriptorSet_, *outlineMask_);
         }
 
         // 1. 线性 HDR 主场景 Pass：alpha 清零用于标记未覆盖背景。
@@ -662,30 +682,90 @@ namespace Incubator::Render::Vulkan
                                     &ldrDescriptorSet_, 0, nullptr);
             vkCmdDraw(cmd, 3, 1, 0, 0);
             vkCmdEndRendering(cmd);
-
-            // 4. FXAA 写入 -> ImGui 片元采样。
-            const auto fxaaToShader = makeImageBarrier(
-                fxaaColor_->handle(), VK_IMAGE_ASPECT_COLOR_BIT, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
-                VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
-                VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT, VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT,
-                VK_ACCESS_2_SHADER_SAMPLED_READ_BIT);
-            dep.imageMemoryBarrierCount = 1;
-            dep.pImageMemoryBarriers = &fxaaToShader;
-            vkCmdPipelineBarrier2(cmd, &dep);
             fxaaInitialized_ = true;
         }
-        else
+
+        const VulkanImage& finalTarget = fxaaPass ? *fxaaColor_ : *ldrColor_;
+        if (doOutline)
         {
-            // 3. LDR 写入 -> ImGui 片元采样。
-            const auto ldrToShader = makeImageBarrier(
-                ldrColor_->handle(), VK_IMAGE_ASPECT_COLOR_BIT, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
-                VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
-                VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT, VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT,
-                VK_ACCESS_2_SHADER_SAMPLED_READ_BIT);
+            // 选中实体轮廓掩码 Pass（R8_UNORM），不依赖深度测试以在遮挡时保持轮廓可见。
+            const auto maskToWrite = makeImageBarrier(
+                outlineMask_->handle(), VK_IMAGE_ASPECT_COLOR_BIT,
+                outlineInitialized_ ? VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL : VK_IMAGE_LAYOUT_UNDEFINED,
+                VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
+                outlineInitialized_ ? VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT : VK_PIPELINE_STAGE_2_NONE,
+                outlineInitialized_ ? VK_ACCESS_2_SHADER_SAMPLED_READ_BIT : 0,
+                VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT, VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT);
             dep.imageMemoryBarrierCount = 1;
-            dep.pImageMemoryBarriers = &ldrToShader;
+            dep.pImageMemoryBarriers = &maskToWrite;
             vkCmdPipelineBarrier2(cmd, &dep);
+
+            VkRenderingAttachmentInfo maskAttachment{VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO};
+            maskAttachment.imageView = outlineMask_->view();
+            maskAttachment.imageLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
+            maskAttachment.loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR;
+            maskAttachment.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
+            maskAttachment.clearValue.color = {{0.0f, 0.0f, 0.0f, 0.0f}};
+            VkRenderingInfo maskInfo{VK_STRUCTURE_TYPE_RENDERING_INFO};
+            maskInfo.renderArea.extent = outlineMask_->extent();
+            maskInfo.layerCount = 1;
+            maskInfo.colorAttachmentCount = 1;
+            maskInfo.pColorAttachments = &maskAttachment;
+            vkCmdBeginRendering(cmd, &maskInfo);
+            vkCmdSetViewport(cmd, 0, 1, &viewport);
+            vkCmdSetScissor(cmd, 0, 1, &scissor);
+            drawOutlineMask(cmd);
+            vkCmdEndRendering(cmd);
+
+            // 轮廓掩码写入 -> 轮廓合成采样；同时确保最终 LDR 附件写入在 LOAD_OP_LOAD 前可见。
+            const std::array outlineBarriers = {
+                makeImageBarrier(outlineMask_->handle(), VK_IMAGE_ASPECT_COLOR_BIT,
+                                 VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
+                                 VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
+                                 VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT, VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT,
+                                 VK_ACCESS_2_SHADER_SAMPLED_READ_BIT),
+                makeImageBarrier(finalTarget.handle(), VK_IMAGE_ASPECT_COLOR_BIT,
+                                 VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
+                                 VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
+                                 VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT,
+                                 VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
+                                 VK_ACCESS_2_COLOR_ATTACHMENT_READ_BIT | VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT)};
+            dep.imageMemoryBarrierCount = static_cast<uint32_t>(outlineBarriers.size());
+            dep.pImageMemoryBarriers = outlineBarriers.data();
+            vkCmdPipelineBarrier2(cmd, &dep);
+
+            VkRenderingAttachmentInfo compositeAttachment{VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO};
+            compositeAttachment.imageView = finalTarget.view();
+            compositeAttachment.imageLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
+            compositeAttachment.loadOp = VK_ATTACHMENT_LOAD_OP_LOAD;
+            compositeAttachment.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
+            VkRenderingInfo compositeInfo{VK_STRUCTURE_TYPE_RENDERING_INFO};
+            compositeInfo.renderArea.extent = finalTarget.extent();
+            compositeInfo.layerCount = 1;
+            compositeInfo.colorAttachmentCount = 1;
+            compositeInfo.pColorAttachments = &compositeAttachment;
+            vkCmdBeginRendering(cmd, &compositeInfo);
+            vkCmdSetViewport(cmd, 0, 1, &viewport);
+            vkCmdSetScissor(cmd, 0, 1, &scissor);
+            vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, outlineCompositePass->pipeline());
+            vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, outlineCompositePass->pipelineLayout(), 0, 1,
+                                    &outlineMaskDescriptorSet_, 0, nullptr);
+            vkCmdPushConstants(cmd, outlineCompositePass->pipelineLayout(), VK_SHADER_STAGE_FRAGMENT_BIT, 0,
+                               sizeof(VulkanOutlineParams), &outlineParams);
+            vkCmdDraw(cmd, 3, 1, 0, 0);
+            vkCmdEndRendering(cmd);
+            outlineInitialized_ = true;
         }
+
+        // 最终输出附件写入 -> ImGui 片元采样。
+        const auto finalToShader = makeImageBarrier(
+            finalTarget.handle(), VK_IMAGE_ASPECT_COLOR_BIT, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
+            VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
+            VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT, VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT,
+            VK_ACCESS_2_SHADER_SAMPLED_READ_BIT);
+        dep.imageMemoryBarrierCount = 1;
+        dep.pImageMemoryBarriers = &finalToShader;
+        vkCmdPipelineBarrier2(cmd, &dep);
         initialized_ = true;
     }
 }  // namespace Incubator::Render::Vulkan

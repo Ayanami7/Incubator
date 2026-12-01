@@ -4,6 +4,7 @@
 #include <vector>
 
 #include "runtime/render/frame_input.h"
+#include "runtime/scene/entity.h"
 
 namespace Incubator::Scene
 {
@@ -20,11 +21,12 @@ namespace Incubator::Scene
         Render::Lighting lighting{};
         std::optional<Render::ShadowFrame> shadow{};
         std::vector<Render::DrawItem> shadowDraws;
+        std::vector<Render::DrawItem> outlineDraws;
         Render::DisplaySettings display{};
         bool iblEnabled = false;
 
         /// @brief 创建提交渲染所需的借用输入。
-        /// @return 指向此帧两份绘制列表的输入视图。
+        /// @return 指向此帧绘制列表的输入视图。
         /// @note 仅在提交时借用；渲染提交返回前必须保持此帧及其存储有效。
         Render::FrameInput input() const&;
         Render::FrameInput input() const&& = delete;
@@ -36,10 +38,11 @@ namespace Incubator::Scene
     /// @param frustumCulling 是否执行视锥体剔除。
     /// @param shadows 消费者阴影设置；启用时从全部可见且有模型的实体提取投射物，不执行光源裁剪。
     /// @param iblEnabled 是否启用会话共享的 PBR IBL 环境光照。
+    /// @param selectedEntity 可选的当前选中实体标识；有效且可见时额外提取轮廓描边绘制项。
     /// @return 成功提取的场景帧；尺寸无效时返回空值。
     /// @note 不执行 I/O、资源上传或 GPU 验证。仅剔除边界可靠且完全位于当前视锥体之外的实体。
     /// @throws Error::Exception 有效尺寸下，启用的阴影设置无效时抛出 CONFIG。
     std::optional<SceneFrame> extractSceneFrame(const Scene& scene, Render::FrameExtent extent,
                                                 bool frustumCulling = true, const Render::ShadowSettings& shadows = {},
-                                                bool iblEnabled = false);
+                                                bool iblEnabled = false, EntityId selectedEntity = {});
 }  // namespace Incubator::Scene

@@ -25,6 +25,17 @@ namespace Incubator::Render::Vulkan
     };
     static_assert(sizeof(VulkanDisplayParams) == 32);
 
+    /// @brief 选中实体轮廓合成片元 Push Constants 布局（与 outline_composite.frag 对应）。
+    struct VulkanOutlineParams
+    {
+        std::array<float, 4> color{1.0f, 0.75f, 0.20f, 1.0f};
+        float texelWidth = 0.0f;
+        float texelHeight = 0.0f;
+        float thickness = 2.0f;
+        float padding = 0.0f;
+    };
+    static_assert(sizeof(VulkanOutlineParams) == 32);
+
     /// @brief HDR Bloom 后处理 Pass 的执行参数与共享管线借用。
     struct VulkanBloomParams
     {
@@ -93,11 +104,14 @@ namespace Incubator::Render::Vulkan
         void record(VkCommandBuffer commands, const VkClearColorValue& color,
                     const std::function<void(VkCommandBuffer)>& draw);
 
-        /// @brief 双目标录制路径：先录制线性 HDR 主场景，再执行可选 Bloom 链路与全屏显示 Pass 输出到 LDR，可选继续 FXAA。
+        /// @brief 双目标录制路径：先录制线性 HDR 主场景，再执行可选 Bloom 链路与全屏显示 Pass 输出到 LDR，可选继续 FXAA 与选中轮廓合成。
         void record(VkCommandBuffer commands, const VulkanDisplayPass& displayPass,
                     const VulkanDisplayParams& displayParams,
                     const std::function<void(VkCommandBuffer)>& drawScene,
-                    const VulkanDisplayPass* fxaaPass = nullptr, const VulkanBloomParams& bloom = {});
+                    const VulkanDisplayPass* fxaaPass = nullptr, const VulkanBloomParams& bloom = {},
+                    const VulkanDisplayPass* outlineCompositePass = nullptr,
+                    const std::function<void(VkCommandBuffer)>& drawOutlineMask = {},
+                    const VulkanOutlineParams& outlineParams = {});
 
         /// @brief 为已分配的离屏场景目标按需补充同尺寸 FXAA 输出图像。
         void ensureFxaaTarget();
@@ -110,21 +124,25 @@ namespace Incubator::Render::Vulkan
         void ensureSingleSamplerSet(const VulkanDisplayPass& pass, VkDescriptorSet& set, const VulkanImage& image);
         void ensureDisplaySet(const VulkanDisplayPass& pass, const VulkanImage& hdrImage, const VulkanImage& bloomImage);
         void ensureBloomMips(const VulkanBloomParams& bloom);
+        void ensureOutlineMaskTarget();
 
         const VulkanDevice& device_;
         std::shared_ptr<VulkanImage> hdrColor_;
         std::shared_ptr<VulkanImage> ldrColor_;
         std::shared_ptr<VulkanImage> fxaaColor_;
+        std::shared_ptr<VulkanImage> outlineMask_;
         std::shared_ptr<VulkanImage> depth_;
         std::vector<std::shared_ptr<VulkanImage>> bloomMips_;
         VkDescriptorPool descriptorPool_ = VK_NULL_HANDLE;
         VkDescriptorSet hdrDescriptorSet_ = VK_NULL_HANDLE;
         VkImageView boundBloomView_ = VK_NULL_HANDLE;
         VkDescriptorSet ldrDescriptorSet_ = VK_NULL_HANDLE;
+        VkDescriptorSet outlineMaskDescriptorSet_ = VK_NULL_HANDLE;
         VkDescriptorSet bloomPrefilterSet_ = VK_NULL_HANDLE;
         std::vector<VkDescriptorSet> bloomDownSets_;
         std::vector<VkDescriptorSet> bloomUpSets_;
         bool initialized_ = false;
         bool fxaaInitialized_ = false;
+        bool outlineInitialized_ = false;
     };
 }  // namespace Incubator::Render::Vulkan

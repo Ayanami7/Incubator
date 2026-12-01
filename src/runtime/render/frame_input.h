@@ -1,5 +1,6 @@
 #pragma once
 
+#include <array>
 #include <cstdint>
 #include <glm/mat4x4.hpp>
 #include <span>
@@ -61,6 +62,8 @@ namespace Incubator
             DisplaySettings display{};
             bool iblEnabled = false;
             std::span<const DebugLine> debugLines{};  ///< 可选的 3D 调试线段列表（为空时零绘制开销）。
+            std::span<const DrawItem> outlineDraws{};  ///< 可选的选中实体轮廓描边绘制列表（为空时零绘制开销）。
+            std::array<float, 4> outlineColor{1.0f, 0.75f, 0.20f, 1.0f};  ///< 选中轮廓描边 sRGB RGBA 颜色。
         };
     }  // namespace Render
 }  // namespace Incubator

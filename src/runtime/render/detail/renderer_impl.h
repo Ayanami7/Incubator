@@ -279,6 +279,8 @@ namespace Incubator::Render
                                    const Resource::ShaderResource& upsampleShader);
         void prepareDebugLineResources(const Resource::ShaderResource& vertexShader,
                                        const Resource::ShaderResource& fragmentShader);
+        void prepareOutlineResources(const Resource::ShaderResource& maskFragmentShader,
+                                     const Resource::ShaderResource& compositeFragmentShader);
         void prepareIblResources(const Texture& irradiance, const Texture& prefiltered, const Texture& brdfLut);
 
         std::optional<FrameExtent> beginUiFrame();
@@ -355,6 +357,8 @@ namespace Incubator::Render
         std::unique_ptr<Vulkan::VulkanDisplayPass> bloomUpsamplePass_;
         std::unique_ptr<Vulkan::VulkanPipeline> skyboxPipeline_;
         std::unique_ptr<Vulkan::VulkanPipeline> debugLinePipeline_;
+        std::unique_ptr<Vulkan::VulkanPipeline> outlineMaskPipeline_;
+        std::unique_ptr<Vulkan::VulkanDisplayPass> outlineCompositePass_;
         std::array<std::shared_ptr<Vulkan::VulkanBuffer>, Vulkan::VulkanFrameScheduler::FRAME_COUNT>
             debugLineBuffers_{};
         std::shared_ptr<SceneOutput::Impl> lastSubmittedOutput_;
