@@ -255,6 +255,22 @@ namespace Incubator
             s.sinks->add_sink(s.file_sink);
         }
 
+        void Registry::addSink(std::shared_ptr<spdlog::sinks::sink> sink)
+        {
+            if (!sink)
+                return;
+            std::lock_guard<std::mutex> lock(state().mutex);
+            state().sinks->add_sink(std::move(sink));
+        }
+
+        void Registry::removeSink(const std::shared_ptr<spdlog::sinks::sink>& sink)
+        {
+            if (!sink)
+                return;
+            std::lock_guard<std::mutex> lock(state().mutex);
+            state().sinks->remove_sink(sink);
+        }
+
         void Registry::reset()
         {
             std::lock_guard<std::mutex> lock(state().mutex);

@@ -70,6 +70,9 @@ static Logger get(std::string_view module_name);
 static void setGlobalLevel(Level level);      // 设置所有 logger 的日志级别
 static void setFileSinkConfig(const FileSinkConfig& config);
 // 运行时添加/移除文件 sink（log_dir 为空则移除文件输出），可在 init 之后调用
+static void addSink(std::shared_ptr<spdlog::sinks::sink> sink);
+static void removeSink(const std::shared_ptr<spdlog::sinks::sink>& sink);
+// 线程安全注册/移除全局自定义 sink（接收所有模块日志）
 
 static void flushAll();   // 刷新所有日志输出到 sink
 static void reset();      // 重置日志系统（清理所有 logger 和 sink）

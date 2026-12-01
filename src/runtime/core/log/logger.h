@@ -70,6 +70,14 @@ namespace Incubator
             /// @param config 文件日志配置，log_dir 为空则移除文件输出
             static void setFileSinkConfig(const FileSinkConfig& config);
 
+            /// @brief 注册全局自定义 sink，接收所有模块日志（线程安全）
+            /// @param sink spdlog sink（空指针忽略）
+            static void addSink(std::shared_ptr<spdlog::sinks::sink> sink);
+
+            /// @brief 移除已注册的全局自定义 sink（线程安全）
+            /// @param sink 待移除的 spdlog sink（空指针或未注册时忽略）
+            static void removeSink(const std::shared_ptr<spdlog::sinks::sink>& sink);
+
             /// @brief 刷新所有日志输出到 sink
             static void flushAll();
 
