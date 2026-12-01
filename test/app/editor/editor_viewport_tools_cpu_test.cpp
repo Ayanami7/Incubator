@@ -112,6 +112,32 @@ namespace
                     Editor::projectSelectionBox(emptyScene, noModel, extent, region).empty());
     }
 
+    TEST(EditorSelectionOverlayTest, MarqueeProjectsAabbsAcrossNearPlaneAndViewportEdges)
+    {
+        const Scene::Camera camera({}, {1, 0, 0, 0}, {glm::half_pi<float>(), 0.5f, 10});
+        const auto matrices = camera.matrices({800, 800});
+        const glm::dmat4 viewProjection = glm::dmat4(matrices.projection) * glm::dmat4(matrices.view);
+        const App::ViewportRegion region{{100, 50}, {400, 400}, true, true};
+        const Editor::OverlayRect center{{290, 240}, {310, 260}, {}, {}};
+        EXPECT_TRUE(Editor::marqueeIntersectsAabb({{-10, -10, -3}, {10, 10, -2}}, viewProjection, region, center));
+        EXPECT_TRUE(Editor::marqueeIntersectsAabb({{-0.2f, -0.2f, -1}, {0.2f, 0.2f, 1}}, viewProjection, region, center));
+        EXPECT_FALSE(Editor::marqueeIntersectsAabb({{-0.1f, -0.1f, -0.3f}, {0.1f, 0.1f, -0.1f}},
+                                                   viewProjection, region, center));
+        EXPECT_FALSE(Editor::marqueeIntersectsAabb({{-1, -1, 1}, {1, 1, 2}}, viewProjection, region, center));
+        EXPECT_FALSE(Editor::marqueeIntersectsAabb({{-1, -1, -12}, {1, 1, -11}}, viewProjection, region, center));
+        const Math::Aabb right{{4, -0.5f, -5}, {6, 0.5f, -5}};
+        const Editor::OverlayRect rightEdge{{495, 240}, {500, 260}, {}, {}};
+        EXPECT_TRUE(Editor::marqueeIntersectsAabb(right, viewProjection, region, rightEdge));
+        EXPECT_FALSE(Editor::marqueeIntersectsAabb(right, viewProjection, region, center));
+
+        Scene::Scene scene;
+        scene.setCamera(camera);
+        const auto parent = scene.createEntity({}, Scene::Transform({3, 0, -5}), false);
+        const auto child = scene.createEntity({}, Scene::Transform({-3, 0, 0}));
+        ASSERT_TRUE(scene.setParent(child, parent));
+        EXPECT_EQ(Editor::entitiesInMarquee(scene, {800, 800}, region, center), (std::vector{child}));
+    }
+
     TEST(EditorGizmoTest, ViewDepthConstantScreenScaleAndViewportAlignment)
     {
         Scene::Scene scene;

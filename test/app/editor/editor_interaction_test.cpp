@@ -97,6 +97,24 @@ namespace
                                  const auto held = makeViewportInput(reg, screenPos, false, false, true, false);
                                  const auto release = makeViewportInput(reg, screenPos, false, false, false, true);
                                  const auto preserved = [&] { EXPECT_EQ(editor.controller().selected(), first); };
+                                 const auto clickWithModifier = [&](glm::vec2 point, bool shift, bool ctrl) {
+                                     const glm::vec2 position(reg.origin.x + point.x * reg.size.x,
+                                                              reg.origin.y + point.y * reg.size.y);
+                                     auto modifiedPress = makeViewportInput(reg, position, false, true, true, false);
+                                     modifiedPress.keyShift = shift;
+                                     modifiedPress.keyCtrl = ctrl;
+                                     editor.controller().input(app, extent, modifiedPress, 6.0f);
+                                     editor.controller().input(app, extent,
+                                         makeViewportInput(reg, position, false, false, false, true), 6.0f);
+                                 };
+                                 editor.controller().select(first);
+                                 clickWithModifier(points[1], true, false);
+                                 EXPECT_TRUE(std::ranges::equal(editor.controller().selectedEntities(),
+                                                                std::array{first, second}));
+                                 EXPECT_EQ(editor.controller().selected(), second);
+                                 clickWithModifier(points[0], false, true);
+                                 EXPECT_TRUE(std::ranges::equal(editor.controller().selectedEntities(),
+                                                                std::array{second}));
                                  editor.controller().select(first);
 
                                  auto outsidePress = press;

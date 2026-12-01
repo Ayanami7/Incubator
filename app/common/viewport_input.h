@@ -14,6 +14,8 @@ namespace Incubator::App
         bool captureKeyboard = false;
         Input::ButtonState select;
         float selectDragDistanceSquared = 0;
+        bool keyShift = false;
+        bool keyCtrl = false;
     };
 
     /// @brief 当前场景图像在窗口逻辑坐标中的区域及交互状态。

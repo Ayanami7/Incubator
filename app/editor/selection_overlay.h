@@ -49,12 +49,23 @@ namespace Incubator::Editor
         float thickness = 1.0f;
     };
 
-    /// @brief 纯 C++ 视口叠加几何图元批次（包含裁剪矩形与按绘制顺序排列的线段列表）。
+    /// @brief 在窗口逻辑坐标中绘制的框选矩形。
+    struct OverlayRect
+    {
+        glm::vec2 min;
+        glm::vec2 max;
+        OverlayColor fillColor;
+        OverlayColor borderColor;
+        float borderThickness = 1.5f;
+    };
+
+    /// @brief 纯 C++ 视口叠加图元批次，包含裁剪范围、辅助线和可选的框选矩形。
     struct ViewportOverlay
     {
         glm::vec2 clipMin{0.0f};
         glm::vec2 clipMax{0.0f};
         std::vector<OverlayDrawLine> lines;
+        std::optional<OverlayRect> marqueeRect;
     };
 
     /// @brief 在 Vulkan 齐次裁剪空间（X/Y 位于 [-w, w]，Z 位于 [0, w]）中裁剪线段。
@@ -86,4 +97,12 @@ namespace Incubator::Editor
     std::vector<OverlaySegment> projectSelectionBoxes(const Scene::Scene& scene,
                                                       std::span<const Scene::EntityId> selectedEntities,
                                                       Render::FrameExtent extent, const App::ViewportRegion& region);
+
+    /// @brief 计算经过相机深度裁剪的世界 AABB 投影包围盒与框选矩形是否相交。
+    bool marqueeIntersectsAabb(const Math::Aabb& bounds, const glm::dmat4& viewProjection,
+                              const App::ViewportRegion& region, const OverlayRect& rect);
+
+    /// @brief 按场景顺序返回框选命中的可见实体。无模型实体按其世界位置点判定。
+    std::vector<Scene::EntityId> entitiesInMarquee(const Scene::Scene& scene, Render::FrameExtent extent,
+                                                 const App::ViewportRegion& region, const OverlayRect& rect);
 }  // namespace Incubator::Editor

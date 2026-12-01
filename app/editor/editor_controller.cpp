@@ -442,7 +442,7 @@ namespace Incubator::Editor
         if (!operations_.undo(scene, clearColor))
             return false;
         activePanelTransaction_ = PanelTransactionKind::None;
-        clickCandidate_ = false;
+        marqueeDrag_.reset();
         orbit_.synchronize(scene.camera());
         return true;
     }
@@ -458,7 +458,7 @@ namespace Incubator::Editor
         if (!operations_.redo(scene, clearColor))
             return false;
         activePanelTransaction_ = PanelTransactionKind::None;
-        clickCandidate_ = false;
+        marqueeDrag_.reset();
         orbit_.synchronize(scene.camera());
         return true;
     }
@@ -485,7 +485,7 @@ namespace Incubator::Editor
         auto mutableColor = clearColor;
         cancelGizmoDrag(scene, mutableColor);
         operations_.remove(scene, clearColor);
-        clickCandidate_ = false;
+        marqueeDrag_.reset();
     }
 
     void EditorController::deleteSelected(EditorApp& app)
@@ -648,7 +648,7 @@ namespace Incubator::Editor
         auto mutableColor = clearColor;
         cancelGizmoDrag(scene, mutableColor);
         operations_.clear(scene, clearColor);
-        clickCandidate_ = false;
+        marqueeDrag_.reset();
     }
 
     void EditorController::clear(EditorApp& app)

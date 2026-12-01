@@ -95,7 +95,11 @@ namespace Incubator::Editor
 
     void EditorScene::input(Editor::EditorApp& app, Render::FrameExtent extent, const App::UiInput& input)
     {
-        controller_.input(app, extent, input, ImGui::GetIO().MouseDragThreshold);
+        const auto& io = ImGui::GetIO();
+        auto viewportInput = input;
+        viewportInput.keyShift = io.KeyShift;
+        viewportInput.keyCtrl = io.KeyCtrl;
+        controller_.input(app, extent, viewportInput, io.MouseDragThreshold);
     }
 
     void EditorScene::ui(Editor::EditorApp& app)
@@ -262,7 +266,7 @@ namespace Incubator::Editor
         if (!drawList)
             return;
         const auto overlay = controller_.buildViewportOverlay(app);
-        if (overlay.lines.empty())
+        if (overlay.lines.empty() && !overlay.marqueeRect)
             return;
         drawList->PushClipRect({overlay.clipMin.x, overlay.clipMin.y}, {overlay.clipMax.x, overlay.clipMax.y}, true);
         for (const auto& line : overlay.lines)
@@ -270,6 +274,16 @@ namespace Incubator::Editor
             const ImU32 color = IM_COL32(line.color.r, line.color.g, line.color.b, line.color.a);
             drawList->AddLine({line.segment.start.x, line.segment.start.y}, {line.segment.end.x, line.segment.end.y},
                               color, line.thickness);
+        }
+        if (const auto& rect = overlay.marqueeRect)
+        {
+            const ImVec2 min(rect->min.x, rect->min.y);
+            const ImVec2 max(rect->max.x, rect->max.y);
+            const auto fill = rect->fillColor;
+            const auto border = rect->borderColor;
+            drawList->AddRectFilled(min, max, IM_COL32(fill.r, fill.g, fill.b, fill.a));
+            drawList->AddRect(min, max, IM_COL32(border.r, border.g, border.b, border.a), 0.0f, 0,
+                              rect->borderThickness);
         }
         drawList->PopClipRect();
     }

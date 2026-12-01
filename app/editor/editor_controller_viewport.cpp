@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <glm/common.hpp>
 #include <utility>
 
 #include "editor_app.h"
@@ -19,6 +20,7 @@ namespace Incubator::Editor
         }
         operations_.select(id);
         outlinerAnchor_ = {};
+        marqueeDrag_.reset();
     }
 
     void EditorController::select(Scene::Scene& scene, std::array<float, 4>& clearColor, Scene::EntityId id)
@@ -27,6 +29,7 @@ namespace Incubator::Editor
             cancelGizmoDrag(scene, clearColor);
         operations_.select(id);
         outlinerAnchor_ = {};
+        marqueeDrag_.reset();
     }
 
     void EditorController::select(EditorApp& app, Scene::EntityId id)
@@ -39,6 +42,7 @@ namespace Incubator::Editor
     {
         cancelGizmoDrag(scene, clearColor);
         commitPanelTransactions(scene, clearColor);
+        marqueeDrag_.reset();
         if (shift)
         {
             auto anchor = operations_.isSelected(outlinerAnchor_) ? outlinerAnchor_ : selected();
@@ -88,7 +92,7 @@ namespace Incubator::Editor
                                              bool windowUnavailable, bool viewportVisible)
     {
         orbit_.cancel();
-        clickCandidate_ = false;
+        marqueeDrag_.reset();
         const bool wasGizmoDragging = gizmoDrag_.active;
         gizmoDrag_ = {};
         hoveredGizmoAxis_ = GizmoAxis::None;
@@ -149,7 +153,7 @@ namespace Incubator::Editor
         if (fileAction_ != FileAction::None || pendingAction_ != PendingAction::None)
         {
             orbit_.cancel();
-            clickCandidate_ = false;
+            marqueeDrag_.reset();
             hoveredGizmoAxis_ = GizmoAxis::None;
             if (gizmoDrag_.active)
                 cancelGizmoDrag(scene, clearColor);
@@ -165,7 +169,7 @@ namespace Incubator::Editor
 
         if (gizmoDrag_.active)
         {
-            if (gizmoDrag_.entity != operations_.selected() || !scene.find(gizmoDrag_.entity))
+            if (selectedEntities().size() != 1 || gizmoDrag_.entity != selected() || !scene.find(gizmoDrag_.entity))
             {
                 cancelGizmoDrag(scene, clearColor);
                 return;
@@ -195,7 +199,8 @@ namespace Incubator::Editor
             return;
         }
 
-        if (!cameraGesture && !uiInput.captureMouse && selectedEntities().size() == 1)
+        if (!cameraGesture && !uiInput.captureMouse && selectedEntities().size() == 1 &&
+            (!marqueeDrag_ || !marqueeDrag_->active))
         {
             const auto gizmo =
                 projectGizmo(scene, operations_.selected(), gizmoMode_, extent, region, 90.0f, gizmoSpace_);
@@ -208,6 +213,7 @@ namespace Incubator::Editor
 
         if (uiInput.select.pressed && !uiInput.captureMouse && !cameraGesture)
         {
+            marqueeDrag_.reset();
             if (hoveredGizmoAxis_ != GizmoAxis::None)
             {
                 if (const auto* entity = scene.find(operations_.selected()))
@@ -260,40 +266,103 @@ namespace Incubator::Editor
                         commitPanelTransactions(scene, clearColor);
                         operations_.beginTransaction(scene, clearColor);
                         gizmoDrag_ = drag;
-                        clickCandidate_ = false;
                     }
-                    else
-                    {
-                        clickCandidate_ = true;
-                    }
-                }
-                else
-                {
-                    clickCandidate_ = true;
                 }
             }
             else
             {
-                clickCandidate_ = true;
+                const glm::vec2 cursor(uiInput.position.x, uiInput.position.y);
+                marqueeDrag_ = MarqueeDragState{cursor, cursor, false, uiInput.keyShift, uiInput.keyCtrl};
             }
         }
-        if (clickCandidate_ &&
-            (uiInput.captureMouse || cameraGesture || uiInput.selectDragDistanceSquared > dragThreshold * dragThreshold))
-            clickCandidate_ = false;
-        if (clickCandidate_ && uiInput.select.released)
-        {
-            const glm::vec2 position(static_cast<float>(uiInput.position.x / region.size.x),
-                                     static_cast<float>(uiInput.position.y / region.size.y));
-            const auto hit = scene.pick(extent, position);
-            select(scene, clearColor, hit ? hit->id : Scene::EntityId{});
-            clickCandidate_ = false;
-        }
-        else if (clickCandidate_ && !uiInput.select.down && !uiInput.select.pressed)
-            clickCandidate_ = false;
+        updateViewportSelection(scene, extent, region, uiInput, cameraGesture, dragThreshold);
         if (orbit_.apply(camera, uiInput, logicalSize))
             scene.setCamera(camera);
-        if (uiInput.focusPressed && !uiInput.captureKeyboard)
+        if (uiInput.focusPressed && !uiInput.captureKeyboard && (!marqueeDrag_ || !marqueeDrag_->active))
             focusSelected(scene, extent);
+    }
+
+    void EditorController::updateViewportSelection(const Scene::Scene& scene, Render::FrameExtent extent,
+                                                   const App::ViewportRegion& region, const App::UiInput& input,
+                                                   bool cameraGesture, float dragThreshold)
+    {
+        if (!marqueeDrag_)
+            return;
+        const glm::vec2 cursor(input.position.x, input.position.y);
+        const glm::vec2 size(region.size.x, region.size.y);
+        const bool inside = cursor.x >= 0 && cursor.x <= size.x && cursor.y >= 0 && cursor.y <= size.y;
+        // 在图像内被其他 UI 捕获时取消；已持有的框选手势允许越出图像边界。
+        if (!extent.width || !extent.height || size.x <= 0 || size.y <= 0 || !std::isfinite(cursor.x) ||
+            !std::isfinite(cursor.y) || cameraGesture || (input.captureMouse && inside) ||
+            (!input.select.down && !input.select.pressed && !input.select.released))
+        {
+            marqueeDrag_.reset();
+            return;
+        }
+
+        auto& drag = *marqueeDrag_;
+        const auto delta = cursor - drag.startCursor;
+        const float distanceSquared = std::max(glm::dot(delta, delta), input.selectDragDistanceSquared);
+        if (!drag.active && distanceSquared > dragThreshold * dragThreshold)
+        {
+            if (scene.pick(extent, drag.startCursor / size))
+            {
+                marqueeDrag_.reset();
+                return;
+            }
+            drag.active = true;
+        }
+        if (!drag.active && !inside)
+        {
+            marqueeDrag_.reset();
+            return;
+        }
+        drag.currentCursor = cursor;
+        if (!input.select.released)
+            return;
+
+        const auto completed = drag;
+        const auto rect = marqueeRect(region);
+        marqueeDrag_.reset();
+        if (rect)
+            applyViewportSelection(entitiesInMarquee(scene, extent, region, *rect), completed);
+        else
+        {
+            const auto hit = scene.pick(extent, cursor / size);
+            applyViewportSelection(hit ? std::span<const Scene::EntityId>(&hit->id, 1)
+                                       : std::span<const Scene::EntityId>{}, completed);
+        }
+    }
+
+    std::optional<OverlayRect> EditorController::marqueeRect(const App::ViewportRegion& region) const
+    {
+        if (!marqueeDrag_ || !marqueeDrag_->active)
+            return std::nullopt;
+        const glm::vec2 origin(region.origin.x, region.origin.y);
+        const glm::vec2 size(region.size.x, region.size.y);
+        const auto start = glm::clamp(marqueeDrag_->startCursor, glm::vec2(0), size);
+        const auto end = glm::clamp(marqueeDrag_->currentCursor, glm::vec2(0), size);
+        return OverlayRect{origin + glm::min(start, end), origin + glm::max(start, end),
+                           {80, 155, 255, 64}, {105, 185, 255, 255}};
+    }
+
+    void EditorController::applyViewportSelection(std::span<const Scene::EntityId> hits, const MarqueeDragState& drag)
+    {
+        if (hits.empty() && (drag.toggle || drag.additive))
+            return;
+        outlinerAnchor_ = {};
+        if (drag.toggle)
+        {
+            for (const auto id : hits)
+                operations_.toggleSelection(id);
+        }
+        else if (drag.additive)
+        {
+            for (const auto id : hits)
+                operations_.addSelection(id);
+        }
+        else
+            operations_.selectMany(hits, hits.empty() ? Scene::EntityId{} : hits.back());
     }
 
     void EditorController::input(EditorApp& app, Render::FrameExtent extent, const App::UiInput& uiInput,
@@ -375,6 +444,8 @@ namespace Incubator::Editor
         overlay.clipMin = {static_cast<float>(region.origin.x), static_cast<float>(region.origin.y)};
         overlay.clipMax = {static_cast<float>(region.origin.x + region.size.x),
                            static_cast<float>(region.origin.y + region.size.y)};
+        if (extent.width && extent.height && region.size.x > 0 && region.size.y > 0)
+            overlay.marqueeRect = marqueeRect(region);
 
         const auto boxSegments = projectSelectionBoxes(scene, selectedEntities(), extent, region);
         const auto gizmo = projectGizmo(scene, selectedEntities().size() == 1 ? selected() : Scene::EntityId{},

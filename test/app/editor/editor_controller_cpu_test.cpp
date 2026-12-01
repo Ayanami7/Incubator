@@ -633,6 +633,87 @@ namespace
         std::filesystem::remove(pngPath);
     }
 
+    TEST(EditorControllerTest, ViewportMarqueeReplacesAddsTogglesAndCancelsSelection)
+    {
+        Scene::Scene scene;
+        constexpr Render::FrameExtent extent{800, 800};
+        const App::ViewportRegion region{{100, 50}, {400, 400}, true, true};
+        scene.setCamera(Scene::Camera({}, {1, 0, 0, 0}, {glm::half_pi<float>(), 0.1f, 20}));
+        const auto first = scene.createEntity({}, Scene::Transform({-2, 0, -5}));
+        const auto second = scene.createEntity({}, Scene::Transform({2, 0, -5}));
+        scene.createEntity({}, Scene::Transform({-2, 0, -5}), false);
+        scene.createEntity({}, Scene::Transform({-2, 0, 5}));
+        Editor::EditorController controller;
+        std::array<float, 4> clearColor{};
+        const auto input = [&](Input::PointerValue position, Input::ButtonState select, bool shift = false,
+                               bool ctrl = false, bool captured = false) {
+            App::UiInput state{};
+            state.position = position;
+            state.select = select;
+            state.keyShift = shift;
+            state.keyCtrl = ctrl;
+            state.captureMouse = captured;
+            controller.input(scene, clearColor, extent, region, region.size, state, 6.0f);
+        };
+        const auto rectangle = [&] { return controller.buildViewportOverlay(scene, extent, region).marqueeRect; };
+        const Input::ButtonState press{true, true, false}, hold{true, false, false}, release{false, false, true};
+
+        controller.select(second);
+        input({10, 10}, press);
+        input({13, 12}, hold);
+        EXPECT_FALSE(rectangle());
+        input({190, 390}, hold);
+        const auto replaceRect = rectangle();
+        ASSERT_TRUE(replaceRect);
+        EXPECT_EQ(replaceRect->min, glm::vec2(110, 60));
+        EXPECT_EQ(replaceRect->max, glm::vec2(290, 440));
+        EXPECT_EQ(controller.selected(), second);
+        input({190, 390}, release);
+        EXPECT_TRUE(std::ranges::equal(controller.selectedEntities(), std::array{first}));
+        EXPECT_FALSE(rectangle());
+
+        input({380, 100}, press, true);
+        input({230, 500}, hold, false, false, true);
+        const auto clippedRect = rectangle();
+        ASSERT_TRUE(clippedRect);
+        EXPECT_EQ(clippedRect->min, glm::vec2(330, 150));
+        EXPECT_EQ(clippedRect->max, glm::vec2(480, 450));
+        input({230, 500}, release, false, false, true);
+        EXPECT_TRUE(std::ranges::equal(controller.selectedEntities(), std::array{first, second}));
+        EXPECT_EQ(controller.selected(), second);
+
+        input({190, 390}, press, false, true);
+        input({10, 10}, release);
+        EXPECT_TRUE(std::ranges::equal(controller.selectedEntities(), std::array{second}));
+
+        input({10, 10}, press);
+        input({190, 390}, hold);
+        ASSERT_TRUE(rectangle());
+        controller.cancelInteraction(scene, clearColor, true, true);
+        EXPECT_FALSE(rectangle());
+        input({190, 390}, release);
+        EXPECT_EQ(controller.selected(), second);
+
+        input({10, 10}, press);
+        input({190, 390}, hold);
+        ASSERT_TRUE(rectangle());
+        controller.cancelInteraction(scene, clearColor, false, false);
+        EXPECT_FALSE(rectangle());
+        input({190, 390}, release);
+        EXPECT_EQ(controller.selected(), second);
+
+        input({10, 10}, press, true);
+        input({10, 10}, release);
+        input({10, 10}, press, false, true);
+        input({10, 10}, release);
+        EXPECT_EQ(controller.selected(), second);
+        input({10, 10}, press);
+        input({10, 10}, release);
+        EXPECT_TRUE(controller.selectedEntities().empty());
+        EXPECT_FALSE(controller.isDirty());
+        EXPECT_FALSE(controller.canUndo());
+    }
+
     TEST(EditorControllerTest, FileAndUnsavedDialogsBlockViewportInputAndShortcutsWithoutImGui)
     {
         Scene::Scene scene;
@@ -686,6 +767,7 @@ namespace
         drag.position = {xMid.x + 80.0, xMid.y};
         controller.input(scene, clearColor, extent, region, {1280.0, 800.0}, drag);
         EXPECT_NE(scene.find(entityId)->transform.position(), glm::vec3(0.0f));
+        EXPECT_FALSE(controller.buildViewportOverlay(scene, extent, region).marqueeRect);
 
         controller.beginSaveAs();
         EXPECT_EQ(controller.fileAction(), Editor::FileAction::SaveAs);

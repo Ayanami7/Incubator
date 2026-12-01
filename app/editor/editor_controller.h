@@ -461,9 +461,23 @@ namespace Incubator::Editor
         static std::vector<char> pathBuffer(std::string_view path);
 
     private:
+        struct MarqueeDragState
+        {
+            glm::vec2 startCursor;
+            glm::vec2 currentCursor;
+            bool active = false;
+            bool additive = false;
+            bool toggle = false;
+        };
+
         void executePendingAction(Scene::Scene& scene, std::array<float, 4>& clearColor);
         void cancelGizmoDrag(Scene::Scene& scene, std::array<float, 4>& clearColor);
         bool settleForDirtyCheck(Scene::Scene& scene, std::array<float, 4>& clearColor);
+        void updateViewportSelection(const Scene::Scene& scene, Render::FrameExtent extent,
+                                     const App::ViewportRegion& region, const App::UiInput& input,
+                                     bool cameraGesture, float dragThreshold);
+        std::optional<OverlayRect> marqueeRect(const App::ViewportRegion& region) const;
+        void applyViewportSelection(std::span<const Scene::EntityId> hits, const MarqueeDragState& drag);
 
         static std::string_view creationPath(bool useObj);
         static Scene::Transform initialTransform(bool useObj);
@@ -485,7 +499,7 @@ namespace Incubator::Editor
         std::vector<std::string> recentScenes_;
         App::OrbitCamera orbit_;
         Scene::EntityId outlinerAnchor_;
-        bool clickCandidate_ = false;
+        std::optional<MarqueeDragState> marqueeDrag_;
         Render::FrameExtent extent_{0, 0};
         PanelTransactionKind activePanelTransaction_ = PanelTransactionKind::None;
         bool shortcutSuspended_ = false;
