@@ -3,7 +3,9 @@
 #include <algorithm>
 #include <cmath>
 #include <glm/common.hpp>
+#include <glm/geometric.hpp>
 #include <glm/vec4.hpp>
+#include <limits>
 
 namespace Incubator
 {
@@ -32,6 +34,39 @@ namespace Incubator
                     return std::nullopt;
             }
             return enter;
+        }
+
+        std::optional<double> intersectSegmentTriangle(const LineSegment& segment, const glm::vec3& a,
+                                                       const glm::vec3& b, const glm::vec3& c) noexcept
+        {
+            return intersectSegmentTriangle(glm::dvec3(segment.start), glm::dvec3(segment.end), a, b, c);
+        }
+
+        std::optional<double> intersectSegmentTriangle(const glm::dvec3& start, const glm::dvec3& end,
+                                                       const glm::vec3& a, const glm::vec3& b,
+                                                       const glm::vec3& c) noexcept
+        {
+            const glm::dvec3 edge1 = glm::dvec3(b) - glm::dvec3(a);
+            const glm::dvec3 edge2 = glm::dvec3(c) - glm::dvec3(a);
+            const glm::dvec3 direction = end - start;
+            const glm::dvec3 normal = glm::cross(edge1, edge2);
+            const double determinant = -glm::dot(direction, normal);
+            if (!std::isfinite(determinant) || determinant == 0.0)
+                return std::nullopt;
+
+            const glm::dvec3 offset = start - glm::dvec3(a);
+            const glm::dvec3 q = glm::cross(offset, edge1);
+            const double u = glm::dot(offset, glm::cross(direction, edge2)) / determinant;
+            const double v = glm::dot(direction, q) / determinant;
+            // 为三角形闭边界保留双精度重心坐标的舍入余量。
+            constexpr double EDGE_TOLERANCE = 8.0 * std::numeric_limits<double>::epsilon();
+            if (!(u >= -EDGE_TOLERANCE && v >= -EDGE_TOLERANCE && u + v <= 1.0 + EDGE_TOLERANCE))
+                return std::nullopt;
+
+            const double parameter = glm::dot(offset, normal) / determinant;
+            if (!(parameter >= 0.0 && parameter <= 1.0))
+                return std::nullopt;
+            return parameter;
         }
 
         void Aabb::include(const glm::vec3& point) noexcept

@@ -26,6 +26,8 @@ namespace
         scene.createEntity();
         EXPECT_FALSE(scene.pick(Incubator::Math::LineSegment{{0, 0, 1}, {0, 0, -1}}));
         EXPECT_FALSE(scene.pick({0, 600}, {0.5f, 0.5f}));
+        EXPECT_FALSE(scene.pick({800, 600}, {-0.01f, 0.5f}));
+        EXPECT_FALSE(scene.pick({800, 600}, {0.5f, std::numeric_limits<float>::quiet_NaN()}));
     }
 
     TEST(SceneNamesTest, ValidatesAndPreservesNamesThroughCaptureAndRebuild)

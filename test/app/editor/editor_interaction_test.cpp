@@ -1211,9 +1211,19 @@ namespace
                                  EXPECT_NEAR((*w1)[3][0], 1.5f, 1e-4f);
                                  EXPECT_NEAR((*w1)[3][2], -0.5f, 1e-4f);
                                  EXPECT_NEAR((*w2)[3][2], 0.5f, 1e-4f);
-                                 const glm::vec3 child1Pos((*w1)[3]);
-                                 const auto hit = app.scene().pick(
-                                     Math::LineSegment{child1Pos + glm::vec3(0, 0, 2), child1Pos - glm::vec3(0, 0, 2)});
+                                 const auto& meshes = app.scene().find(child1Id)->model->pickMeshes();
+                                 ASSERT_FALSE(meshes.empty());
+                                 const auto& mesh = meshes.front();
+                                 ASSERT_GE(mesh.indices.size(), 3u);
+                                 const auto meshWorld = *w1 * mesh.modelMatrix;
+                                 const auto worldVertex = [&](size_t index) {
+                                     return glm::vec3(meshWorld * glm::vec4(mesh.positions[mesh.indices[index]], 1));
+                                 };
+                                 // 沿法线穿过真实三角形的重心，验证父节点变换后的表面位置。
+                                 const auto a = worldVertex(0), b = worldVertex(1), c = worldVertex(2);
+                                 const auto center = (a + b + c) / 3.0f;
+                                 const auto offset = 0.05f * glm::normalize(glm::cross(b - a, c - a));
+                                 const auto hit = app.scene().pick(Math::LineSegment{center + offset, center - offset});
                                  ASSERT_TRUE(hit.has_value());
                                  EXPECT_EQ(hit->id, child1Id);
                              }

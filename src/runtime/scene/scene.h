@@ -13,7 +13,7 @@
 
 namespace Incubator::Scene
 {
-    /// @brief 由线段查询得到的实体 ID 和入盒参数；值不持有实体。
+    /// @brief 由线段查询得到的实体 ID 和 [0, 1] 命中参数；值不持有实体。
     struct PickHit
     {
         EntityId id;
@@ -92,8 +92,8 @@ namespace Incubator::Scene
         /// @note 调用 createEntity、duplicateEntity、destroyEntity 或 clear 后，必须重新获取实体指针或视图；遍历时不得修改实体集合结构。
         std::span<const Entity> entities() const;
 
-        /// @brief 查询可见模型的世界 AABB，最近入盒参数优先；相同参数按创建顺序。
-        /// @note 结果是按值返回的粗拾取；ID 在实体删除或场景销毁后失效。
+        /// @brief 以世界空间线段查询可见模型的最近三角形命中，相同参数按实体创建顺序。
+        /// @note 无拾取几何时使用世界 AABB 入盒参数；ID 在实体删除或场景销毁后失效。
         std::optional<PickHit> pick(const Math::LineSegment& segment) const;
         /// @brief 使用当前相机及图像内归一化位置进行近远裁剪范围拾取。
         std::optional<PickHit> pick(Render::FrameExtent extent, glm::vec2 position) const;

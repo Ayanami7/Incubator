@@ -42,6 +42,15 @@ namespace Incubator
             Render::Material material;
         };
 
+        /// @brief 单个绘制项用于精确拾取的局部几何及其模型空间变换。
+        struct PreparedPickMesh
+        {
+            std::vector<glm::vec3> positions;  ///< 网格局部顶点位置。
+            std::vector<uint32_t> indices;    ///< 每三个索引组成一个三角形。
+            glm::mat4 modelMatrix;            ///< 包含源根节点的累积模型矩阵。
+            Math::Aabb bounds;                ///< 网格局部包围盒。
+        };
+
         /// @brief 为 PreparedModel 指定源材质槽构建不可变覆盖材质，复用原模型贴图，由独立资源组持有。
         /// @throws Error::Exception 源槽位不存在、非 PBR 槽位或参数非法时抛出 RENDER。
         std::shared_ptr<const PreparedMaterialOverride> prepareMaterialOverride(
@@ -75,8 +84,9 @@ namespace Incubator
                                                           PrepareOptions options = {},
                                                           ModelReadMode readMode = ModelReadMode::ReuseCpu);
 
-        /// @brief 通过 shared_ptr 共享的不可变元数据与 GPU 资源组。
-        /// @note 不保留 CPU 资源；最后模型持有结束后撤销本组 GPU 持有，在途帧另受 Fence 保护。
+        /// @brief 通过 shared_ptr 共享的不可变元数据、拾取几何和 GPU 资源组。
+        /// @note 拾取几何为自有副本，准备结束即释放本次 ModelResource 持有。
+        /// 最后模型持有结束后撤销本组 GPU 持有，在途帧另受 Fence 保护。
         /// 提取至提交期间须保留模型；Renderer 先关闭时 GPU 引用失效，模型晚析构安全。
         class PreparedModel final
         {
@@ -135,6 +145,12 @@ namespace Incubator
                 return drawBounds_;
             }
 
+            /// @brief 返回与 draws() 一一对应的拾取几何，借用期与当前模型一致。
+            const std::vector<PreparedPickMesh>& pickMeshes() const noexcept
+            {
+                return pickMeshes_;
+            }
+
             /// @brief 返回包含源节点变换的模型整体边界。
             /// @note 不包含实例变换。绘制内容为空或无法计算边界时返回空值；调用方必须保留对应绘制项。
             const std::optional<Math::Aabb>& bounds() const noexcept
@@ -159,6 +175,7 @@ namespace Incubator
             std::vector<Render::DrawItem> draws_;
             std::vector<uint32_t> drawMaterialSlots_;
             std::vector<std::optional<Math::Aabb>> drawBounds_;
+            std::vector<PreparedPickMesh> pickMeshes_;
             std::optional<Math::Aabb> bounds_;
         };
     }  // namespace Model

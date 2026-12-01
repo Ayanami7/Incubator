@@ -240,8 +240,7 @@ namespace Incubator::Model
             result->materialSlots_.push_back({materials[i], std::move(desc)});
         }
 
-        // 模型相对绘制项只缓存一次。树结构已经验证，每帧无需重新遍历或
-        // 检查结构。按相反顺序压入，以保持子节点的源顺序。
+        // 统一展开绘制项与拾取几何，使两者共用节点变换。逆序压入子节点以保持源顺序。
         struct PendingNode
         {
             uint32_t index;
@@ -260,7 +259,16 @@ namespace Incubator::Model
                 const auto& part = result->parts_[index];
                 result->draws_.push_back({result->meshes_[part.geometry], result->materials_[part.material], world});
                 result->drawMaterialSlots_.push_back(part.material);
-                const auto drawBounds = source->geometryBounds()[geometries[part.geometry]].transformed(world);
+                const uint32_t geometryIndex = geometries[part.geometry];
+                const auto& geometry = source->geometries()[geometryIndex];
+                const auto& localBounds = source->geometryBounds()[geometryIndex];
+                PreparedPickMesh pickMesh{{}, geometry.indices, world, localBounds};
+                pickMesh.positions.reserve(geometry.vertices.size());
+                for (const auto& vertex : geometry.vertices)
+                    pickMesh.positions.emplace_back(vertex.position[0], vertex.position[1], vertex.position[2]);
+                result->pickMeshes_.push_back(std::move(pickMesh));
+
+                const auto drawBounds = localBounds.transformed(world);
                 result->drawBounds_.push_back(drawBounds);
                 if (boundsAvailable)
                 {

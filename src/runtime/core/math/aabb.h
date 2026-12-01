@@ -8,7 +8,7 @@ namespace Incubator
 {
     namespace Math
     {
-        /// @brief 世界空间线段，起点和终点分别对应参数 0 和 1。
+        /// @brief 同一坐标空间内的线段，起点和终点分别对应参数 0 和 1。
         struct LineSegment
         {
             glm::vec3 start;
@@ -35,5 +35,14 @@ namespace Incubator
         /// @brief 求线段进入盒子的最小参数；边界及退化盒参与，起点在盒内时返回 0。
         /// @return [0, 1] 的入盒参数，未命中或输入非有限时为空。
         std::optional<double> intersectSegment(const LineSegment& segment, const Aabb& box) noexcept;
+
+        /// @brief 使用双精度求线段与三角形的双面交点，包含线段端点及三角形边界。
+        /// @return [0, 1] 的命中参数；平行、退化、输入非有限或未命中时为空。
+        std::optional<double> intersectSegmentTriangle(const LineSegment& segment, const glm::vec3& a,
+                                                       const glm::vec3& b, const glm::vec3& c) noexcept;
+        /// @brief 求交语义相同，保留逆变换得到的双精度线段端点。
+        std::optional<double> intersectSegmentTriangle(const glm::dvec3& start, const glm::dvec3& end,
+                                                       const glm::vec3& a, const glm::vec3& b,
+                                                       const glm::vec3& c) noexcept;
     }  // namespace Math
 }  // namespace Incubator

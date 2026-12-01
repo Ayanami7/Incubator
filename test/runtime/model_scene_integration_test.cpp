@@ -665,6 +665,17 @@ namespace
             shaders(renderer);
             const auto model = Model::prepareModel(renderer, GLTF);
             ASSERT_TRUE(model && !model->draws().empty() && model->bounds().has_value());
+            released(ResourceType::MODEL, GLTF);
+            ASSERT_EQ(model->pickMeshes().size(), model->draws().size());
+            for (size_t i = 0; i < model->pickMeshes().size(); ++i)
+            {
+                const auto& mesh = model->pickMeshes()[i];
+                EXPECT_EQ(mesh.modelMatrix, model->draws()[i].model);
+                const auto bounds = mesh.bounds.transformed(mesh.modelMatrix);
+                ASSERT_TRUE(bounds && model->drawBounds()[i]);
+                EXPECT_EQ(bounds->min, model->drawBounds()[i]->min);
+                EXPECT_EQ(bounds->max, model->drawBounds()[i]->max);
+            }
 
             Scene::Scene scene;
             scene.setCamera(Scene::Camera({2.5f, 1.5f, 5.0f}));
@@ -684,13 +695,16 @@ namespace
             EXPECT_EQ(frame->draws[0].model, expectedDraw);
             EXPECT_EQ(frame->shadowDraws[0].model, expectedDraw);
 
-            // 拾取命中世界位置，不命中局部位置。
-            const auto worldCenter = glm::vec3((*world) * glm::vec4((model->bounds()->min + model->bounds()->max) * 0.5f, 1.0f));
-            const auto hitWorld = scene.pick(Math::LineSegment{worldCenter + glm::vec3(0, 0, 2), worldCenter - glm::vec3(0, 0, 2)});
+            // 用首个子网格的内部点验证源节点和实体父子变换共同生效。
+            const glm::vec4 meshPoint(-0.6f, 0.1f, 0, 1);
+            const glm::vec3 worldPoint(expectedDraw * meshPoint);
+            const glm::vec3 depth(0, 0, 2);
+            const auto hitWorld = scene.pick(Math::LineSegment{worldPoint + depth, worldPoint - depth});
             ASSERT_TRUE(hitWorld.has_value());
             EXPECT_EQ(hitWorld->id, child);
-            const auto localCenter = (model->bounds()->min + model->bounds()->max) * 0.5f + glm::vec3(0.0f, 1.0f, 0.0f);
-            EXPECT_FALSE(scene.pick(Math::LineSegment{localCenter + glm::vec3(0, 0, 2), localCenter - glm::vec3(0, 0, 2)}).has_value());
+            EXPECT_DOUBLE_EQ(hitWorld->parameter, 0.5);
+            const glm::vec3 modelPoint(model->draws()[0].model * meshPoint);
+            EXPECT_FALSE(scene.pick(Math::LineSegment{modelPoint + depth, modelPoint - depth}));
 
             // 父级移出视锥后子级主绘制被裁剪，阴影仍保留。
             ASSERT_TRUE(scene.setTransform(parent, Scene::Transform({200.0f, 0.0f, 0.0f})));
@@ -706,10 +720,110 @@ namespace
             ASSERT_TRUE(parentHidden.has_value());
             EXPECT_EQ(parentHidden->draws.size(), model->draws().size());
             EXPECT_EQ(parentHidden->shadowDraws.size(), model->draws().size());
-            const auto hitWhenParentHidden =
-                scene.pick(Math::LineSegment{worldCenter + glm::vec3(0, 0, 2), worldCenter - glm::vec3(0, 0, 2)});
+            const auto hitWhenParentHidden = scene.pick(Math::LineSegment{worldPoint + depth, worldPoint - depth});
             ASSERT_TRUE(hitWhenParentHidden.has_value());
             EXPECT_EQ(hitWhenParentHidden->id, child);
+        }
+        cleanValidation();
+    }
+
+    TEST_F(ModelSceneIntegrationTest, TrianglePickingSkipsHolesAndUsesClosestHitAcrossTransformsAndReload)
+    {
+        constexpr const char* path = "models/pick-ring.obj";
+        const auto diskPath = source_->resolve(path);
+        {
+            std::ofstream obj(diskPath);
+            obj << "v -2 -2 0\nv 2 -2 0\nv 2 2 0\nv -2 2 0\n"
+                   "v -1 -1 0\nv 1 -1 0\nv 1 1 0\nv -1 1 0\n"
+                   "f 1 2 6 5\nf 2 3 7 6\nf 3 4 8 7\nf 4 1 5 8\n";
+            ASSERT_TRUE(obj);
+        }
+
+        auto native = window();
+        {
+            Renderer renderer(*native, RendererValidationMode::Required);
+            shaders(renderer);
+            Model::ModelManager cache(renderer);
+            const Model::ModelReference reference(path);
+            const auto original = cache.resolve(reference);
+            released(ResourceType::MODEL, path);
+            ASSERT_EQ(original->pickMeshes().size(), 1u);
+            const auto& mesh = original->pickMeshes().front();
+            ASSERT_EQ(mesh.indices.size(), 24u);
+            EXPECT_EQ(mesh.bounds.min, glm::vec3(-2, -2, 0));
+            EXPECT_EQ(mesh.bounds.max, glm::vec3(2, 2, 0));
+
+            Scene::Scene scene;
+            const auto parent = scene.createEntity({}, Scene::Transform({3, -2, 1}));
+            const auto rotation = glm::angleAxis(glm::radians(30.0f), glm::vec3(0, 0, 1));
+            const glm::vec3 scale(-2, 0.5f, 1);
+            const Scene::Transform frontTransform({0, 0, 1}, rotation, scale);
+            const auto back = scene.createEntity(original, Scene::Transform({0, 0, -1}, rotation, scale));
+            const auto front = scene.createEntity(original, frontTransform);
+            const auto singular = scene.createEntity(original, Scene::Transform({0, 0, 2}, rotation, {-2, 0.5f, 0}));
+            for (const auto id : {back, front, singular})
+                ASSERT_TRUE(scene.setParent(id, parent));
+
+            const auto world = scene.worldMatrix(front);
+            ASSERT_TRUE(world && original->bounds());
+            const auto frontBounds = original->bounds()->transformed(*world);
+            ASSERT_TRUE(frontBounds);
+            const auto meshWorld = *world * mesh.modelMatrix;
+            const glm::vec3 center(meshWorld * glm::vec4(0, 0, 0, 1));
+            const glm::vec3 surface(meshWorld * glm::vec4(1.5f, 0, 0, 1));
+            const auto segmentAt = [](glm::vec3 point) {
+                const glm::vec3 depth(0, 0, 4);
+                return Math::LineSegment{point + depth, point - depth};
+            };
+            const auto hole = segmentAt(center);
+            const auto corner = segmentAt(frontBounds->max - glm::vec3(0.1f, 0.1f, 0));
+            ASSERT_TRUE(Math::intersectSegment(hole, *frontBounds));
+            ASSERT_TRUE(Math::intersectSegment(corner, *frontBounds));
+            EXPECT_FALSE(scene.pick(hole));
+            EXPECT_FALSE(scene.pick(corner));
+
+            const auto surfaceRay = segmentAt(surface);
+            const auto frontHit = scene.pick(surfaceRay);
+            ASSERT_TRUE(frontHit);
+            EXPECT_EQ(frontHit->id, front);
+            EXPECT_DOUBLE_EQ(frontHit->parameter, 0.5);
+            ASSERT_TRUE(scene.setVisible(front, false));
+            const auto backHit = scene.pick(surfaceRay);
+            ASSERT_TRUE(backHit);
+            EXPECT_EQ(backHit->id, back);
+            EXPECT_DOUBLE_EQ(backHit->parameter, 0.75);
+            ASSERT_TRUE(scene.setVisible(front, true));
+
+            const auto duplicate = scene.duplicateEntity(front);
+            ASSERT_TRUE(duplicate.valid());
+            std::vector<Scene::Entity> snapshot(scene.entities().rbegin(), scene.entities().rend());
+            scene.restoreEntities(snapshot);
+            scene.setCamera(Scene::Camera(surface + glm::vec3(0, 0, 4)));
+            const auto viewportHit = scene.pick({320, 240}, {0.5f, 0.5f});
+            ASSERT_TRUE(viewportHit);
+            EXPECT_EQ(viewportHit->id, front);
+
+            {
+                std::ofstream obj(diskPath, std::ios::app);
+                obj << "f 5 6 7 8\n";
+                ASSERT_TRUE(obj);
+            }
+            const auto newModels = cache.reloadByPath(path);
+            ASSERT_EQ(newModels.size(), 1u);
+            EXPECT_EQ(newModels[0].previous, original);
+            const auto& current = newModels[0].current;
+            ASSERT_EQ(current->pickMeshes().size(), 1u);
+            const auto& updatedMesh = current->pickMeshes().front();
+            EXPECT_EQ(updatedMesh.indices.size(), 30u);
+            EXPECT_EQ(updatedMesh.bounds.min, mesh.bounds.min);
+            EXPECT_EQ(updatedMesh.bounds.max, mesh.bounds.max);
+            released(ResourceType::MODEL, path);
+            ASSERT_TRUE(scene.setReloadedModel(front, current, {}));
+            const auto reloadedHit = scene.pick(hole);
+            ASSERT_TRUE(reloadedHit);
+            EXPECT_EQ(reloadedHit->id, front);
+            EXPECT_DOUBLE_EQ(reloadedHit->parameter, 0.5);
+            EXPECT_FALSE(scene.pick(corner));
         }
         cleanValidation();
     }

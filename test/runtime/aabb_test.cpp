@@ -9,6 +9,7 @@
 namespace
 {
     using Incubator::Math::Aabb;
+    using Incubator::Math::intersectSegmentTriangle;
 
     TEST(AabbTest, SegmentIntersectionHandlesClippingParallelAndDegenerateBounds)
     {
@@ -24,6 +25,44 @@ namespace
         EXPECT_DOUBLE_EQ(*intersectSegment({{0, 0, 1}, {0, 0, -1}}, point), 0.5);
         EXPECT_FALSE(intersectSegment({{0.1f, 0, 1}, {0.1f, 0, -1}}, point));
         EXPECT_FALSE(intersectSegment({{0, 0, 0}, {std::numeric_limits<float>::infinity(), 0, 0}}, box));
+    }
+
+    TEST(AabbTest, TriangleIntersectionIncludesBothFacesEdgesVerticesAndSegmentEndpoints)
+    {
+        const glm::vec3 a{0, 0, 0}, b{2, 0, 0}, c{0, 2, 0};
+        for (const glm::vec3 point : {glm::vec3(0.5f, 0.5f, 0), glm::vec3(1, 1, 0), a, b, c})
+        {
+            const glm::vec3 above = point + glm::vec3(0, 0, 1);
+            const glm::vec3 below = point - glm::vec3(0, 0, 3);
+            EXPECT_EQ(intersectSegmentTriangle({above, below}, a, b, c), 0.25);
+            EXPECT_EQ(intersectSegmentTriangle({below, above}, a, b, c), 0.75);
+            EXPECT_EQ(intersectSegmentTriangle({point, below}, a, b, c), 0.0);
+            EXPECT_EQ(intersectSegmentTriangle({above, point}, a, b, c), 1.0);
+        }
+
+        const float tiny = 1e-20f;
+        EXPECT_EQ(intersectSegmentTriangle({{0, 0, tiny}, {0, 0, -tiny}}, a, {tiny, 0, 0}, {0, tiny, 0}), 0.5);
+    }
+
+    TEST(AabbTest, TriangleIntersectionRejectsMissesParallelDegenerateAndNonFiniteInput)
+    {
+        const glm::vec3 a{0, 0, 0}, b{2, 0, 0}, c{0, 2, 0};
+        const Incubator::Math::LineSegment through{{0.5f, 0.5f, 1}, {0.5f, 0.5f, -1}};
+        EXPECT_FALSE(intersectSegmentTriangle({{0.5f, 0.5f, 2}, {0.5f, 0.5f, 1}}, a, b, c));
+        EXPECT_FALSE(intersectSegmentTriangle({{0.5f, 0.5f, -1}, {0.5f, 0.5f, -2}}, a, b, c));
+        EXPECT_FALSE(intersectSegmentTriangle({{1.5f, 1.5f, 1}, {1.5f, 1.5f, -1}}, a, b, c));
+        EXPECT_FALSE(intersectSegmentTriangle({{-1, 0.5f, 0}, {1, 0.5f, 0}}, a, b, c));
+        EXPECT_FALSE(intersectSegmentTriangle({{-1, 0.5f, 1}, {1, 0.5f, 1}}, a, b, c));
+        EXPECT_FALSE(intersectSegmentTriangle({a, a}, a, b, c));
+        EXPECT_FALSE(intersectSegmentTriangle(through, a, b, {1, 0, 0}));
+        EXPECT_FALSE(intersectSegmentTriangle(through, a, b, a));
+
+        const float infinity = std::numeric_limits<float>::infinity();
+        const float nan = std::numeric_limits<float>::quiet_NaN();
+        EXPECT_FALSE(intersectSegmentTriangle({{infinity, 0, 1}, through.end}, a, b, c));
+        EXPECT_FALSE(intersectSegmentTriangle({through.start, {0, nan, -1}}, a, b, c));
+        EXPECT_FALSE(intersectSegmentTriangle(through, a, {0, infinity, 0}, c));
+        EXPECT_FALSE(intersectSegmentTriangle(through, a, b, {0, 0, nan}));
     }
 
     void expectBounds(const Aabb& actual, const glm::vec3& min, const glm::vec3& max)

@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cstdint>
+#include <glm/mat3x3.hpp>
 #include <limits>
 #include <unordered_map>
 #include <utility>
@@ -15,6 +16,43 @@ namespace Incubator::Scene
     {
         // 所有 Scene 共用一个计数器。Scene 操作遵循 Runtime 的主线程约定。
         uint64_t gNextEntityId = 1;
+
+        std::optional<double> pickMesh(const Math::LineSegment& segment, const Model::PreparedPickMesh& mesh,
+                                       const glm::mat4& entityWorld, double bestParameter)
+        {
+            const glm::mat4 meshWorld = entityWorld * mesh.modelMatrix;
+            const auto worldBounds = mesh.bounds.transformed(meshWorld);
+            if (!worldBounds)
+                return std::nullopt;
+            const auto entry = Math::intersectSegment(segment, *worldBounds);
+            if (!entry || *entry > bestParameter)
+                return std::nullopt;
+
+            const glm::dmat3 linear(meshWorld);
+            if (glm::determinant(linear) == 0.0)
+                return std::nullopt;
+            // 仿射逆变换保留线段参数。先减平移，再将端点变换到网格局部空间。
+            const glm::dmat3 inverse = glm::inverse(linear);
+            const glm::dvec3 translation(meshWorld[3]);
+            const glm::dvec3 start = inverse * (glm::dvec3(segment.start) - translation);
+            const glm::dvec3 end = inverse * (glm::dvec3(segment.end) - translation);
+
+            std::optional<double> nearest;
+            const auto& indices = mesh.indices;
+            const auto& positions = mesh.positions;
+            for (size_t index = 0; index < indices.size(); index += 3)
+            {
+                const auto hit = Math::intersectSegmentTriangle(start, end, positions[indices[index]],
+                                                                positions[indices[index + 1]],
+                                                                positions[indices[index + 2]]);
+                if (hit && *hit <= bestParameter)
+                {
+                    bestParameter = *hit;
+                    nearest = hit;
+                }
+            }
+            return nearest;
+        }
     }  // namespace
 
     EntityId Scene::createEntity(std::shared_ptr<const Model::PreparedModel> model, Transform transform, bool visible,
@@ -329,8 +367,25 @@ namespace Incubator::Scene
             const auto bounds = entity.model->bounds()->transformed(*world);
             if (!bounds)
                 continue;
-            const auto hit = Math::intersectSegment(segment, *bounds);
-            if (hit && (!nearest || *hit < nearest->parameter))
+            const auto entry = Math::intersectSegment(segment, *bounds);
+            double bestParameter = nearest ? nearest->parameter : 1.0;
+            if (!entry || *entry > bestParameter)
+                continue;
+
+            std::optional<double> hit;
+            const auto& meshes = entity.model->pickMeshes();
+            if (meshes.empty())
+                hit = entry;
+            for (const auto& mesh : meshes)
+            {
+                if (const auto meshHit = pickMesh(segment, mesh, *world, bestParameter))
+                {
+                    bestParameter = *meshHit;
+                    hit = meshHit;
+                }
+            }
+            if (hit && (!nearest || *hit < nearest->parameter ||
+                        (*hit == nearest->parameter && entity.id.value() < nearest->id.value())))
                 nearest = PickHit{entity.id, *hit};
         }
         return nearest;

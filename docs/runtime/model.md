@@ -106,6 +106,7 @@ Renderer 在提交时由最终 DrawItem::model 计算法线逆转置，包含实
 | `draws()` | 缓存的只读 DrawItem 数组；每项 model 是从源根到所属节点的局部矩阵乘积，尚未包含实例整体变换 |
 | `drawMaterialSlots()` | 与 `draws()` 一一对应的 `materialSlots()` 下标映射，用于逐实体按槽应用覆盖材质 |
 | `drawBounds()` | 与 `draws()` 一一对应的模型空间（已含源节点变换）包围盒数组，供透明排序等场景消费使用 |
+| `pickMeshes()` | 与 `draws()` 一一对应的精确拾取几何，每项保存局部顶点位置、三角形索引、局部 AABB 及包含源节点层级的模型矩阵 |
 | `bounds()` | `const std::optional<Math::Aabb>&`；实际绘制内容的模型局部整体边界，已含源根和内部节点矩阵，尚未包含实例整体变换 |
 
 此外，`prepareMaterialOverride(renderer, model, sourceMaterialIndex, ...)` 可按源材质槽复用原模型纹理与采样器，在独立 `GpuResources` 资源组中构建不可变的 `PreparedMaterialOverride`，用于实体级 PBR 参数覆盖而不影响共享同模型的其他实体。
@@ -122,6 +123,8 @@ Incubator::Render::DrawItem draw{
 
 `worldMatrix` 应包含实例与从源根到该节点的变换。常规多实例绘制使用下述入口。
 
+拾取几何在同一次节点遍历中生成，由 `PreparedModel` 持有，并由引用该模型的实体共享。几何摘要在释放 `ModelResource` 后仍可查询。热重载重新准备模型，消费者替换模型引用后即使用新的拾取几何。
+
 ### 模型整体边界
 
 准备时复用缓存绘制的同一次节点遍历，将 [ModelResource 几何局部边界](./resource/model_resource.md#几何局部边界)
@@ -133,7 +136,7 @@ Incubator::Render::DrawItem draw{
 这不增加 ModelResource 的输入拒绝条件；使用边界的调用方在边界不可用时应保留绘制。
 零跨度边界是有效值，不代表空模型。
 
-边界只保存端点副本，不保留 CPU 顶点、像素或 ModelResource 借用；CPU 资源释放后仍可读取。
+边界保存端点副本，CPU 资源释放后仍可读取。
 多个消费者通过同一 PreparedModel 共享只读结果；实体 Transform 改变不会改写模型边界。
 Scene 帧提取在实体展开前使用此边界进行视锥裁剪；Renderer 提交路径保持调用方给定的绘制内容，不自动执行裁剪。
 
@@ -161,7 +164,7 @@ PreparedModel 不保存阴影开关、光源范围或另一份几何；主相机
   正常或异常退出均释放本次持有，不消耗其他持有者的计数，不清除登记。模型准备不直接访问 Registry。
 - CPU 加载失败抛 `Model::LoadError`（继承 Error::Exception，代码为 RENDER），保留模型上下文、依赖虚拟路径和具体原因。
   该失败已由资源门面记录，准备层、缓存及消费者仅传递或展示，不重复记错；其他 GPU/配置异常由承担处理责任的消费者记录。
-- 准备结果拥有元数据与一个 GpuResources，公开 Mesh/Material/Texture 访问器返回非拥有引用，不借用 ModelResource、TextureResource、ShaderResource
+- 准备结果拥有元数据、拾取几何与一个 GpuResources，公开 Mesh/Material/Texture 访问器返回非拥有引用，不借用 ModelResource、TextureResource、ShaderResource
   或 Importer。CPU 载荷卸载、Loader 销毁之后仍可使用结果。
 - 已声明贴图缺失或解码失败时，模型在创建 GPU 对象前终止准备。
   Manager 保留其既有日志 + nullptr 门面，准备入口抛出含模型/依赖路径的 RENDER 错误，不重复记录日志。
