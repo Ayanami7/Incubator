@@ -150,15 +150,15 @@ namespace Incubator
             World2 = 120
         };
 
-        /// @brief 鼠标按键
+        /// @brief 鼠标按键标识。
         enum class MouseButton : uint8_t
         {
             Unknown = 0,
-            Left = 1,
-            Right = 2,
-            Middle = 3,
-            X1 = 4,  ///< 侧键 1（后退）
-            X2 = 5   ///< 侧键 2（前进）
+            Left = 1,    ///< 左键。
+            Right = 2,   ///< 右键。
+            Middle = 3,  ///< 中键。
+            X1 = 4,      ///< 侧键 1（后退）。
+            X2 = 5       ///< 侧键 2（前进）。
         };
 
         /// @brief 按键状态

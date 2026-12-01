@@ -13,6 +13,7 @@
 #include "render_demo/scene_assets.h"
 #include "render_demo/scene_mesh.h"
 #include "runtime/platform/window/window.h"
+#include "runtime/render/detail/imgui_vulkan_access.h"
 #include "runtime/render/detail/renderer_review.h"
 #include "runtime/render/integration/imgui_renderer.h"
 #include "runtime/render/vulkan/vulkan_binding_set.h"
@@ -385,8 +386,9 @@ namespace TextureGpuReview
             VulkanBuffer::uploadStatic(device, std::as_bytes(std::span(mesh.indices)), VK_BUFFER_USAGE_INDEX_BUFFER_BIT,
                                        VK_PIPELINE_STAGE_2_VERTEX_INPUT_BIT, VK_ACCESS_2_INDEX_READ_BIT);
         Integration::ImGuiRenderer ui(window);
-        ui.initializeVulkan(instance, device.physicalDevice(), device.handle(), device.queueFamilies().graphics,
-                            device.graphicsQueue(), format, depthFormat, 2);
+        Detail::ImGuiVulkanAccess::initializeVulkan(ui, instance, device.physicalDevice(), device.handle(),
+                                                    device.queueFamilies().graphics, device.graphicsQueue(), format,
+                                                    depthFormat, 2);
         const auto textureId = assets.texture->id();
         assets.releaseCpuResources();
         if (Resource::ResourceRegistry::instance().getObject(textureId))

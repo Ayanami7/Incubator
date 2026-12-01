@@ -86,6 +86,7 @@ set(RENDER_HEADERS
     render/vulkan/vulkan_shadow_target.h
     render/renderer.h
     render/gpu_resources.h
+    render/detail/imgui_vulkan_access.h
     render/detail/renderer_impl.h
     render/detail/renderer_review.h
     render/display.h

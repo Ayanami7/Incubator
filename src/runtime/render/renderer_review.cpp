@@ -217,39 +217,39 @@ namespace Incubator::Render
     }
 
     std::optional<CapturedViewportImage> Renderer::captureLastSceneViewport()
-{
-    if (!impl_)
-        throw Error::Exception(Error::Code::RENDER, "Renderer has been moved from");
-    return impl_->captureLastSceneViewport();
-}
+    {
+        if (!impl_)
+            throw Error::Exception(Error::Code::RENDER, "Renderer has been moved from");
+        return impl_->captureLastSceneViewport();
+    }
 
     void Detail::RendererReviewAccess::withSceneOutput(
-    Renderer& renderer, const SceneOutput& output,
-    const std::function<void(const Vulkan::VulkanDevice&, const Vulkan::VulkanImage&)>& record)
-{
-    renderer.impl_->reviewOutput(output, record);
-}
+        Renderer& renderer, const SceneOutput& output,
+        const std::function<void(const Vulkan::VulkanDevice&, const Vulkan::VulkanImage&)>& record)
+    {
+        renderer.impl_->reviewOutput(output, record);
+    }
 
     uint64_t Detail::RendererReviewAccess::completedViewportSampleCount(Renderer& renderer)
-{
-    if (!renderer.impl_)
-        throw Error::Exception(Error::Code::RENDER, "Renderer has been moved from");
-    return renderer.impl_->completedViewportSampleCount();
-}
+    {
+        if (!renderer.impl_)
+            throw Error::Exception(Error::Code::RENDER, "Renderer has been moved from");
+        return renderer.impl_->completedViewportSampleCount();
+    }
 
     void Detail::RendererReviewAccess::withShadowOutput(
-    Renderer& renderer, const SceneOutput& output,
-    const std::function<void(const Vulkan::VulkanDevice&, const Vulkan::VulkanImage&)>& record)
-{
-    renderer.impl_->reviewShadowOutput(output, record);
-}
+        Renderer& renderer, const SceneOutput& output,
+        const std::function<void(const Vulkan::VulkanDevice&, const Vulkan::VulkanImage&)>& record)
+    {
+        renderer.impl_->reviewShadowOutput(output, record);
+    }
 
     void Detail::RendererReviewAccess::withHdrSceneTarget(
-    Renderer& renderer, const FrameInput& input, const std::array<float, 4>& clearColor,
-    const std::function<void(const Vulkan::VulkanDevice&, const Vulkan::VulkanImage&)>& record)
-{
-    if (!renderer.impl_)
-        throw Error::Exception(Error::Code::RENDER, "Renderer has been moved from");
-    renderer.impl_->withHdrSceneTarget(input, clearColor, record);
-}
+        Renderer& renderer, const FrameInput& input, const std::array<float, 4>& clearColor,
+        const std::function<void(const Vulkan::VulkanDevice&, const Vulkan::VulkanImage&)>& record)
+    {
+        if (!renderer.impl_)
+            throw Error::Exception(Error::Code::RENDER, "Renderer has been moved from");
+        renderer.impl_->withHdrSceneTarget(input, clearColor, record);
+    }
 }  // namespace Incubator::Render

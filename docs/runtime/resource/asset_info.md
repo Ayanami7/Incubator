@@ -25,7 +25,7 @@ struct AssetInfo
 ## 有效性约定
 
 `valid()` 有意保持宽松——只检查 `id.valid()`，**不**验证 type、virtualPath 及它们与 id 的一致性。
-完整的完整性不开放在 Registry 登记边界维护（`resource_registry.md`）。
+完整的完整性不变量由 Registry 在登记边界维护（`resource_registry.md`）。
 
 ## 与 Registry 的整合（X3）
 

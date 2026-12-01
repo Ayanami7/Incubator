@@ -17,6 +17,7 @@
 #include "runtime/core/error/error.h"
 #include "runtime/core/log/logger.h"
 #include "runtime/platform/window/window.h"
+#include "runtime/render/detail/imgui_vulkan_access.h"
 #include "runtime/render/detail/renderer_review.h"
 #include "runtime/render/integration/imgui_renderer.h"
 #include "runtime/render/renderer.h"

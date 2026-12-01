@@ -194,7 +194,7 @@ namespace Incubator
             /// @param fxaa 本帧是否启用离屏视口 LDR FXAA；将随引用记录并由 sceneImage 与 drawSceneTarget 共用。
             SceneOutput prepareSceneTarget(FrameExtent extent, bool fxaa = false);
             /// @brief 同帧先绘制阴影深度（启用时）与独立场景，再记录交换链 UI。
-            /// @note 启用阴影前需准备深度 Shader；阴影只作用于 Lambert 直接光。
+            /// @note 启用阴影前需准备深度 Shader；阴影同时作用于 Lambert 与 PBR 直接光。
             void drawSceneTarget(const SceneOutput& output, const FrameInput& input,
                                  const std::array<float, 4>& clearColor,
                                  const std::function<void(void*)>& recordUi = {});

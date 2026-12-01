@@ -1,4 +1,4 @@
-# TextureResource 与 TextureLoader
+# TextureResource、FloatTextureResource 与 TextureLoader
 
 ## CPU 载荷
 
@@ -6,6 +6,7 @@ TextureResource 拥有宽、高及 `std::vector<uint8_t>` 像素；`width()`、`
 `pixels()` 只读访问。格式固定为紧密 RGBA8，无行 padding，左上原点，行从上到下。
 RGB 为 sRGB 编码字节，alpha 为线性 straight alpha，透明 RGB 保留；不做 gamma、ICC、
 预乘或垂直翻转。公共接口不包含 stb 或 Vulkan 类型，也不持有 GPU 对象。
+KTX1 浮点纹理（如 IBL 环境贴图与 BRDF LUT）则加载为 `FloatTextureResource`（紧密 RGBA16F，支持 2D 与 6 面 Cubemap 及其预生成 mip 链）。
 
 宽、高各在 1–4096，有效 RGBA 载荷最多 64 MiB；构造边界检查尺寸和载荷长度一致性。
 资源状态、挂载与引用计数由 Manager/Registry 控制，Loader 不设置 READY。

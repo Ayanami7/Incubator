@@ -1,6 +1,6 @@
 # Model 模型准备与实例
 
-`runtime/model/prepared_model.h`、`model_instance.h` 与 `model_manager.h` 提供模型消费层，依赖 Resource 和 Render，归入 `IncubatorRuntime`。
+`runtime/model/model_reference.h`、`prepared_model.h` 与 `model_manager.h` 提供模型消费层，依赖 Resource 和 Render，归入 `IncubatorRuntime`。
 Resource 交付 CPU 数据，Render 创建实际 GPU 对象并处理在途同步，模型层负责依赖准备、资源组持有及共享结果复用。
 
 ## 准备入口

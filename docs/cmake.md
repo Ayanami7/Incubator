@@ -74,7 +74,7 @@ EditorApp 和 DemoApp 均组合 `app/common/` 的 AppSession，由后者管理 W
 ### 测试目标（test/ 下）
 
 - 按模块与依赖分组组织共 13 个测试可执行目标（12 个 GTest 目标 + 1 个非 GTest 独立重启程序）：
-  - Runtime 纯 CPU（3 个）：`runtime_core_cpu_test`（Core/Platform，零 Assimp/Vulkan 依赖）、`runtime_asset_cpu_test`（Resource/Importer/ModelLoader）与 `runtime_scene_cpu_test`（Scene/RenderInput）
+  - Runtime 纯 CPU（3 个）：`runtime_core_cpu_test`（Core/Platform，源码级零 Assimp/Vulkan/窗口头文件包含，链接静态库 `IncubatorRuntime` 及其私有依赖）、`runtime_asset_cpu_test`（Resource/Importer/ModelLoader）与 `runtime_scene_cpu_test`（Scene/RenderInput 与 Vulkan 能力结构纯 CPU 校验）
   - Runtime GPU/窗口（4 个）：`window_test`、`vulkan_review_test`、`model_preparation_test`、`imgui_integration_test`
   - `app/common`（1 个）：`app_common_cpu_test`（合并轨道相机与启动配置）
   - `app/editor`（4 个）：`editor_cpu_test`、`editor_test`、`editor_showcase_test`（独立隔离内置展示场景与截图验收）、`editor_scene_restart`
@@ -148,7 +148,7 @@ Editor 布局仅使用 incubator-editor-layout.ini；Demo 不持久化布局，�
 
 ### Assimp 依赖
 
-Runtime 模型消费层位于 `src/runtime/model/`，`prepared_model.h/.cpp` 和 `model_instance.h/.cpp` 显式加入现有 `IncubatorRuntime`。
+Runtime 模型消费层位于 `src/runtime/model/`，`model_reference.h/.cpp`、`prepared_model.h/.cpp` 和 `model_manager.h/.cpp` 显式加入现有 `IncubatorRuntime`。
 `model_preparation_test` 依赖 `runtime_test_fixtures`、`runtime_test_shaders`、`incubator_models` 和 `incubator_shaders`，
 在构建目录运行；GPU 用例与既有 Vulkan review 使用相同的串行执行和超时约定。
 

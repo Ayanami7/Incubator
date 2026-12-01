@@ -35,13 +35,13 @@ namespace Incubator
             auto pos = file.find_last_of("/\\");
             auto shortName = (pos == std::string_view::npos) ? file : file.substr(pos + 1);
 
-            what_cache_ = fmt::format("[{}]  {}  @{}({}:{})", toString(code_), message_,
+            whatCache_ = fmt::format("[{}]  {}  @{}({}:{})", toString(code_), message_,
                                       shortName, location_.line(), location_.function_name());
         }
 
         const char* Exception::what() const noexcept
         {
-            return what_cache_.c_str();
+            return whatCache_.c_str();
         }
     }  // namespace Error
 }  // namespace Incubator

@@ -11,15 +11,37 @@ struct MeshVertexData {
     std::array<float, 3> position{};
     std::array<float, 2> uv{};
     std::array<float, 3> normal{};
+    std::array<float, 4> tangent{};
 };
 struct MeshData {
     std::vector<MeshVertexData> vertices;
     std::vector<uint32_t> indices;
 };
+enum class AlphaMode : uint32_t { Opaque, Mask, Blend };
 struct ModelMaterial {
     std::optional<std::string> texturePath;
     std::array<float, 3> color{1, 1, 1};
     bool unlit = false;
+    std::optional<std::string> normalTexturePath;
+    std::optional<std::string> metallicRoughnessTexturePath;
+    float normalScale = 1.0f;
+    float metallic = 0.0f;
+    float roughness = 1.0f;
+    std::optional<uint32_t> embeddedTextureIndex;
+    std::optional<uint32_t> embeddedNormalTextureIndex;
+    std::optional<uint32_t> embeddedMetallicRoughnessTextureIndex;
+    AlphaMode alphaMode = AlphaMode::Opaque;
+    float alphaCutoff = 0.5f;
+    float baseAlpha = 1.0f;
+    bool doubleSided = false;
+    std::array<float, 3> emissiveFactor{};
+    std::optional<std::string> emissiveTexturePath;
+    std::optional<uint32_t> embeddedEmissiveTextureIndex;
+};
+struct EmbeddedTexture {
+    uint32_t width;
+    uint32_t height;
+    std::vector<uint8_t> rgba8;
 };
 struct ModelPart {
     uint32_t geometry = 0;
@@ -34,7 +56,8 @@ struct ModelNode {
 
 ModelResource(ResourceId id, std::vector<MeshData> geometries,
               std::vector<ModelMaterial> materials, std::vector<ModelPart> parts,
-              std::vector<ModelNode> nodes, uint32_t rootNode);
+              std::vector<ModelNode> nodes, uint32_t rootNode,
+              std::vector<EmbeddedTexture> embeddedTextures = {});
 ```
 
 ModelResource 为 `final ResourceObject`，类型固定为 `ResourceType::MODEL`。构造参数按值接收，
@@ -88,7 +111,7 @@ ModelResource 构造时一次性校验，失败抛出 `Error::Exception(CONFIG)`
 |---|---|
 | 几何 | 非空顶点及三角形索引列表，索引数是 3 的倍数且不超过 uint32 绘制计数上限；每个 uint32 索引在本几何顶点范围内 |
 | 顶点 | position、UV 和 normal 均有限；UV 可以超出 0–1，沿用 repeat 语义，不钳制；零法线合法 |
-| 材质 | 线性 RGB 有限且在 0–1，默认白色；不包含透明混合参数 |
+| 材质 | 线性 RGB 与 `emissiveFactor` 有限且在 `[0, 1]`，默认白色；`normalScale`/`alphaCutoff` 有限非负，`metallic`/`roughness`/`baseAlpha` 在 `[0, 1]`，`alphaMode` 合法 |
 | 纹理路径 | `nullopt` 表示纯色/默认材质；有值时必须是有效非空资源虚拟路径，经 `canonicalizeResourceKey` 规范化，不能以空串代替无贴图 |
 | 部分 | 几何和材质索引有效 |
 | 节点 | 局部矩阵所有元素有限，部分和子节点索引有效；无重复父边、环、断开节点或指回根的边 |
@@ -126,7 +149,7 @@ ModelResource 只验证法线有限性，不归一化或改写手工输入；法
 ModelLoader 归一化非零源法线并按格式补齐缺失法线，具体策略见 [ModelLoader](./loader/model_loader.md)。
 `ModelMaterial::unlit` 只记录源材质不受光语义，默认 false，不包含 Render 类型或消费者的预览策略。
 glTF baseColorFactor/Texture、OBJ Kd/map_Kd 映射为线性颜色和纹理引用，采样和输出沿用
-[Render 材质约定](../render.md)。动画、骨骼、Morph、GLB/嵌入图像、透明混合及完整 PBR 不在首批范围。
+[Render 材质约定](../render.md)。动画、骨骼、Morph、`KHR_materials_transmission` 等扩展不在支持范围。
 具体文件格式和材质拒绝规则见 [ModelLoader](./loader/model_loader.md)；手工 CPU 构造不读取或检查实际文件。
 CPU 资产及 PNG/JPEG 依赖通过 Runtime 的 [模型准备入口](../model.md) 转换为共享 GPU 引用与独立元数据，
 准备完成后可卸载 CPU 载荷；Resource 层本身不依赖 Render。

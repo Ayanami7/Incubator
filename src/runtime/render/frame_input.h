@@ -14,6 +14,7 @@ namespace Incubator
 {
     namespace Render
     {
+        /// @brief 渲染目标像素尺寸（宽高，单位：像素）。
         struct FrameExtent
         {
             uint32_t width;
@@ -22,18 +23,20 @@ namespace Incubator
             bool operator==(const FrameExtent&) const = default;
         };
 
+        /// @brief 帧级相机变换矩阵组（GLM 列主序）。
         struct CameraMatrices
         {
-            glm::mat4 view;
+            glm::mat4 view;  ///< 世界空间到视图空间矩阵。
             /// @brief 最终右手系、零到一深度投影矩阵，包含应用所需的 Y 轴适配。
             glm::mat4 projection;
         };
 
+        /// @brief 单条不可拥有的绘制提交项。
         struct DrawItem
         {
-            Mesh mesh;
-            Material material;
-            glm::mat4 model;
+            Mesh mesh;          ///< 由同一 Renderer 创建的网格引用。
+            Material material;  ///< 由同一 Renderer 创建的材质引用。
+            glm::mat4 model;    ///< 最终模型到世界空间变换矩阵。
         };
 
         /// @brief 离屏 HDR 视口提交的单条 3D 调试辅助线段（世界空间端点与线性 RGB/透明度）。

@@ -61,9 +61,7 @@ namespace Incubator
             Code code_;
             std::string message_;
             std::source_location location_;
-            mutable std::string what_cache_;
-
-            void buildWhat() const;
+            mutable std::string whatCache_;
         };
 
         /// @brief 错误代码转字符串

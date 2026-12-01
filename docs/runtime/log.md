@@ -106,7 +106,10 @@ void logError(Logger& logger, const Error::Exception& err, Level level);
 
 | 模块名 | 使用范围 |
 |---|---|
+| `app` | 公共会话启动配置加载与应用级生命周期日志 |
 | `demo` | Demo 启动、场景选择与关闭 |
+| `editor` | 编辑器场景保存/加载、模型重载与文档操作结果日志 |
+| `model` | `ModelManager` 未使用模型缓存清理与模型准备摘要 |
 | `resource` | 资源登记、加载、解码与卸载 |
 | `platform.window` | 窗口创建参数与 GLFW 错误 |
 | `render` | Renderer 调度、模型 GPU 准备和 ImGui 集成 |

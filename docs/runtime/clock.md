@@ -14,7 +14,7 @@ Clock 模块是项目的底层基础模块，封装 C++20 `<chrono>` 提供稳�
 ## 命名空间
 
 ```cpp
-namespace Incubator
+namespace Incubator::Clock
 ```
 
 ## 文件结构
@@ -27,7 +27,7 @@ src/runtime/core/clock/
 ## 接口设计
 
 ```cpp
-namespace Incubator
+namespace Incubator::Clock
 {
     // 时间点类型
     using TimePoint = std::chrono::time_point<std::chrono::steady_clock>;
@@ -56,9 +56,9 @@ namespace Incubator
 
 | 场景 | 使用方式 |
 |------|---------|
-| 测量函数耗时 | `auto start = Incubator::now(); ... auto elapsed = Incubator::elapsedSeconds(start);` |
-| 帧循环计时 | `auto frameStart = Incubator::now();` |
-| 延迟检测 | `if (Incubator::elapsedMilliseconds(lastTime) > 1000) { ... }` |
+| 测量函数耗时 | `auto start = Incubator::Clock::now(); ... auto elapsed = Incubator::Clock::elapsedSeconds(start);` |
+| 帧循环计时 | `auto frameStart = Incubator::Clock::now();` |
+| 延迟检测 | `if (Incubator::Clock::elapsedMilliseconds(lastTime) > 1000) { ... }` |
 
 ## 实现要点
 

@@ -59,7 +59,11 @@ namespace Incubator
             /// 内部调用 glfwPollEvents()，触发已注册的回调。
             /// 应在每帧主循环中调用一次。
             virtual void pollEvents() = 0;
+
+            /// @brief 开启新一轮输入采样并清除上一帧瞬态边沿标志。
             virtual void beginInputFrame() = 0;
+
+            /// @brief 获取当前窗口持有的原始输入状态只读引用。
             virtual const Input::InputState& input() const = 0;
 
             // ---- 尺寸查询 ----

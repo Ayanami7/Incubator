@@ -239,19 +239,15 @@ Camera 与实体状态提取场景并合成 UI。视口关闭、折叠或没有�
 恢复时不重放旧位移或旧快捷键。失败加载不改变当前手势状态。原始输入仍只参与取消和中性恢复，操作仅消费 ImGui 批次。
 
 
-## 阴影预览
+## 阴影预览与按需资源加载
 
-生产回调默认开启阴影，设置由 EditorApp 持有，通过 `shadowSettings()` 编辑，并在 UI 返回后与当前 Scene 一起提取。
-固定光源观察体中心为 `(0,0,0)`、横纵半尺寸为 `(6,6)`，近/远面距离为 0.1/20.1；图像固定 1024×1024。
-范围随当前 Lighting 方向转动，不随主相机或视口自动拟合；悬停 Shadows 控件可查看固定范围。
-阴影作用于 Lambert 与 PBR 直接光，环境项、背景和 UI 保持原行为；范围外直接受光，阴影边缘在 `1024×1024` 深度图与 `halfExtent = (6,6)` 预设下经固定 2×2 双线性加权 PCF 过滤台阶，无需额外斜率偏移。
+生产回调默认开启阴影，设置由 EditorApp 持有，通过 `shadowSettings()` 编辑，并在 UI 返回后与当前 Scene 一起提取；`ShadowSettings` 默认保持 `resolution = 1024`、`cascadeCount = 1`、`fitToBounds = false`、`normalBias = 0.0f`（单级以 `(0,0,0)` 为中心、横纵半尺寸 `(6,6)`、近/远面 `0.1/20.1`），并可在 `Properties → Scene settings` 中交互开启 `3-cascade CSM`（`cascadeCount = 3`）、切换 `Shadow size`（`1024` / `2048`）、启用 `Fit scene bounds`（随场景包围体自适应拟合与纹素对齐）以及调节 `Normal bias`。
+阴影作用于 Lambert 与 PBR 直接光，采用 `2D_ARRAY` 阴影深度图与 3×3 亚像素 Tent PCF 平滑过滤，环境项、背景和 UI 保持原行为。
 
-Editor 接收偏移默认 0.003，控件范围 `[0,0.01]`，单位为零到一光源深度；Runtime 的 ShadowSettings 默认值仍为 0.001。
-该展示预设用于抑制 Avocado/Teapot 上可见的自阴影斑点，不改变阴影深度绘制或叠加额外偏移机制。
-设置不写入 SceneDescription、JSON v1 或 incubator.json；打开或重新加载场景保留当前预览开关与偏移，
-光线方向取新 Scene 的原始 Lighting，不另存第二份方向。
+Editor 接收深度偏移默认 0.003（控件范围 `[0, 0.01]`），法线偏移控件范围 `[0, 0.1]`，Runtime 的 `ShadowSettings` 默认 `depthBias` 仍为 0.001。
+阴影预览参数均不写入场景 JSON、`SceneDescription` 或 `incubator.json`；打开或重新加载场景保留当前预览开关与参数，光线方向取新 Scene 的原始 Lighting，不另存第二份方向。
 
 首次存在有效独立视口且启用阴影时，会话经 ShaderResource 路由加载 `shadow.vert.spv` 及 `shadow_mask.vert.spv`、`shadow_mask.frag.spv`，
-准备成功即释放 CPU Resource；失败报告 RENDER 并关闭会话。关闭或最小化视口不准备额外深度资源；
+准备成功即释放 CPU Resource；同样地，首次开启 `Properties → View → Studio IBL` 或在场景 Display 中开启 `Skybox` 时均按需加载固定棚拍 IBL 资源（`ibl/studio_{irradiance,prefiltered,brdf_lut}.ktx`），开启 `Skybox` 与 `Bloom` 时按需准备对应生产 Shader，失败报告 RENDER 并关闭会话。关闭或最小化视口不准备额外深度资源；
 恢复、调整视口及场景文件切换复用已准备的 Shader、帧槽阴影图和模型缓存。
 无布局回调的原直接绘制消费者默认不启用阴影，显式启用仍按 Renderer 约定被拒绝。

@@ -6,7 +6,7 @@
       "name": "Avocado Hero",
       "parent": null,
       "model": {
-        "path": "models/avocado/gltf/avocado.gltf",
+        "path": "models/avocado/glTF/Avocado.gltf",
         "prepare": {
           "mipMode": "fullChain",
           "sampler": {
@@ -90,7 +90,7 @@
       "name": "Avocado Rough",
       "parent": null,
       "model": {
-        "path": "models/avocado/gltf/avocado.gltf",
+        "path": "models/avocado/glTF/Avocado.gltf",
         "prepare": {
           "mipMode": "fullChain",
           "sampler": {

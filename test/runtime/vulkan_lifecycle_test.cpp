@@ -657,14 +657,17 @@ namespace
             GlfwSurface surface(instance, *window);
             VulkanDevice device(instance, surface);
             Integration::ImGuiRenderer adapter(*window);
-            EXPECT_THROW(adapter.initializeVulkan(instance.handle(), device.physicalDevice(), device.handle(),
-                                                  device.queueFamilies().graphics, device.graphicsQueue(),
-                                                  VK_FORMAT_B8G8R8A8_UNORM, device.findDepthFormat(), 1),
-                         Error::Exception);
+            EXPECT_THROW(
+                Detail::ImGuiVulkanAccess::initializeVulkan(adapter, instance.handle(), device.physicalDevice(),
+                                                            device.handle(), device.queueFamilies().graphics,
+                                                            device.graphicsQueue(), VK_FORMAT_B8G8R8A8_UNORM,
+                                                            device.findDepthFormat(), 1),
+                Error::Exception);
             EXPECT_EQ(ImGui::GetIO().BackendRendererUserData, nullptr);
-            adapter.initializeVulkan(instance.handle(), device.physicalDevice(), device.handle(),
-                                     device.queueFamilies().graphics, device.graphicsQueue(), VK_FORMAT_B8G8R8A8_UNORM,
-                                     device.findDepthFormat(), 2);
+            Detail::ImGuiVulkanAccess::initializeVulkan(adapter, instance.handle(), device.physicalDevice(),
+                                                        device.handle(), device.queueFamilies().graphics,
+                                                        device.graphicsQueue(), VK_FORMAT_B8G8R8A8_UNORM,
+                                                        device.findDepthFormat(), 2);
             EXPECT_TRUE(ImGui::GetIO().BackendRendererUserData && ImGui::GetIO().Fonts->IsBuilt());
         }
         EXPECT_NE(messages_.str().find("warning|Review injected warning"), std::string::npos);

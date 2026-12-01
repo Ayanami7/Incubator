@@ -35,7 +35,7 @@ namespace Incubator::Utils {
     void combine(Hash& seed, const T& value) noexcept;
 
     // 内部实现（禁止外部使用）
-    namespace detail
+    namespace Detail
     {
         Hash hashBytes(const void* data, size_t size) noexcept;
         constexpr Hash kOffset = 14695981039346656037ull;

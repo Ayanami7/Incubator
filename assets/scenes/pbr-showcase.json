@@ -6,7 +6,7 @@
       "name": "Avocado Cut",
       "parent": null,
       "model": {
-        "path": "models/avocado/gltf/avocado.gltf",
+        "path": "models/avocado/glTF/Avocado.gltf",
         "prepare": {
           "mipMode": "fullChain",
           "sampler": {
@@ -41,7 +41,7 @@
       "name": "Avocado Peel",
       "parent": null,
       "model": {
-        "path": "models/avocado/gltf/avocado.gltf",
+        "path": "models/avocado/glTF/Avocado.gltf",
         "prepare": {
           "mipMode": "fullChain",
           "sampler": {

@@ -313,12 +313,13 @@ namespace Incubator::Render
         const auto slot = scheduler_->currentFrameIndex();
         if (!target || target->owner != &device_ || target != sceneTargets_[slot])
             throw Error::Exception(Error::Code::RENDER, "Invalid current scene output");
-        return imguiRenderer_->sceneImage(slot, target->target->color(output.fxaaEnabled()).view(),
-                                          output.fxaaEnabled());
+        return Detail::ImGuiVulkanAccess::sceneImage(*imguiRenderer_, slot,
+                                                     target->target->color(output.fxaaEnabled()).view(),
+                                                     output.fxaaEnabled());
     }
 
     void Renderer::Impl::drawSceneTarget(const SceneOutput& output, const FrameInput& input,
-                         const std::array<float, 4>& clearColor, const std::function<void(void*)>& ui)
+                                         const std::array<float, 4>& clearColor, const std::function<void(void*)>& ui)
     {
         auto target = output.impl_.lock();
         const auto index = scheduler_->currentFrameIndex();
@@ -503,9 +504,10 @@ namespace Incubator::Render
                     swapchain_->format(), depthFormat_, bindingSet_->layout(),
                     bindingSet_->materialLayout(), vertexShader_, fragmentShader_);
             }
-            imguiRenderer_->initializeVulkan(instance_.handle(), device_.physicalDevice(), device_.handle(),
-                                             device_.queueFamilies().graphics, device_.graphicsQueue(),
-                                             swapchain_->format(), depthFormat_, swapchain_->imageCount());
+            Detail::ImGuiVulkanAccess::initializeVulkan(*imguiRenderer_, instance_.handle(), device_.physicalDevice(),
+                                                        device_.handle(), device_.queueFamilies().graphics,
+                                                        device_.graphicsQueue(), swapchain_->format(), depthFormat_,
+                                                        swapchain_->imageCount());
         }
         requestedWidth_ = width;
         requestedHeight_ = height;
@@ -564,29 +566,30 @@ namespace Incubator::Render
 
     SceneOutput Renderer::prepareSceneTarget(FrameExtent extent, bool fxaa)
     {
-    if (!impl_)
-        throw Error::Exception(Error::Code::RENDER, "Renderer has been moved from");
-    return impl_->prepareSceneTarget(extent, fxaa);
+        if (!impl_)
+            throw Error::Exception(Error::Code::RENDER, "Renderer has been moved from");
+        return impl_->prepareSceneTarget(extent, fxaa);
     }
+
     void Renderer::drawSceneTarget(const SceneOutput& output, const FrameInput& input,
-                               const std::array<float, 4>& color, const std::function<void(void*)>& ui)
+                                   const std::array<float, 4>& color, const std::function<void(void*)>& ui)
     {
-    if (!impl_)
-        throw Error::Exception(Error::Code::RENDER, "Renderer has been moved from");
-    impl_->drawSceneTarget(output, input, color, ui);
+        if (!impl_)
+            throw Error::Exception(Error::Code::RENDER, "Renderer has been moved from");
+        impl_->drawSceneTarget(output, input, color, ui);
     }
 
     uint64_t Renderer::sceneImage(const SceneOutput& output)
-{
-    if (!impl_)
-        throw Error::Exception(Error::Code::RENDER, "Renderer has been moved from");
-    return impl_->sceneImage(output);
-}
+    {
+        if (!impl_)
+            throw Error::Exception(Error::Code::RENDER, "Renderer has been moved from");
+        return impl_->sceneImage(output);
+    }
 
     ViewportStats Renderer::lastViewportStats() const noexcept
-{
-    if (!impl_)
-        return {};
-    return impl_->lastViewportStats();
-}
+    {
+        if (!impl_)
+            return {};
+        return impl_->lastViewportStats();
+    }
 }  // namespace Incubator::Render

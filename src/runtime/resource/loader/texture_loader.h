@@ -7,8 +7,9 @@ namespace Incubator
 {
     namespace Resource
     {
-        /// @brief 将非隔行、8 位灰度/RGB/灰度加 Alpha/RGBA PNG 加载为由 CPU 持有的 RGBA8 像素。
-        /// 通过 FileIO 读取；失败时抛出异常，ResourceManager 记录一次日志并返回 nullptr。
+        /// @brief 纹理加载器：将非隔行 8 位 PNG 或基线 JPEG 解码为 RGBA8 纹理（TextureResource），
+        /// 并将受支持的 KTX1 浮点 2D/Cubemap 加载为 RGBA16F 纹理（FloatTextureResource）。
+        /// @note 通过 FileIO 读取；失败时抛出异常，由 ResourceManager 记录一次日志并返回 nullptr。
         class TextureLoader final : public LoaderBase
         {
         public:
