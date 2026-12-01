@@ -93,7 +93,7 @@ VS Code 测试面板使用 TestMate 提供程序/套件/用例层级及批量运
 |---|---|---|
 | TestMate | `<build>/` | 全局并发为 1，允许同一程序批量运行；600 秒限制整个进程 |
 | CTest 纯 CPU 测试（`runtime_core_cpu_test` / `runtime_asset_cpu_test` / `runtime_scene_cpu_test` / `app_common_cpu_test` / `editor_cpu_test`） | 各构建/测试子目录 | 逐用例独立进程 |
-| CTest editor_test / editor_showcase_test / demo_test / model_preparation_test | `<build>/` | `RUN_SERIAL TRUE`，逐用例超时 120 秒 |
+| CTest editor_test / editor_showcase_test / editor_scene_restart / demo_test / model_preparation_test | `<build>/`（`editor_scene_restart` 经脚本隔离在 `<build>/review/scene-restart-ctest`） | `RUN_SERIAL TRUE`，逐用例超时 120 秒 |
 | CTest vulkan_review_test / imgui_integration_test / window_test | `<build>/test-fixtures/` 或 `<build>/test/runtime/` | `RUN_SERIAL TRUE`，逐用例超时 120 秒 |
 
 TestMate 不自动读取 CTest 属性；批量与逐用例隔离、超时粒度和初始目录存在上述差异，编辑器通过结果不替代正式 CTest 验收。窗口/GPU 测试同一时间只运行一轮。
@@ -104,7 +104,7 @@ Agent 常规验证不操作 Test 面板，检查发现配置并按相同 cwd 直
 因此从构建目录直接运行或通过编辑器运行时，也使用 `<build>/test-fixtures/assets/` 中的精确样本。
 需要修改资产的 Demo/模型测试在自己的工作副本中运行，结束时恢复启动 cwd；不修改项目源资产或共享 fixture。
 
-独立进程场景保存/恢复程序为 `<build>/test/app/editor/editor_scene_restart.exe`，在 build 下准备包含 assets 副本的隔离工作目录，两个进程以相同 cwd 和目标场景路径分别调用 write/read。写入进程会在副本中创建新虚拟路径模型，恢复进程验证来源、完整选项与共享实例；不在源资产或用户运行目录执行。名称不匹配 TestMate 的 *_test.exe，不作为 GoogleTest 程序发现。迁移后定点移除旧 test/examples/demo 下 orbit_camera_test、startup_config_test 和 scene_restart_test 的废弃可执行文件。
+独立进程场景保存/恢复程序为 `<build>/test/app/editor/editor_scene_restart.exe`，由 `test/app/editor/run_scene_restart.cmake` 注册为 CTest 用例 `EditorSceneRestart.PersistenceAndHierarchy`（工作目录 `<build>/`、`RUN_SERIAL TRUE`、`TIMEOUT 120`、标签 `gpu;editor`）。脚本在 `<build>/review/scene-restart-ctest` 准备包含 `assets` 与 `incubator.json` 副本的隔离目录，顺序拉起 `write`/`read` 与 `write-hierarchy`/`read-hierarchy` 配对进程并在结束后清理临时副本；名称不匹配 TestMate 的 `*_test.exe`，不作为 GoogleTest 程序发现。迁移后定点移除旧 `test/examples/demo` 下 `orbit_camera_test`、`startup_config_test` 和 `scene_restart_test` 的废弃可执行文件。
 
 ### 示例目标（examples/ 下）
 
@@ -144,7 +144,7 @@ Editor 布局仅使用 incubator-editor-layout.ini；Demo 不持久化布局，�
 - `runtime_ui_fonts` 在同一文件中部署 `assets/fonts/NotoSansSC-Regular.otf` 与 `OFL.txt` 到 `<build>/assets/fonts/`，两个应用及独立进程场景恢复程序显式依赖该目标。字体来源与许可见 `assets/fonts/SOURCE.md`，不使用开发机系统字体。
 - `runtime_test_fixtures` 将同一生产字体及许可复制到 `<build>/test-fixtures/assets/fonts/`，GPU 和 Demo 隔离工作目录继续使用该字体。`imgui_integration_test` 按 GPU 测试属性串行运行于 `<build>/test-fixtures/`，覆盖受控 DPI 更新、像素密度与原生窗口字体呈现；模拟缩放与实际显示证据分别保存。
 - `IncubatorAppCommon` 私有包含 Assimp 附带的 RapidJSON 头文件，应用和配置测试复用该库编译的启动配置实现。
-- `runtime_test_fixtures` 在 `test/runtime/CMakeLists.txt` 将最小模型和精确纹理样本部署到独立的 `<build>/test-fixtures/assets/`。`runtime_test_shaders` 复制生产 SPIR-V 到该测试根，包括主场景、阴影、显示/FXAA、天空盒、Bloom 及 3D 调试辅助线等全部生产 SPIR-V。Vulkan review 使用精确纹理样本，真实模型集成测试按需读取选定模型。
+- `runtime_test_fixtures` 在 `test/runtime/CMakeLists.txt` 将最小模型和精确纹理样本部署到独立的 `<build>/test-fixtures/assets/`。`runtime_test_shaders` 复制生产 SPIR-V 到该测试根，包括主场景、阴影、显示/FXAA、天空盒、Bloom 及 3D 调试辅助线等全部生产 SPIR-V。`vulkan_review_test` 同时显式依赖 `incubator_ibl`、`incubator_scenes` 与 `incubator_models` 确保在干净构建目录单独构建并运行 IBL/PBR 展示对照用例时对应资产部署到位，Vulkan review 使用精确纹理样本，真实模型集成测试按需读取选定模型。
 
 ### Assimp 依赖
 

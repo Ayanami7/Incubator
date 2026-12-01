@@ -160,7 +160,7 @@ add_executable(window_test window_test.cpp)
 target_link_libraries(window_test PRIVATE GTest::gtest_main GTest::gmock_main IncubatorRuntime)
 target_include_directories(window_test PRIVATE ${CMAKE_SOURCE_DIR}/src ${CMAKE_SOURCE_DIR}/test)
 set_target_properties(window_test PROPERTIES FOLDER "UnitTest/runtime")
-gtest_discover_tests(window_test PROPERTIES LABELS "window\\;runtime\\;platform")
+gtest_discover_tests(window_test PROPERTIES RUN_SERIAL TRUE TIMEOUT 120 LABELS "window\\;runtime\\;platform")
 
 add_executable(vulkan_review_test
     vulkan_lifecycle_test.cpp
@@ -171,7 +171,7 @@ add_executable(vulkan_review_test
 target_link_libraries(vulkan_review_test PRIVATE GTest::gtest_main GTest::gmock_main IncubatorRuntime vulkan imgui)
 target_include_directories(vulkan_review_test PRIVATE ${CMAKE_SOURCE_DIR}/src ${CMAKE_SOURCE_DIR}/test)
 target_compile_definitions(vulkan_review_test PRIVATE RUNTIME_TEST_ASSET_DIR="${RUNTIME_TEST_ASSET_DIR}")
-add_dependencies(vulkan_review_test runtime_test_fixtures runtime_test_shaders)
+add_dependencies(vulkan_review_test runtime_test_fixtures runtime_test_shaders incubator_ibl incubator_scenes incubator_models)
 set_target_properties(vulkan_review_test PROPERTIES FOLDER "UnitTest/runtime")
 gtest_discover_tests(vulkan_review_test
     WORKING_DIRECTORY "${CMAKE_BINARY_DIR}/test-fixtures"

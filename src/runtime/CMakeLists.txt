@@ -207,6 +207,7 @@ add_dependencies(${TARGET_NAME} fmt::fmt)
 target_link_libraries(${TARGET_NAME} PUBLIC spdlog::spdlog)
 target_link_libraries(${TARGET_NAME} PUBLIC fmt::fmt)
 target_link_libraries(${TARGET_NAME} PUBLIC glfw)
+target_link_libraries(${TARGET_NAME} PUBLIC glm::glm)
 target_link_libraries(${TARGET_NAME} PUBLIC utf8::utf8cpp)
 target_link_libraries(${TARGET_NAME} PRIVATE imgui)
 target_link_libraries(${TARGET_NAME} PRIVATE stb_image)
@@ -226,5 +227,4 @@ endif()
 target_include_directories(
     ${TARGET_NAME} PUBLIC
     $<BUILD_INTERFACE:${SRC_DIR}>
-    $<BUILD_INTERFACE:${THIRD_PARTY_DIR}/glm>
 )

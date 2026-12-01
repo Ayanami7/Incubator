@@ -1,5 +1,5 @@
 CompileFlags:
-  Add: [-Wall, -Wextra, -pedantic, -std=c++17]
+  Add: [-Wall, -Wextra, -pedantic, -std=c++20]
 
 Diagnostics:
   ClangTidy:
@@ -20,7 +20,7 @@ Diagnostics:
     CheckOptions:
       readability-identifier-naming.VariableCase: camelBack
       readability-identifier-naming.ClassCase: CamelCase
-      readability-identifier-naming.MemberPrefix: m_
+      readability-identifier-naming.MemberSuffix: _
       readability-identifier-naming.ConstantCase: UPPER_CASE
 
 # 限制索引使用的内存

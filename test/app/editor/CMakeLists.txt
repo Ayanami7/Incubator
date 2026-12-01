@@ -33,9 +33,22 @@ gtest_discover_tests(editor_showcase_test
     WORKING_DIRECTORY "${CMAKE_BINARY_DIR}"
     PROPERTIES RUN_SERIAL TRUE TIMEOUT 120 LABELS "gpu\\;editor\\;showcase")
 
-# 编辑器的独立进程恢复检查不作为 GoogleTest 程序发现。
+# 编辑器的独立进程恢复检查使用配对脚本纳入 CTest，并在隔离目录执行后清理临时文件。
 add_executable(editor_scene_restart scene_restart_test.cpp)
 target_link_libraries(editor_scene_restart PRIVATE IncubatorEditorSupport vulkan)
 target_include_directories(editor_scene_restart PRIVATE "${CMAKE_SOURCE_DIR}")
 add_dependencies(editor_scene_restart incubator_assets)
 set_target_properties(editor_scene_restart PROPERTIES FOLDER "UnitTest/app/editor")
+add_test(
+    NAME EditorSceneRestart.PersistenceAndHierarchy
+    COMMAND "${CMAKE_COMMAND}"
+        "-DEXE=$<TARGET_FILE:editor_scene_restart>"
+        "-DBUILD_DIR=${CMAKE_BINARY_DIR}"
+        -P "${CMAKE_CURRENT_SOURCE_DIR}/run_scene_restart.cmake"
+)
+set_tests_properties(EditorSceneRestart.PersistenceAndHierarchy PROPERTIES
+    WORKING_DIRECTORY "${CMAKE_BINARY_DIR}"
+    RUN_SERIAL TRUE
+    TIMEOUT 120
+    LABELS "gpu;editor"
+)

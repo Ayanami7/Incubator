@@ -81,9 +81,14 @@ if(NOT TARGET imgui)
 endif()
 
 # vulkan
-if(WIN32)
+if(WIN32 AND NOT TARGET vulkan)
     add_subdirectory(vulkan)
     set_target_properties(vulkan PROPERTIES FOLDER ${THIRD_PARTY_FOLDER}/vulkan)
+endif()
+
+# glm (仅头文件数学库)
+if(NOT TARGET glm::glm)
+    add_subdirectory(glm)
 endif()
 
 # utfcpp (仅头文件 UTF-8 库)
