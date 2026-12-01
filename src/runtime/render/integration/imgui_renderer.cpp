@@ -6,7 +6,9 @@
 #include <imgui_impl_vulkan.h>
 #include <vulkan/vulkan.h>
 
+#include <algorithm>
 #include <array>
+#include <exception>
 #include <limits>
 #include <span>
 #include <utility>
@@ -47,19 +49,29 @@ namespace Incubator
                     io.ConfigFlags &= ~ImGuiConfigFlags_ViewportsEnable;
                     try
                     {
-                        auto fileIO = FileIO::createPlatformFileIO();
-                        auto file = fileIO->open("assets/fonts/NotoSansSC-Regular.otf", FileIO::OpenMode::Read);
-                        if (!file || file->size() == 0 || file->size() > std::numeric_limits<int>::max())
-                            throw Error::Exception(Error::Code::IO,
-                                                   "Cannot load UI font assets/fonts/NotoSansSC-Regular.otf");
-                        fontData_.resize(static_cast<size_t>(file->size()));
-                        size_t offset = 0;
-                        while (offset < fontData_.size())
+                        try
                         {
-                            const auto count = file->read(std::span(fontData_).subspan(offset));
-                            if (!count)
-                                throw Error::Exception(Error::Code::IO, "Incomplete UI font read");
-                            offset += count;
+                            auto fileIO = FileIO::createPlatformFileIO();
+                            auto file = fileIO->open("assets/fonts/NotoSansSC-Regular.otf", FileIO::OpenMode::Read);
+                            if (!file || file->size() == 0 || file->size() > std::numeric_limits<int>::max())
+                                throw Error::Exception(Error::Code::IO,
+                                                       "Cannot load UI font assets/fonts/NotoSansSC-Regular.otf");
+                            fontData_.resize(static_cast<size_t>(file->size()));
+                            size_t offset = 0;
+                            while (offset < fontData_.size())
+                            {
+                                const auto count = file->read(std::span(fontData_).subspan(offset));
+                                if (!count)
+                                    throw Error::Exception(Error::Code::IO, "Incomplete UI font read");
+                                offset += count;
+                            }
+                        }
+                        catch (const std::exception& error)
+                        {
+                            fontData_.clear();
+                            Log::Registry::get("render").warn(
+                                "Cannot load UI font 'assets/fonts/NotoSansSC-Regular.otf', falling back to ImGui default font: {}",
+                                error.what());
                         }
                         updateDpi();
                         auto* glfwWindow = static_cast<GLFWwindow*>(window_.getNativeHandle());
@@ -130,13 +142,29 @@ namespace Incubator
                         throw Error::Exception(Error::Code::RENDER, "Failed to wait before UI font rebuild");
                     auto& io = ImGui::GetIO();
                     io.Fonts->Clear();
-                    ImFontConfig fontConfig;
-                    fontConfig.FontDataOwnedByAtlas = false;
-                    io.FontDefault = io.Fonts->AddFontFromMemoryTTF(
-                        fontData_.data(), static_cast<int>(fontData_.size()), 18.0f * contentScale, &fontConfig,
-                        io.Fonts->GetGlyphRangesChineseSimplifiedCommon());
-                    if (!io.FontDefault || !io.Fonts->Build())
-                        throw Error::Exception(Error::Code::RENDER, "Failed to build UI font atlas");
+                    if (!fontData_.empty())
+                    {
+                        ImFontConfig fontConfig;
+                        fontConfig.FontDataOwnedByAtlas = false;
+                        io.FontDefault = io.Fonts->AddFontFromMemoryTTF(
+                            fontData_.data(), static_cast<int>(fontData_.size()), 18.0f * contentScale, &fontConfig,
+                            io.Fonts->GetGlyphRangesChineseSimplifiedCommon());
+                        if (!io.FontDefault || !io.Fonts->Build())
+                        {
+                            fontData_.clear();
+                            io.Fonts->Clear();
+                            Log::Registry::get("render").warn(
+                                "Failed to build UI font 'assets/fonts/NotoSansSC-Regular.otf', falling back to ImGui default font");
+                        }
+                    }
+                    if (fontData_.empty())
+                    {
+                        ImFontConfig fallbackConfig;
+                        fallbackConfig.SizePixels = std::max(1.0f, 13.0f * contentScale);
+                        io.FontDefault = io.Fonts->AddFontDefault(&fallbackConfig);
+                        if (!io.FontDefault || !io.Fonts->Build())
+                            throw Error::Exception(Error::Code::RENDER, "Failed to build UI font atlas");
+                    }
                     io.FontGlobalScale = 1.0f / framebufferScale;
 
                     applyStyle(contentScale, framebufferScale);

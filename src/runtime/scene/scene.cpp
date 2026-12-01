@@ -25,7 +25,9 @@ namespace Incubator::Scene
         if (gNextEntityId == 0)
             throw Error::Exception(Error::Code::CONFIG, "EntityId space is exhausted");
         const EntityId id(gNextEntityId++);
+        entityIndices_.reserve(entities_.size() + 1);
         entities_.push_back({id, std::move(transform), visible, std::move(model), std::move(name)});
+        entityIndices_.emplace(id.value(), entities_.size() - 1);
         return id;
     }
 
@@ -111,6 +113,7 @@ namespace Incubator::Scene
 
         std::vector<Entity> restored(entities.begin(), entities.end());
         entities_ = std::move(restored);
+        entityIndices_ = std::move(idToIndex);
         if (maxId > 0 && (gNextEntityId == 0 || maxId >= gNextEntityId))
         {
             gNextEntityId = (maxId == std::numeric_limits<uint64_t>::max()) ? 0 : (maxId + 1);
@@ -119,14 +122,18 @@ namespace Incubator::Scene
 
     const Entity* Scene::find(EntityId id) const
     {
-        const auto found = std::ranges::find(entities_, id, &Entity::id);
-        return found == entities_.end() ? nullptr : &*found;
+        if (!id.valid())
+            return nullptr;
+        const auto found = entityIndices_.find(id.value());
+        return found == entityIndices_.end() ? nullptr : &entities_[found->second];
     }
 
     Entity* Scene::findMutable(EntityId id)
     {
-        const auto found = std::ranges::find(entities_, id, &Entity::id);
-        return found == entities_.end() ? nullptr : &*found;
+        if (!id.valid())
+            return nullptr;
+        const auto found = entityIndices_.find(id.value());
+        return found == entityIndices_.end() ? nullptr : &entities_[found->second];
     }
 
     bool Scene::setTransform(EntityId id, Transform transform)
@@ -285,14 +292,23 @@ namespace Incubator::Scene
 
     bool Scene::destroyEntity(EntityId id)
     {
-        if (!find(id) || hasChildren(id))
+        if (!id.valid() || hasChildren(id))
             return false;
-        return std::erase_if(entities_, [id](const Entity& entity) { return entity.id == id; }) != 0;
+        const auto found = entityIndices_.find(id.value());
+        if (found == entityIndices_.end())
+            return false;
+        const size_t index = found->second;
+        entities_.erase(entities_.begin() + static_cast<std::ptrdiff_t>(index));
+        entityIndices_.erase(found);
+        for (size_t i = index; i < entities_.size(); ++i)
+            entityIndices_[entities_[i].id.value()] = i;
+        return true;
     }
 
     void Scene::clear()
     {
         entities_.clear();
+        entityIndices_.clear();
     }
 
     std::span<const Entity> Scene::entities() const

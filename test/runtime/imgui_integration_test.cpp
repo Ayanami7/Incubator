@@ -238,4 +238,34 @@ namespace
         }
         EXPECT_EQ(messages_.str().find("error|"), std::string::npos) << messages_.str();
     }
+
+    TEST_F(ImGuiIntegrationTest, MissingDefaultFontFallsBackWithWarningAndValidRenderer)
+    {
+        auto native = window(false);
+        Demo::SceneAssets assets;
+        const auto isolatedDir =
+            std::filesystem::temp_directory_path() / "incubator_imgui_missing_font_test";
+        std::filesystem::remove_all(isolatedDir);
+        std::filesystem::create_directories(isolatedDir);
+        std::filesystem::current_path(isolatedDir);
+        {
+            Render::Renderer renderer(*native, Render::RendererValidationMode::Required);
+            renderer.prepareDisplayResources(*assets.displayVertex, *assets.displayFragment);
+            assets.releaseCpuResources();
+
+            native->beginInputFrame();
+            native->pollEvents();
+            render(renderer);
+
+            const auto& io = ImGui::GetIO();
+            ASSERT_NE(io.FontDefault, nullptr);
+            EXPECT_NE(io.Fonts->TexID, ImTextureID{});
+            EXPECT_TRUE(io.Fonts->IsBuilt());
+        }
+        std::filesystem::current_path(previousPath_);
+        std::filesystem::remove_all(isolatedDir);
+        EXPECT_NE(messages_.str().find("warning|"), std::string::npos) << messages_.str();
+        EXPECT_NE(messages_.str().find("NotoSansSC-Regular.otf"), std::string::npos) << messages_.str();
+        EXPECT_EQ(messages_.str().find("error|"), std::string::npos) << messages_.str();
+    }
 }  // namespace

@@ -1,6 +1,9 @@
 #pragma once
 
+#include <cstddef>
+#include <cstdint>
 #include <span>
+#include <unordered_map>
 #include <vector>
 
 #include "runtime/render/display.h"
@@ -113,6 +116,7 @@ namespace Incubator::Scene
     private:
         Entity* findMutable(EntityId id);
         std::vector<Entity> entities_;
+        std::unordered_map<uint64_t, size_t> entityIndices_;
         Camera camera_;
         Render::Lighting lighting_{};
         Render::DisplaySettings display_{};

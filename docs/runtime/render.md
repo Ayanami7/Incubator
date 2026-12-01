@@ -64,7 +64,7 @@ GPU 内存首版采用 Vulkan 原生逐资源分配，不接入 VMA，也不自�
 
 `Integration::ImGuiRenderer` 将仓库内固定标签 `v1.91.9b-docking` 的核心及 GLFW/Vulkan 后端接入 Runtime，来源见 `3rdparty/imgui-1.91.9b/SOURCE.md`。启用 Docking 和键盘导航，保持单操作系统窗口；工作区是否创建 DockSpace 由消费者决定。Renderer 拥有该适配器，适配器管理 ImGui Context、GLFW 回调和 Vulkan 描述符池/字体资源；其 Vulkan 后端以 `UseDynamicRendering` 配置为当前交换链颜色和深度格式。交换链图像数量或附件格式改变时，Renderer 在等待帧和呈现完成后重新配置后端。关闭或重配置时适配器先调用 `vkDeviceWaitIdle`，再释放 ImGui Vulkan 资源。后端要求交换链至少有两个图像，数量不足时明确报渲染错误。
 
-UI 字体从 `<cwd>/assets/fonts/NotoSansSC-Regular.otf` 经平台 FileIO 读取，字体缺失明确报告 IO 错误，不依赖系统字体路径。原字体与许可随应用部署，来源和覆盖范围见 `assets/fonts/SOURCE.md`。使用现有 stb 栅格化器和 ImGui ChineseSimplifiedCommon 字形范围，覆盖英文、相关标点及约 2500 个常用简体汉字，不保证生僻字或完整 Unicode。
+UI 字体优先从 `<cwd>/assets/fonts/NotoSansSC-Regular.otf` 经平台 FileIO 读取，字体缺失或不可读时记录 `render` 警告日志并回退到 ImGui 内置默认字体，不依赖系统字体路径也不会因此构造失败。原字体与许可随应用部署，来源和覆盖范围见 `assets/fonts/SOURCE.md`。使用现有 stb 栅格化器和 ImGui ChineseSimplifiedCommon 字形范围，覆盖英文、相关标点及约 2500 个常用简体汉字，不保证生僻字或完整 Unicode。
 
 基础字号为 18，基础 FramePadding 为 `(8,6)`，WindowPadding 为 `(12,12)`，其他间距、滚动条及圆角随样式统一缩放。以 `contentScale = Window::getContentScale()` 表示显示器缩放，`framebufferScale = framebufferHeight / windowHeight` 表示实际像素密度：字体按 `18 × contentScale` 栅格化，`FontGlobalScale = 1 / framebufferScale`，样式按 `contentScale / framebufferScale` 缩放。这样 Windows 的逻辑控件随系统缩放变大，而具有独立高密度 framebuffer 的窗口不重复放大逻辑尺寸。
 

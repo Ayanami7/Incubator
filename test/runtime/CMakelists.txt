@@ -120,6 +120,7 @@ add_executable(runtime_asset_cpu_test
     shader_loader_test.cpp
     texture_loader_test.cpp
     texture_resource_test.cpp
+    model_reference_test.cpp
     model_resource_test.cpp
     asset_importer_test.cpp
     model_loader_gltf_test.cpp

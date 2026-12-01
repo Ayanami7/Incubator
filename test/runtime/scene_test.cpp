@@ -589,4 +589,63 @@ namespace
             EXPECT_EQ(scene.entities().size(), 3u);
         }
     }
+
+    TEST(SceneEntityCpuTest, IndexedLookupStaysConsistentAcrossCreateDestroyReparentAndRestore)
+    {
+        Scene scene;
+        std::vector<EntityId> created;
+        for (int i = 0; i < 8; ++i)
+        {
+            created.push_back(scene.createEntity({}, Transform({static_cast<float>(i), 0.0f, 0.0f}), true,
+                                                 "Entity-" + std::to_string(i)));
+        }
+        // 构建跨索引层级：Entity-7 -> Entity-1 -> Entity-4
+        ASSERT_TRUE(scene.setParent(created[4], created[1]));
+        ASSERT_TRUE(scene.setParent(created[7], created[4]));
+
+        // 删除头部、中间和尾部无子级实体，验证索引重排与创建顺序维持一致。
+        EXPECT_TRUE(scene.destroyEntity(created[0]));
+        EXPECT_TRUE(scene.destroyEntity(created[3]));
+        EXPECT_TRUE(scene.destroyEntity(created[6]));
+        EXPECT_EQ(ids(scene), (std::vector{created[1], created[2], created[4], created[5], created[7]}));
+        EXPECT_EQ(scene.find(created[0]), nullptr);
+        EXPECT_EQ(scene.find(created[3]), nullptr);
+        EXPECT_EQ(scene.find(created[6]), nullptr);
+        for (const auto id : {created[1], created[2], created[4], created[5], created[7]})
+        {
+            const auto* entity = scene.find(id);
+            ASSERT_NE(entity, nullptr);
+            EXPECT_EQ(entity->id, id);
+        }
+
+        // 在被删除移位后重新挂接并验证世界矩阵及失败回滚后的索引稳定性。
+        ASSERT_TRUE(scene.setParent(created[5], created[2]));
+        ASSERT_TRUE(scene.setName(created[7], "UpdatedLeaf"));
+        EXPECT_EQ(scene.find(created[7])->name, "UpdatedLeaf");
+        ASSERT_TRUE(scene.worldMatrix(created[7]).has_value());
+        EXPECT_FLOAT_EQ((*scene.worldMatrix(created[7]))[3][0], 1.0f + 4.0f + 7.0f);
+        EXPECT_FLOAT_EQ((*scene.worldMatrix(created[5]))[3][0], 2.0f + 5.0f);
+
+        const std::vector<Entity> snapshot(scene.entities().begin(), scene.entities().end());
+        auto broken = snapshot;
+        broken[0].id = EntityId{};
+        EXPECT_THROW(scene.restoreEntities(broken), Incubator::Error::Exception);
+        // 失败恢复后原索引和查找仍完整有效，删除后继新增也持续对齐。
+        EXPECT_EQ(scene.find(created[7])->name, "UpdatedLeaf");
+        EXPECT_TRUE(scene.destroyEntity(created[5]));
+        EXPECT_FALSE(scene.destroyEntity(created[4]));
+        const auto tail = scene.createEntity({}, Transform({10.0f, 0.0f, 0.0f}), true, "Tail");
+        ASSERT_NE(scene.find(tail), nullptr);
+        EXPECT_EQ(scene.entities().back().id, tail);
+
+        scene.restoreEntities(snapshot);
+        EXPECT_EQ(scene.find(tail), nullptr);
+        EXPECT_EQ(ids(scene), (std::vector{created[1], created[2], created[4], created[5], created[7]}));
+        EXPECT_FLOAT_EQ((*scene.worldMatrix(created[5]))[3][0], 2.0f + 5.0f);
+
+        scene.clear();
+        EXPECT_TRUE(scene.entities().empty());
+        for (const auto id : created)
+            EXPECT_EQ(scene.find(id), nullptr);
+    }
 }  // namespace

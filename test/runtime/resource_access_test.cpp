@@ -305,4 +305,19 @@ Kd 1 1 1
         ASSERT_TRUE(reloaded);
         EXPECT_EQ(reloaded.get<StubTextResource>()->text(), "payload");
     }
+
+    TEST(ResourceObjectCpuTest, PreservesIdentityAndTypeWithoutCopyOrMove)
+    {
+        static_assert(!std::is_copy_constructible_v<ResourceObject>);
+        static_assert(!std::is_copy_assignable_v<ResourceObject>);
+        static_assert(!std::is_move_constructible_v<ResourceObject>);
+        static_assert(!std::is_move_assignable_v<ResourceObject>);
+        static_assert(std::has_virtual_destructor_v<ResourceObject>);
+
+        const auto id = ResourceId::fromPath(TEST_TEXT_TYPE, "models/cube.gltf");
+        std::unique_ptr<ResourceObject> object = std::make_unique<StubTextResource>(id, "cube-data");
+        EXPECT_EQ(object->id(), id);
+        EXPECT_EQ(object->type(), TEST_TEXT_TYPE);
+        EXPECT_EQ(static_cast<const StubTextResource*>(object.get())->text(), "cube-data");
+    }
 }  // namespace
