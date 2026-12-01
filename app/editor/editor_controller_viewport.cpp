@@ -100,6 +100,15 @@ namespace Incubator::Editor
                                  const App::UiInput& uiInput, float dragThreshold)
     {
         extent_ = extent;
+        if (fileAction_ != FileAction::None || pendingAction_ != PendingAction::None)
+        {
+            orbit_.cancel();
+            clickCandidate_ = false;
+            hoveredGizmoAxis_ = GizmoAxis::None;
+            if (gizmoDrag_.active)
+                cancelGizmoDrag(scene, clearColor);
+            return;
+        }
         auto camera = scene.camera();
         const auto logicalSize = region.size.x > 0 && region.size.y > 0 ? region.size : windowSize;
         const glm::vec2 cursorScreenPos(static_cast<float>(region.origin.x + uiInput.position.x),

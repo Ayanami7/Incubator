@@ -455,6 +455,7 @@ namespace Incubator::Editor
         }
         else if (mode == GizmoMode::Scale)
         {
+            // Scale 与 Rotate 当前仅对根实体开放，此时 startTransform.rotation() 即与 projectGizmo 一致的世界朝向。
             const glm::dquat q0 = glm::normalize(glm::dquat(startTransform.rotation()));
             state.dragAxis = glm::normalize(q0 * (*worldAxisOpt));
             if (const auto tOpt = closestAxisParam(*rayOpt, center, state.dragAxis))
@@ -492,7 +493,7 @@ namespace Incubator::Editor
         if (!rayOpt)
             return state.lastTransform;
 
-        const glm::dvec3 center(state.startTransform.position());
+        const glm::dvec3 center = state.startWorldOrigin;
         if (state.mode == GizmoMode::Translate)
         {
             const auto tOpt = closestAxisParam(*rayOpt, center, state.dragAxis);

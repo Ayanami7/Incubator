@@ -205,6 +205,8 @@ namespace Incubator
             /// @brief 显式同步等待并回读最近一次成功提交的离屏视口 LDR 图像（含色调映射与可选 FXAA 结果）。
             /// @return 无可用离屏视口输出时返回空值。
             std::optional<CapturedViewportImage> captureLastSceneViewport();
+            /// @brief 注册基础 UI 样式回调，在初始化和 DPI 重建时重新应用主题后再缩放尺寸。
+            void setUiStyleCallback(std::function<void()> callback);
             Integration::ImGuiRenderer& imgui();
 
         private:

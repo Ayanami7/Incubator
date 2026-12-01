@@ -464,7 +464,10 @@ namespace
                              if (frame >= 5)
                              {
                                  const auto size = ImGui::GetMainViewport()->Size;
-                                 EXPECT_TRUE(app.viewportRegion().size.y > size.y * 0.7f && app.viewportRegion().size.x > size.x * 0.4f);
+                                 // 启用高 DPI 样式缩放后，720p 矮窗口上固定栏占比较 1080p 略高；按窗口档位校验居中视口占比。
+                                 const float minHeightRatio = pass ? 0.6f : 0.7f;
+                                 EXPECT_TRUE(app.viewportRegion().size.y > size.y * minHeightRatio &&
+                                             app.viewportRegion().size.x > size.x * 0.4f);
                              }
                              if (frame == 3)
                              {

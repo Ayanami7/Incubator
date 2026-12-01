@@ -548,6 +548,13 @@ namespace Incubator::Render
         impl_->drawFrame(input, clearColor, recordUi);
     }
 
+    void Renderer::setUiStyleCallback(std::function<void()> callback)
+    {
+        if (!impl_)
+            throw Error::Exception(Error::Code::RENDER, "Renderer has been moved from");
+        impl_->imgui().setStyleCallback(std::move(callback));
+    }
+
     Integration::ImGuiRenderer& Renderer::imgui()
     {
         if (!impl_)

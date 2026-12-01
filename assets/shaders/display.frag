@@ -40,14 +40,12 @@ vec3 acesFilmic(vec3 x)
 
 vec3 applyToneMapping(vec3 linearColor)
 {
+    vec3 exposed = linearColor * display.exposureScale;
     if (display.toneMapping == 1u)
-    {
-        vec3 exposed = linearColor * display.exposureScale;
         return exposed / (vec3(1.0) + exposed);
-    }
     if (display.toneMapping == 2u)
-        return acesFilmic(linearColor * display.exposureScale);
-    return linearColor;
+        return acesFilmic(exposed);
+    return exposed;
 }
 
 void main()

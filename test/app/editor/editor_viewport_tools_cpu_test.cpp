@@ -437,4 +437,65 @@ namespace
         // 禁用点光使用低亮度灰标记。
         EXPECT_FLOAT_EQ(allLines.back().alpha, 0.45f);
     }
+
+    TEST(EditorGizmoTest, ChildGizmoDragUsesWorldOriginUnderParentTranslationAndRotation)
+    {
+        Scene::Scene scene;
+        scene.setCamera(Scene::Camera({3.0f, 0.0f, 10.0f}));
+        const auto parentId = scene.createEntity(
+            nullptr,
+            Scene::Transform({2.0f, -1.0f, 3.0f}, glm::angleAxis(glm::half_pi<float>(), glm::vec3(0.0f, 1.0f, 0.0f)),
+                             {1.0f, 1.0f, 1.0f}),
+            true, "Parent");
+        const auto childId = scene.createEntity(
+            nullptr, Scene::Transform({1.0f, 0.5f, 2.0f}), true, "Child");
+        ASSERT_TRUE(scene.setParent(childId, parentId));
+
+        const auto parentWorld = scene.worldMatrix(parentId);
+        const auto childWorld = scene.worldMatrix(childId);
+        ASSERT_TRUE(parentWorld && childWorld);
+        const auto* child = scene.find(childId);
+        ASSERT_NE(child, nullptr);
+
+        const Render::FrameExtent extent{1280, 800};
+        const App::ViewportRegion region{{100.0, 50.0}, {800.0, 600.0}};
+        const auto gizmo = Editor::projectGizmo(scene, childId, Editor::GizmoMode::Translate, extent, region);
+        ASSERT_TRUE(gizmo.visible);
+
+        bool foundX = false;
+        glm::vec2 xStart{};
+        glm::vec2 xTip{};
+        for (const auto& seg : gizmo.segments)
+        {
+            if (seg.axis == Editor::GizmoAxis::X)
+            {
+                xStart = seg.segment.start;
+                xTip = seg.segment.end;
+                foundX = true;
+                break;
+            }
+        }
+        ASSERT_TRUE(foundX);
+        ASSERT_GT(glm::length(xTip - xStart), 1.0f);
+        const glm::vec2 cursor = (xStart + xTip) * 0.5f;
+        const glm::vec3 worldOrigin((*childWorld)[3]);
+        const glm::dmat4 inverseParentWorld = glm::inverse(glm::dmat4(*parentWorld));
+
+        auto drag = Editor::beginGizmoDrag(childId, Editor::GizmoMode::Translate, Editor::GizmoAxis::X, child->transform,
+                                           scene.camera(), extent, region, cursor, 90.0f, worldOrigin,
+                                           inverseParentWorld);
+        ASSERT_TRUE(drag.active);
+
+        // 首帧光标未移动时，不得因局部坐标与世界原点混用产生跳变。
+        const auto noMove = Editor::updateGizmoDrag(drag, scene.camera(), extent, region, cursor);
+        EXPECT_NEAR(glm::distance(noMove.position(), child->transform.position()), 0.0f, 1e-5f);
+
+        // 沿世界 X 轴方向拖动，世界坐标仅在 X 分量变化，且能准确反算回旋转父空间局部坐标。
+        const glm::vec2 dirPx = glm::normalize(xTip - xStart);
+        const auto dragged = Editor::updateGizmoDrag(drag, scene.camera(), extent, region, cursor + dirPx * 60.0f);
+        const glm::vec3 newWorld = glm::vec3((*parentWorld) * glm::vec4(dragged.position(), 1.0f));
+        EXPECT_GT(newWorld.x, worldOrigin.x + 0.1f);
+        EXPECT_NEAR(newWorld.y, worldOrigin.y, 1e-3f);
+        EXPECT_NEAR(newWorld.z, worldOrigin.z, 1e-3f);
+    }
 }  // namespace

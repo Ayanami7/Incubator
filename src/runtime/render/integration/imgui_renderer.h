@@ -4,6 +4,7 @@
 
 #include <array>
 #include <cstdint>
+#include <functional>
 #include <vector>
 
 namespace Incubator
@@ -29,6 +30,9 @@ namespace Incubator
                 void initializeVulkan(VkInstance instance, VkPhysicalDevice physicalDevice, VkDevice device,
                                       uint32_t queueFamily, VkQueue queue, VkFormat colorFormat,
                                       VkFormat depthFormat, uint32_t imageCount);
+                /// @brief 注册基础 UI 样式回调；在每次初始化及 DPI 变化重建样式后先调用回调，再执行 DPI 缩放。
+                /// @param callback 仅向当前 ImGui 上下文写入未缩放的基础样式；为空时使用内置暗色主题。
+                void setStyleCallback(std::function<void()> callback);
                 /// @brief 开始 ImGui 帧。
                 /// @note 需要先调用 initializeVulkan；应用代码应使用 Renderer::beginUiFrame。
                 /// 在新帧开始前检测 DPI 变化，必要时同步重建字体与样式。
@@ -49,9 +53,11 @@ namespace Incubator
                 };
                 std::array<std::array<SceneBinding, 2>, 2> sceneBindings_{};
                 VkSampler sceneSampler_ = VK_NULL_HANDLE;
+                void applyStyle(float contentScale, float framebufferScale);
                 void updateDpi();
                 void shutdownVulkan() noexcept;
                 Window::Window& window_;
+                std::function<void()> styleCallback_;
                 std::vector<uint8_t> fontData_;
                 float contentScale_ = 0;
                 float framebufferScale_ = 0;

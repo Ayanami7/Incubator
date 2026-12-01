@@ -220,7 +220,7 @@ namespace Incubator::Editor
                         continue;
                     anyTarget = true;
                     const std::string label =
-                        (candidate.name.empty() ? std::string("未命名") : candidate.name) + " (#" +
+                        (candidate.name.empty() ? std::string("Unnamed") : candidate.name) + " (#" +
                         std::to_string(candidate.id.value()) + ")";
                     ImGui::PushID(std::to_string(candidate.id.value()).c_str());
                     if (ImGui::MenuItem(label.c_str(), nullptr, selectedEntity->parent == candidate.id))
@@ -260,7 +260,7 @@ namespace Incubator::Editor
             const auto renderNode = [&](auto& self, size_t index, int depth) -> void {
                 const auto& entity = entities[index];
                 const auto id = std::to_string(entity.id.value());
-                const std::string displayName = entity.name.empty() ? std::string("未命名") : entity.name;
+                const std::string displayName = entity.name.empty() ? std::string("Unnamed") : entity.name;
                 const std::string idSuffix = " (#" + id + ")";
                 const auto childIt = childrenByParent.find(entity.id.value());
                 const bool hasKids = childIt != childrenByParent.end() && !childIt->second.empty();

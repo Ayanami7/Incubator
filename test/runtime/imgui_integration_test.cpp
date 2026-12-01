@@ -190,4 +190,52 @@ namespace
         }
         EXPECT_EQ(messages_.str().find("error|"), std::string::npos) << messages_.str();
     }
+
+    TEST_F(ImGuiIntegrationTest, CustomStyleCallbackSurvivesDpiRoundTripAndScalesSizes)
+    {
+        auto native = window(true);
+        glfwSetWindowPos(static_cast<GLFWwindow*>(native->getNativeHandle()), 40, 40);
+        DpiWindow controlled(*native);
+        controlled.scale = 1.0f;
+        {
+            Demo::SceneAssets assets;
+            Render::Renderer renderer(controlled, Render::RendererValidationMode::Required);
+            renderer.prepareDisplayResources(*assets.displayVertex, *assets.displayFragment);
+            assets.releaseCpuResources();
+
+            constexpr ImVec4 kCustomHeader{0.15f, 0.25f, 0.35f, 1.0f};
+            constexpr ImVec4 kCustomBg{0.11f, 0.12f, 0.14f, 1.0f};
+            renderer.setUiStyleCallback([&] {
+                ImGuiStyle& style = ImGui::GetStyle();
+                ImGui::StyleColorsDark(&style);
+                style.WindowPadding = {10.0f, 10.0f};
+                style.FramePadding = {8.0f, 5.0f};
+                style.Colors[ImGuiCol_Header] = kCustomHeader;
+                style.Colors[ImGuiCol_WindowBg] = kCustomBg;
+            });
+
+            int width = 0, height = 0, pixelWidth = 0, pixelHeight = 0;
+            native->getWindowSize(width, height);
+            native->getFramebufferSize(pixelWidth, pixelHeight);
+            const float density = float(pixelHeight) / float(height);
+
+            for (const float scale : {1.0f, 1.5f, 2.0f, 1.0f})
+            {
+                SCOPED_TRACE(scale);
+                controlled.scale = scale;
+                native->beginInputFrame();
+                native->pollEvents();
+                render(renderer);
+
+                const auto& style = ImGui::GetStyle();
+                EXPECT_FLOAT_EQ(style.WindowPadding.x, std::floor(10.0f * scale / density));
+                EXPECT_FLOAT_EQ(style.FramePadding.y, std::floor(5.0f * scale / density));
+                EXPECT_FLOAT_EQ(style.Colors[ImGuiCol_Header].x, kCustomHeader.x);
+                EXPECT_FLOAT_EQ(style.Colors[ImGuiCol_Header].y, kCustomHeader.y);
+                EXPECT_FLOAT_EQ(style.Colors[ImGuiCol_Header].z, kCustomHeader.z);
+                EXPECT_FLOAT_EQ(style.Colors[ImGuiCol_WindowBg].x, kCustomBg.x);
+            }
+        }
+        EXPECT_EQ(messages_.str().find("error|"), std::string::npos) << messages_.str();
+    }
 }  // namespace

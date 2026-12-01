@@ -220,17 +220,22 @@ namespace
                 EXPECT_EQ(px[bgOff + 3], 255u);
             }
 
-            // 4. Off 模式：钳制到 [0, 1] 后编码一次 sRGB，EV 不影响输出；未覆盖背景仍为 clearColor。
+            // 4. Off 模式：先按 EV 应用曝光缩放，再钳制到 [0, 1] 并编码 sRGB；未覆盖背景仍为 clearColor。
             {
-                const auto offNeg = renderAndCapture({128, 64}, draws, {ToneMappingMode::Off, -4.0f});
-                const auto offPos = renderAndCapture({128, 64}, draws, {ToneMappingMode::Off, 4.0f});
-                EXPECT_EQ(offNeg, offPos);
+                const auto offZero = renderAndCapture({128, 64}, draws, {ToneMappingMode::Off, 0.0f});
                 // left = {2.0, 1.0, 0.4} -> clamped = {1.0, 1.0, 0.4}
-                expectLinearPixel(offNeg, glm::vec3(1.0f, 1.0f, 0.4f), 32, 32, 128);
+                expectLinearPixel(offZero, glm::vec3(1.0f, 1.0f, 0.4f), 32, 32, 128);
                 // right = {4.0, 3.2, 2.0} -> clamped = {1.0, 1.0, 1.0}
-                expectLinearPixel(offNeg, glm::vec3(1.0f, 1.0f, 1.0f), 96, 32, 128);
+                expectLinearPixel(offZero, glm::vec3(1.0f, 1.0f, 1.0f), 96, 32, 128);
                 const size_t bgOff = (32u * 128u + 64u) * 4u;
-                EXPECT_NEAR(offNeg[bgOff + 0], clearColor[0] * 255.0f, 1.5f);
+                EXPECT_NEAR(offZero[bgOff + 0], clearColor[0] * 255.0f, 1.5f);
+
+                const auto offMinus2 = renderAndCapture({128, 64}, draws, {ToneMappingMode::Off, -2.0f});
+                EXPECT_NE(offMinus2, offZero);
+                // scale = 0.25 -> left = {0.5, 0.25, 0.1}, right = {1.0, 0.8, 0.5}
+                expectLinearPixel(offMinus2, glm::vec3(0.5f, 0.25f, 0.1f), 32, 32, 128);
+                expectLinearPixel(offMinus2, glm::vec3(1.0f, 0.8f, 0.5f), 96, 32, 128);
+                EXPECT_NEAR(offMinus2[bgOff + 0], clearColor[0] * 255.0f, 1.5f);
             }
 
             // 5. Reinhard 模式：参考像素正确、两个超亮样本可区分，且 +/-1 EV 曝光关系正确。

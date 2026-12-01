@@ -28,6 +28,7 @@ namespace Incubator::Editor
 
     void EditorScene::initialize(Editor::EditorApp& app, std::string_view path)
     {
+        app.renderer().setUiStyleCallback(EditorTheme::applyEditorTheme);
         controller_.initialize(app, path);
         app.setDebugLineBuilder([this, &app](std::vector<Render::DebugLine>& out) {
             out = buildViewportDebugLines(app.scene(), controller_.selected(), debugOptions_);

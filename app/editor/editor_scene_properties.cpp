@@ -305,7 +305,7 @@ namespace Incubator::Editor
             rowLabel("Shadow size");
             ImGui::SetNextItemWidth(controlWidth);
             int resIdx = shadows.resolution >= 2048u ? 1 : 0;
-            if (ImGui::Combo("##shadow-res", &resIdx, "1024\0 2048\0"))
+            if (ImGui::Combo("##shadow-res", &resIdx, "1024\0" "2048\0"))
                 shadows.resolution = resIdx == 1 ? 2048u : 1024u;
             rowLabel("Fit scene bounds");
             ImGui::Checkbox("##shadow-fit", &shadows.fitToBounds);
@@ -432,17 +432,12 @@ namespace Incubator::Editor
                                                        : Render::ToneMappingMode::Reinhard;
                 controller_.setDisplay(app, display);
             }
-            const bool exposureDisabled = display.toneMapping == Render::ToneMappingMode::Off;
             rowLabel("Exposure (EV)");
             ImGui::SetNextItemWidth(controlWidth);
-            if (exposureDisabled)
-                ImGui::BeginDisabled(true);
             bool displaySliderChanged = ImGui::SliderFloat(
                 "##display-exposure-ev", &display.exposureEv, Render::DisplaySettings::MIN_EXPOSURE_EV,
                 Render::DisplaySettings::MAX_EXPOSURE_EV, "%+.2f EV", ImGuiSliderFlags_AlwaysClamp);
-            bool displaySliderActive = !exposureDisabled && ImGui::IsItemActive() && windowFocused;
-            if (exposureDisabled)
-                ImGui::EndDisabled();
+            bool displaySliderActive = ImGui::IsItemActive() && windowFocused;
 
             rowLabel("Skybox");
             if (ImGui::Checkbox("##display-skybox", &display.skyboxEnabled))

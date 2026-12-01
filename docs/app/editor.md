@@ -57,7 +57,7 @@ Avocado 的基色 PNG 在 GPU 上生成完整 mip 链；Teapot 的共享 1×1 �
 
 | 控件 | 行为 |
 |---|---|
-| 实体树列表与内联可见性 | 在 `Objects` 中按同级创建顺序以树形缩进展示名称与 `EntityId`（空名显示“未命名”，重名以 `(#id)` 区分）；有子级时显示折叠/展开按钮（折叠状态不改变当前选中），左侧 `##vis` 复选框按实体 ID 独立切换显示/隐藏而不抢占当前选中项，点击列表项选中；隐藏父级不隐藏子级 |
+| 实体树列表与内联可见性 | 在 `Objects` 中按同级创建顺序以树形缩进展示名称与 `EntityId`（空名显示“Unnamed”，重名以 `(#id)` 区分）；有子级时显示折叠/展开按钮（折叠状态不改变当前选中），左侧 `##vis` 复选框按实体 ID 独立切换显示/隐藏而不抢占当前选中项，点击列表项选中；隐藏父级不隐藏子级 |
 | 挂接 / 解除挂接 | 通过 `Objects → More...` 的 `Parent selected to... (keep local)` 与 `Unparent selected (keep local)` 挂接或解除挂接（保留局部变换），自动过滤自身与后代以防止循环；成功变更各记 1 步 Undo/Redo，无变化或非法操作不入栈 |
 | 顶部快捷主工具栏 | 位于主菜单栏下方，提供 `Open...` / `Save`（固定 ID `###toolbar-save`） / `Save As...`、`Undo` / `Redo`、`Translate (W)` / `Rotate (E)` / `Scale (R)`、`Focus (F)` / `Reset View` 与 `Shadows` 快捷开关 |
 | 选中包围盒与三轴 Gizmo 叠加显示 | 选中可见实体时，在 Scene 图像层先绘制选中实体自身世界 AABB 黄色辅助线（若有模型边界），再叠绘三轴 Transform Gizmo（锚点位于实体世界位置；无模型可见实体亦正常绘制）；X/Y/Z 轴默认红/绿/蓝配色，悬停或拖拽轴高亮加粗；不参与深度且不遮挡面板或弹窗，不持久化 |
@@ -133,7 +133,7 @@ Scene settings 折叠区提供以下几组设置：
 
 - 阴影预览：`Shadows`、`Depth bias`、`3-cascade CSM`（`##shadow-csm`）、`Shadow size`（`##shadow-res`：`1024` / `2048`）、`Fit scene bounds`（`##shadow-fit`）与 `Normal bias`（`##shadow-normal-bias`）；以上开关与参数仅本会话有效，不写入场景文件、不置脏也不进入 Undo 栈。
 - 方向主光与局部光源：提供方向光 Yaw/Pitch、Color (linear)、Intensity、Ambient，以及 `Local Lights (N / 16)` 面板（`Add Point`、`Add Spot`、单灯启用与移除、位置/颜色/强度/范围和聚光方向/内外锥角）；连续滑块通过 `Lighting` 面板事务折叠为单步 Undo，增删与启用切换立即入栈。
-- Display：提供 Tone mapping（`##display-tone-mapping`：`Off` / `Reinhard` / `ACES Filmic`）、Exposure (EV)（`##display-exposure-ev`：`[-8, +8]` EV）、Skybox（`##display-skybox`）与 Bloom（`##display-bloom`、`##display-bloom-threshold`、`##display-bloom-intensity`）；模式和开关切换立即记 1 步撤销历史，`Off` 模式下禁用曝光滑块并保留原 EV 值供重新开启色调映射时恢复，连续拖动实时更新画面并在结束时折叠为单步历史。
+- Display：提供 Tone mapping（`##display-tone-mapping`：`Off` / `Reinhard` / `ACES Filmic`）、Exposure (EV)（`##display-exposure-ev`：`[-8, +8]` EV）、Skybox（`##display-skybox`）与 Bloom（`##display-bloom`、`##display-bloom-threshold`、`##display-bloom-intensity`）；模式和开关切换立即记 1 步撤销历史，Exposure (EV) 在 `Off` / `Reinhard` / `ACES Filmic` 三种模式下均可调节（均先应用曝光再执行曲线与 sRGB 编码），连续拖动实时更新画面并在结束时折叠为单步历史。
 角度产生非零方向，颜色控件显示 `[0,1]` 线性 RGB，强度范围为 `[0,4]`，环境系数为 `[0,1]`。
 强度 0 只关闭直接光，环境系数也为 0 时普通 Lambert 材质为黑色；清屏与 UI 不受灯光影响。
 清空实体保留当前灯光；打开场景文件读取其中的灯光。相机操作和聚焦不会改变灯光。

@@ -594,4 +594,85 @@ namespace
         EXPECT_THROW(Editor::writeRgba8Png(*io, pngPath, 3u, 2u, pixels), Error::Exception);
         std::filesystem::remove(pngPath);
     }
+
+    TEST(EditorControllerTest, FileAndUnsavedDialogsBlockViewportInputAndShortcutsWithoutImGui)
+    {
+        Scene::Scene scene;
+        std::array<float, 4> clearColor{0.1f, 0.1f, 0.1f, 1.0f};
+        Editor::EditorController controller;
+        const auto camPos = glm::vec3(0.0f, 0.0f, 6.0f);
+        scene.setCamera(Scene::Camera(camPos));
+        const auto entityId = scene.createEntity(nullptr, Scene::Transform{}, true, "BlockedTarget");
+        controller.select(entityId);
+
+        const Render::FrameExtent extent{1280, 800};
+        const App::ViewportRegion region{{0.0, 0.0}, {1280.0, 800.0}, true, true};
+        const auto gizmo = Editor::projectGizmo(scene, entityId, Editor::GizmoMode::Translate, extent, region);
+        ASSERT_TRUE(gizmo.visible);
+        const glm::vec2 xMid = (gizmo.segments[0].segment.start + gizmo.segments[0].segment.end) * 0.5f;
+
+        // 1. Open / SaveAs 弹窗打开期间应阻断视口 hover/Gizmo/相机/聚焦与快捷键。
+        controller.beginOpen();
+        EXPECT_EQ(controller.fileAction(), Editor::FileAction::Open);
+
+        App::UiInput press{};
+        press.position = {xMid.x, xMid.y};
+        press.select.down = true;
+        press.select.pressed = true;
+        controller.input(scene, clearColor, extent, region, {1280.0, 800.0}, press);
+        EXPECT_EQ(controller.hoveredGizmoAxis(), Editor::GizmoAxis::None);
+        EXPECT_FALSE(controller.gizmoDragging());
+
+        App::UiInput orbit{};
+        orbit.position = {320.0, 240.0};
+        orbit.rotate = {true, true, false};
+        orbit.delta = {50.0, 25.0};
+        orbit.scroll = {0.0, 2.0};
+        orbit.focusPressed = true;
+        controller.input(scene, clearColor, extent, region, {1280.0, 800.0}, orbit);
+        EXPECT_EQ(scene.camera().position(), camPos);
+
+        Editor::ShortcutInput shortcuts{};
+        shortcuts.focused = true;
+        shortcuts.ePressed = true;
+        controller.handleShortcuts(scene, clearColor, shortcuts);
+        EXPECT_EQ(controller.gizmoMode(), Editor::GizmoMode::Translate);
+
+        controller.cancelFileAction();
+
+        // 2. 进行中的 Gizmo 拖拽一旦打开文件对话框，下一帧 input 应立即取消拖拽并回滚变换。
+        controller.input(scene, clearColor, extent, region, {1280.0, 800.0}, press);
+        ASSERT_TRUE(controller.gizmoDragging());
+        App::UiInput drag = press;
+        drag.select.pressed = false;
+        drag.position = {xMid.x + 80.0, xMid.y};
+        controller.input(scene, clearColor, extent, region, {1280.0, 800.0}, drag);
+        EXPECT_NE(scene.find(entityId)->transform.position(), glm::vec3(0.0f));
+
+        controller.beginSaveAs();
+        EXPECT_EQ(controller.fileAction(), Editor::FileAction::SaveAs);
+
+        controller.input(scene, clearColor, extent, region, {1280.0, 800.0}, drag);
+        EXPECT_FALSE(controller.gizmoDragging());
+        EXPECT_EQ(scene.find(entityId)->transform.position(), glm::vec3(0.0f));
+        controller.cancelFileAction();
+
+        // 3. 脏状态下 requestOpen 返回 true 并进入 PendingAction::Open，期间同样阻断视口输入与快捷键。
+        controller.input(scene, clearColor, extent, region, {1280.0, 800.0}, press);
+        controller.input(scene, clearColor, extent, region, {1280.0, 800.0}, drag);
+        App::UiInput release = drag;
+        release.select.down = false;
+        release.select.released = true;
+        controller.input(scene, clearColor, extent, region, {1280.0, 800.0}, release);
+        const glm::vec3 committedPos = scene.find(entityId)->transform.position();
+        EXPECT_NE(committedPos, glm::vec3(0.0f));
+        ASSERT_TRUE(controller.requestOpen(scene, clearColor));
+        EXPECT_EQ(controller.pendingAction(), Editor::PendingAction::Open);
+
+        controller.input(scene, clearColor, extent, region, {1280.0, 800.0}, orbit);
+        EXPECT_EQ(scene.camera().position(), camPos);
+        controller.handleShortcuts(scene, clearColor, shortcuts);
+        EXPECT_EQ(controller.gizmoMode(), Editor::GizmoMode::Translate);
+        EXPECT_EQ(scene.find(entityId)->transform.position(), committedPos);
+    }
 }  // namespace

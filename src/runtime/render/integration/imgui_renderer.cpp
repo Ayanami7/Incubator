@@ -119,6 +119,42 @@ namespace Incubator
                     imageCount_, static_cast<int>(colorFormat_), static_cast<int>(depthFormat_), queueFamily_);
             }
 
+            void ImGuiRenderer::setStyleCallback(std::function<void()> callback)
+            {
+                styleCallback_ = std::move(callback);
+                if (contextCreated_ && contentScale_ > 0.0f && framebufferScale_ > 0.0f)
+                    applyStyle(contentScale_, framebufferScale_);
+            }
+
+            void ImGuiRenderer::applyStyle(float contentScale, float framebufferScale)
+            {
+                // 每次从相同的 1x 基础样式出发再按当前 DPI 缩放，避免 DPI 往返累积误差或覆盖自定义主题。
+                ImGuiStyle& style = ImGui::GetStyle();
+                style = ImGuiStyle{};
+                if (styleCallback_)
+                {
+                    styleCallback_();
+                }
+                else
+                {
+                    ImGui::StyleColorsDark(&style);
+                    // 统一蓝色强调选中、悬停及停靠状态，按基础样式随 DPI 重算。
+                    style.Colors[ImGuiCol_Header] = {0.16f, 0.32f, 0.46f, 1};
+                    style.Colors[ImGuiCol_HeaderHovered] = {0.2f, 0.45f, 0.65f, 1};
+                    style.Colors[ImGuiCol_HeaderActive] = {0.22f, 0.52f, 0.76f, 1};
+                    style.Colors[ImGuiCol_DockingPreview] = {0.22f, 0.52f, 0.76f, 0.7f};
+                    style.WindowPadding = {12, 12};
+                    style.FramePadding = {8, 6};
+                    style.ItemSpacing = {8, 8};
+                    style.ItemInnerSpacing = {6, 4};
+                    style.ScrollbarSize = 16;
+                    style.WindowRounding = 4;
+                    style.FrameRounding = 3;
+                    style.GrabRounding = 3;
+                }
+                style.ScaleAllSizes(contentScale / framebufferScale);
+            }
+
             void ImGuiRenderer::beginFrame()
             {
                 ImGui_ImplGlfw_NewFrame();
@@ -153,24 +189,7 @@ namespace Incubator
                     throw Error::Exception(Error::Code::RENDER, "Failed to build UI font atlas");
                 io.FontGlobalScale = 1.0f / framebufferScale;
 
-                // 每次从相同的基础样式计算，避免 DPI 往返时累积缩放。
-                ImGuiStyle style;
-                ImGui::StyleColorsDark(&style);
-                // 统一蓝色强调选中、悬停及停靠状态，按基础样式随 DPI 重算。
-                style.Colors[ImGuiCol_Header] = {0.16f, 0.32f, 0.46f, 1};
-                style.Colors[ImGuiCol_HeaderHovered] = {0.2f, 0.45f, 0.65f, 1};
-                style.Colors[ImGuiCol_HeaderActive] = {0.22f, 0.52f, 0.76f, 1};
-                style.Colors[ImGuiCol_DockingPreview] = {0.22f, 0.52f, 0.76f, 0.7f};
-                style.WindowPadding = {12, 12};
-                style.FramePadding = {8, 6};
-                style.ItemSpacing = {8, 8};
-                style.ItemInnerSpacing = {6, 4};
-                style.ScrollbarSize = 16;
-                style.WindowRounding = 4;
-                style.FrameRounding = 3;
-                style.GrabRounding = 3;
-                style.ScaleAllSizes(contentScale / framebufferScale);
-                ImGui::GetStyle() = style;
+                applyStyle(contentScale, framebufferScale);
                 if (vulkanInitialized_ && !ImGui_ImplVulkan_CreateFontsTexture())
                     throw Error::Exception(Error::Code::RENDER, "Failed to upload rebuilt UI font texture");
                 contentScale_ = contentScale;

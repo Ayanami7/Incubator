@@ -388,6 +388,9 @@ namespace Incubator::App
 
     void AppSession::close() noexcept
     {
+        debugLineBuilder_ = {};
+        debugLines_.clear();
+        sceneDrawList_ = nullptr;
         scene_.reset();
         if (ownsRoutes_)
         {
