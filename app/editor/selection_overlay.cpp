@@ -146,4 +146,17 @@ namespace Incubator::Editor
             return {};
         return projectAabbOverlay(*worldBounds, scene.camera(), extent, region);
     }
+
+    std::vector<OverlaySegment> projectSelectionBoxes(const Scene::Scene& scene,
+                                                      std::span<const Scene::EntityId> selectedEntities,
+                                                      Render::FrameExtent extent, const App::ViewportRegion& region)
+    {
+        std::vector<OverlaySegment> segments;
+        for (const auto id : selectedEntities)
+        {
+            const auto projected = projectSelectionBox(scene, id, extent, region);
+            segments.insert(segments.end(), projected.begin(), projected.end());
+        }
+        return segments;
+    }
 }  // namespace Incubator::Editor

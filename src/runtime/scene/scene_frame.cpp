@@ -22,6 +22,15 @@ namespace Incubator::Scene
                                                 const Render::ShadowSettings& shadows, bool iblEnabled,
                                                 EntityId selectedEntity)
     {
+        const auto selected = selectedEntity.valid() ? std::span<const EntityId>(&selectedEntity, 1)
+                                                     : std::span<const EntityId>{};
+        return extractSceneFrame(scene, extent, frustumCulling, shadows, iblEnabled, selected);
+    }
+
+    std::optional<SceneFrame> extractSceneFrame(const Scene& scene, Render::FrameExtent extent, bool frustumCulling,
+                                                const Render::ShadowSettings& shadows, bool iblEnabled,
+                                                std::span<const EntityId> selectedEntities)
+    {
         if (extent.width == 0 || extent.height == 0)
             return std::nullopt;
 
@@ -124,10 +133,11 @@ namespace Incubator::Scene
                 if (worldBounds && !frustum.intersects(*worldBounds))
                     continue;
             }
+            const bool selected = std::ranges::find(selectedEntities, entity.id) != selectedEntities.end();
             for (size_t i = 0; i < drawCount; ++i)
             {
                 auto draw = makeEntityDraw(model, i, transform, entity.materialOverrides);
-                if (selectedEntity.valid() && entity.id == selectedEntity)
+                if (selected)
                     outlineDraws.push_back(draw);
                 switch (drawAlphaMode(model, i))
                 {

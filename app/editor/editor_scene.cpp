@@ -32,10 +32,11 @@ namespace Incubator::Editor
         app.renderer().setUiStyleCallback(EditorTheme::applyEditorTheme);
         controller_.initialize(app, path);
         app.setDebugLineBuilder([this, &app](std::vector<Render::DebugLine>& out) {
-            out = buildViewportDebugLines(app.scene(), controller_.selected(), debugOptions_);
+            out = buildViewportDebugLinesForSelection(app.scene(), controller_.selectedEntities(), debugOptions_);
         });
-        app.setSelectedEntityProvider(
-            [this]() { return debugOptions_.showSelectionOutline ? controller_.selected() : Scene::EntityId{}; });
+        app.setSelectedEntitiesProvider([this]() -> std::span<const Scene::EntityId> {
+            return debugOptions_.showSelectionOutline ? controller_.selectedEntities() : std::span<const Scene::EntityId>{};
+        });
     }
 
     bool EditorScene::exportScreenshot(Editor::EditorApp& app, const std::filesystem::path& path)
@@ -99,6 +100,7 @@ namespace Incubator::Editor
 
     void EditorScene::ui(Editor::EditorApp& app)
     {
+        controller_.operations().pruneMissing(app.scene());
         objects(app);
         assets(app);
         properties(app);
@@ -315,8 +317,8 @@ namespace Incubator::Editor
             if (ImGui::MenuItem("Redo", "Ctrl+Y", false, controller_.canRedo()))
                 controller_.redo(app);
             ImGui::Separator();
-            const bool hasSelection =
-                controller_.selected().valid() && app.scene().find(controller_.selected()) != nullptr;
+            const bool hasSelection = controller_.selectedEntities().size() == 1 &&
+                                      app.scene().find(controller_.selected()) != nullptr;
             if (ImGui::MenuItem("Duplicate", "Ctrl+D", false, hasSelection))
                 controller_.duplicateSelected(app);
             if (ImGui::MenuItem("Delete", "Del", false, hasSelection))
@@ -409,7 +411,8 @@ namespace Incubator::Editor
 
             // 视图与阴影快捷组
             const auto* selectedEntity = app.scene().find(controller_.selected());
-            const bool canFocus = selectedEntity && selectedEntity->model && selectedEntity->model->bounds();
+            const bool canFocus = controller_.selectedEntities().size() == 1 && selectedEntity &&
+                                  selectedEntity->model && selectedEntity->model->bounds();
             ImGui::BeginDisabled(!canFocus);
             if (ImGui::Button("Focus (F)"))
             {

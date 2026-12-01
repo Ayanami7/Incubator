@@ -42,10 +42,23 @@ namespace Incubator::Editor
         {
             return selection_.selected();
         }
-        void select(Scene::EntityId id) noexcept
+        std::span<const Scene::EntityId> selectedEntities() const noexcept
+        {
+            return selection_.selectedEntities();
+        }
+        bool isSelected(Scene::EntityId id) const noexcept { return selection_.isSelected(id); }
+        void select(Scene::EntityId id)
         {
             selection_.select(id);
         }
+        void selectMany(std::span<const Scene::EntityId> ids, Scene::EntityId primary)
+        {
+            selection_.selectMany(ids, primary);
+        }
+        void toggleSelection(Scene::EntityId id) { selection_.toggleSelection(id); }
+        void addSelection(Scene::EntityId id) { selection_.addSelection(id); }
+        void clearSelection() noexcept { selection_.clearSelection(); }
+        void pruneMissing(const Scene::Scene& scene) { selection_.pruneMissing(scene); }
 
         bool addModel(Scene::Scene& scene, const std::array<float, 4>& clearColor, std::string_view path,
                       const Scene::Transform& transform = Scene::Transform{});
@@ -92,9 +105,9 @@ namespace Incubator::Editor
         bool commitTransaction(const Scene::Scene& scene, const std::array<float, 4>& clearColor);
         /// @brief 取消当前连续编辑事务并回滚场景与背景色到起始快照，不产生历史记录且不修改 revision。
         bool cancelTransaction(Scene::Scene& scene, std::array<float, 4>& clearColor);
-        /// @brief 撤销最近一次历史记录并还原 Scene、clearColor 与选中标识。
+        /// @brief 撤销最近一次历史记录并还原 Scene、clearColor、选中集合及主选中。
         bool undo(Scene::Scene& scene, std::array<float, 4>& clearColor);
-        /// @brief 重做最近一次被撤销的记录并还原 Scene、clearColor 与选中标识。
+        /// @brief 重做最近一次被撤销的记录并还原 Scene、clearColor、选中集合及主选中。
         bool redo(Scene::Scene& scene, std::array<float, 4>& clearColor);
 
         bool save(FileIO::FileIO& file, const Scene::Scene& scene, const std::array<float, 4>& color,
@@ -137,7 +150,7 @@ namespace Incubator::Editor
             Render::Lighting lighting{};
             Render::DisplaySettings display{};
             std::array<float, 4> clearColor{0.12f, 0.16f, 0.22f, 1.0f};
-            Scene::EntityId selected;
+            EditorSelection selection;
             uint64_t revision = 0;
         };
 

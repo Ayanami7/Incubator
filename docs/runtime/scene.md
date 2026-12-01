@@ -148,7 +148,7 @@ if (const auto extent = renderer.beginUiFrame())
 提取期间不修改同一 Scene，不加载文件、解码、上传、创建材质或重新验证 GPU 引用。
 
 SceneFrame 是自有值，保存 `extent`、`Render::CameraMatrices camera`、`vector<Render::DrawItem> draws`
-及 `Render::Lighting lighting`、可空的 `Render::ShadowFrame shadow` 和自有 `shadowDraws` 列表：
+及 `Render::Lighting lighting`、可空的 `Render::ShadowFrame shadow` 和自有 `shadowDraws`、`outlineDraws` 列表：
 
 - 读取当前 Camera，按实际 extent 生成一次最终相机矩阵，供视锥判断和返回结果共用；不再次翻转 Y。
 - 复制当前光照值；后续修改 Scene 光照或替换 Scene 不影响已提取帧，复制/移动后的帧也独立持有光照。
@@ -166,6 +166,8 @@ SceneFrame 是自有值，保存 `extent`、`Render::CameraMatrices camera`、`v
 有效尺寸下，无效阴影参数抛 CONFIG；零尺寸仍优先跳过。固定范围与坐标规则见 [阴影帧参数](render.md#阴影帧参数)。
 阴影设置属于消费者预览状态，不进入 Scene、SceneDescription、场景 JSON v1 或启动配置。
 
+第六个参数可传单个 `EntityId` 或 `std::span<const EntityId>`。提取时按场景遍历顺序将选中且进入主绘制的实体绘制项各追加一次到 `outlineDraws`，包括实体变换和材质覆盖。空集合产生空的描边列表。
+
 关闭 `frustumCulling` 时恢复原有可见实体的完整展开语义，隐藏及无模型过滤始终保留。
 裁剪仅发生在本提取入口；直接调用 Renderer 提交不自动裁剪。
 模型整体边界不可用、世界变换无法产生有限仿射边界或视锥不可用时保留原绘制路径。
@@ -174,7 +176,7 @@ SceneFrame 是自有值，保存 `extent`、`Render::CameraMatrices camera`、`v
 Transform、模型绑定、可见性、Camera 位姿/FOV、extent 或当前 Scene 改变，下一次提取立即生效；
 移出后移回的实体重新出现，最终模型矩阵仍只包含一次源根。
 
-`SceneFrame::input() const &` 在调用时构造 FrameInput，两份 span 分别指向当前结果的 draws 和 shadowDraws，
+`SceneFrame::input() const &` 在调用时构造 FrameInput，三个 span 分别指向当前结果的 draws、shadowDraws 和 outlineDraws，
 相机、光照和可空阴影参数按值复制；结果本身不保存 span。
 只能从左值结果取得视图，直接对临时 SceneFrame 调用 input 被禁止。借用后不要移动/修改结果或重新分配任一绘制列表，
 保持其存储活到 `drawFrame` 或 `drawSceneTarget` 返回；复制或移动后，从目标对象重新调用 input，不保留旧视图。

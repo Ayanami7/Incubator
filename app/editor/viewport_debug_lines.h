@@ -1,5 +1,6 @@
 #pragma once
 
+#include <span>
 #include <vector>
 
 #include "runtime/render/frame_input.h"
@@ -26,4 +27,8 @@ namespace Incubator::Editor
     /// @brief 根据当前场景实体、选中标识与显示开关构建世界空间 3D 调试线段列表（零 ImGui 依赖）。
     std::vector<Render::DebugLine> buildViewportDebugLines(const Scene::Scene& scene, Scene::EntityId selected,
                                                            const ViewportDebugOptions& options);
+
+    /// @brief 构建 3D 调试线段，并为选中集合中的可见模型实体绘制包围盒。
+    std::vector<Render::DebugLine> buildViewportDebugLinesForSelection(
+        const Scene::Scene& scene, std::span<const Scene::EntityId> selectedEntities, const ViewportDebugOptions& options);
 }  // namespace Incubator::Editor

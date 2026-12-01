@@ -87,6 +87,62 @@ namespace
         EXPECT_EQ(scene.entities().size(), 3u);
     }
 
+    TEST(EditorSelectionTest, PreservesOrderAndPrimaryAcrossMultipleSelectionChanges)
+    {
+        Editor::EditorSelection selection;
+        Scene::Scene scene;
+        const auto first = scene.createEntity();
+        const auto second = scene.createEntity();
+        const auto third = scene.createEntity();
+        const std::array unordered{second, Scene::EntityId{}, first, second};
+        selection.selectMany(unordered, second);
+        EXPECT_TRUE(std::ranges::equal(selection.selectedEntities(), std::array{second, first}));
+        EXPECT_EQ(selection.selected(), second);
+        selection.addSelection(first);
+        EXPECT_EQ(selection.selected(), second);
+        selection.toggleSelection(third);
+        EXPECT_EQ(selection.selected(), third);
+        selection.toggleSelection(second);
+        EXPECT_TRUE(std::ranges::equal(selection.selectedEntities(), std::array{first, third}));
+        ASSERT_TRUE(scene.destroyEntity(third));
+        selection.pruneMissing(scene);
+        EXPECT_EQ(selection.selected(), first);
+        selection.addSelection(second);
+        selection.toggleSelection(second);
+        EXPECT_EQ(selection.selected(), first);
+        selection.select(second);
+        EXPECT_TRUE(std::ranges::equal(selection.selectedEntities(), std::array{second}));
+        selection.clearSelection();
+        EXPECT_TRUE(selection.selectedEntities().empty());
+        EXPECT_FALSE(selection.selected().valid());
+    }
+
+    TEST(EditorOperationsHistoryTest, UndoRedoRestoresOrderedSelectionAndPrimary)
+    {
+        Editor::EditorOperations operations;
+        Scene::Scene scene;
+        std::array<float, 4> clearColor{0.12f, 0.16f, 0.22f, 1.0f};
+        const auto first = scene.createEntity();
+        const auto second = scene.createEntity();
+        const auto third = scene.createEntity();
+        const std::array before{second, first};
+        const std::array after{third, second};
+        operations.selectMany(before, second);
+        EXPECT_FALSE(operations.isDirty());
+        EXPECT_FALSE(operations.canUndo());
+        ASSERT_TRUE(operations.setVisible(scene, clearColor, first, false));
+        operations.selectMany(after, third);
+
+        ASSERT_TRUE(operations.undo(scene, clearColor));
+        EXPECT_TRUE(scene.find(first)->visible);
+        EXPECT_TRUE(std::ranges::equal(operations.selectedEntities(), before));
+        EXPECT_EQ(operations.selected(), second);
+        ASSERT_TRUE(operations.redo(scene, clearColor));
+        EXPECT_FALSE(scene.find(first)->visible);
+        EXPECT_TRUE(std::ranges::equal(operations.selectedEntities(), after));
+        EXPECT_EQ(operations.selected(), third);
+    }
+
     TEST(EditorOperationsDirtyTest, CompositionTracksPersistentChangesAndIgnoresNoOps)
     {
         static_assert(!std::is_base_of_v<Editor::EditorSelection, Editor::EditorOperations>,

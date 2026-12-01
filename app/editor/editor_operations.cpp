@@ -66,7 +66,7 @@ namespace Incubator::Editor
     {
         const auto entities = scene.entities();
         return {std::vector<Scene::Entity>(entities.begin(), entities.end()), scene.lighting(), scene.display(),
-                clearColor, selection_.selected(), revision};
+                clearColor, selection_, revision};
     }
 
     void EditorOperations::pushUndoSnapshot(HistorySnapshot before)
@@ -86,11 +86,13 @@ namespace Incubator::Editor
     void EditorOperations::applySnapshot(Scene::Scene& scene, std::array<float, 4>& clearColor,
                                          const HistorySnapshot& snapshot)
     {
+        auto selection = snapshot.selection;
         scene.restoreEntities(snapshot.entities);
         scene.setLighting(snapshot.lighting);
         scene.setDisplay(snapshot.display);
         clearColor = snapshot.clearColor;
-        selection_.select(snapshot.selected);
+        selection.pruneMissing(scene);
+        selection_ = std::move(selection);
         currentRevision_ = snapshot.revision;
     }
 

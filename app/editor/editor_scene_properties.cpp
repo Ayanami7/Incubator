@@ -74,7 +74,9 @@ namespace Incubator::Editor
 
         if (ImGui::CollapsingHeader("Selected object", ImGuiTreeNodeFlags_DefaultOpen))
         {
-            if (const auto* entity = app.scene().find(controller_.selected()))
+            if (selectionSummary(app))
+                rotationDraftEntity_ = {};
+            else if (const auto* entity = app.scene().find(controller_.selected()))
             {
                 rowLabel("ID");
                 ImGui::Text("#%llu", static_cast<unsigned long long>(entity->id.value()));
@@ -204,6 +206,7 @@ namespace Incubator::Editor
                 ImGui::TextWrapped("Select an object to edit.");
             ImGui::Separator();
             const float thirdWidth = std::max(40.0f, (availWidth - style.ItemSpacing.x * 2.0f) / 3.0f);
+            ImGui::BeginDisabled(controller_.selectedEntities().size() > 1);
             const auto gizmoModeButton = [&](const char* label, GizmoMode mode) {
                 const bool active = controller_.gizmoMode() == mode;
                 if (active)
@@ -221,8 +224,9 @@ namespace Incubator::Editor
             gizmoModeButton("Rotate (E)", GizmoMode::Rotate);
             ImGui::SameLine();
             gizmoModeButton("Scale (R)", GizmoMode::Scale);
+            ImGui::EndDisabled();
             if (const auto* selectedEntity = app.scene().find(controller_.selected());
-                selectedEntity && selectedEntity->parent.valid())
+                controller_.selectedEntities().size() == 1 && selectedEntity && selectedEntity->parent.valid())
             {
                 if (controller_.gizmoMode() != GizmoMode::Translate)
                 {
@@ -243,6 +247,7 @@ namespace Incubator::Editor
         }
         if (ImGui::CollapsingHeader("View", ImGuiTreeNodeFlags_DefaultOpen))
         {
+            ImGui::BeginDisabled(controller_.selectedEntities().size() > 1);
             if (ImGui::Button("Focus selected", {halfWidth, 0.0f}))
             {
                 const auto focusExtent = (controller_.lastExtent().width > 0 && controller_.lastExtent().height > 0)
@@ -250,6 +255,7 @@ namespace Incubator::Editor
                                              : app.sceneExtent();
                 controller_.focusSelected(app, focusExtent);
             }
+            ImGui::EndDisabled();
             ImGui::SameLine();
             if (ImGui::Button("Reset view", {halfWidth, 0.0f}))
                 controller_.resetCamera(app);

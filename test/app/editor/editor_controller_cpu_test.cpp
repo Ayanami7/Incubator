@@ -38,6 +38,41 @@ namespace
     namespace fs = std::filesystem;
 
 
+    TEST(EditorControllerTest, OutlinerUsesVisibleOrderAndRetainsRangeAnchor)
+    {
+        Scene::Scene scene;
+        std::array<float, 4> clearColor{};
+        Editor::EditorController controller;
+        const auto first = scene.createEntity();
+        const auto filteredOut = scene.createEntity();
+        const auto last = scene.createEntity();
+        const auto child = scene.createEntity();
+        ASSERT_TRUE(scene.setParent(child, first));
+        const std::array visible{first, child, last};
+
+        controller.selectInOutliner(scene, clearColor, first, visible, false, false);
+        controller.selectInOutliner(scene, clearColor, last, visible, false, true);
+        EXPECT_TRUE(std::ranges::equal(controller.selectedEntities(), visible));
+        EXPECT_EQ(controller.selected(), last);
+        EXPECT_FALSE(controller.operations().isSelected(filteredOut));
+        controller.selectInOutliner(scene, clearColor, child, visible, false, true);
+        EXPECT_TRUE(std::ranges::equal(controller.selectedEntities(), std::array{first, child}));
+        controller.selectInOutliner(scene, clearColor, child, visible, true, false);
+        EXPECT_TRUE(std::ranges::equal(controller.selectedEntities(), std::array{first}));
+        EXPECT_EQ(controller.selected(), first);
+        controller.selectInOutliner(scene, clearColor, last, visible, true, false);
+        EXPECT_TRUE(std::ranges::equal(controller.selectedEntities(), std::array{first, last}));
+        EXPECT_EQ(controller.selected(), last);
+        EXPECT_FALSE(controller.duplicateSelected(scene, clearColor).valid());
+        controller.deleteSelected(scene, clearColor);
+        EXPECT_EQ(scene.entities().size(), 4u);
+        EXPECT_FALSE(controller.isDirty());
+
+        const std::array changedFilter{filteredOut, child};
+        controller.selectInOutliner(scene, clearColor, child, changedFilter, false, true);
+        EXPECT_TRUE(std::ranges::equal(controller.selectedEntities(), std::array{child}));
+    }
+
     TEST(EditorControllerTest, UnsavedGuardTransitionsAndFileActionsWorkWithoutWindow)
     {
         Scene::Scene scene;

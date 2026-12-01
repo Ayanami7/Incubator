@@ -41,10 +41,14 @@ namespace
         EXPECT_TRUE(empty->shadowDraws.empty());
         EXPECT_TRUE(empty->input().shadowDraws.empty());
         const auto visible = scene.createEntity();
-        scene.createEntity({}, Scene::Transform{}, false);
-        auto logical = Scene::extractSceneFrame(scene, {800, 600});
+        const auto hidden = scene.createEntity({}, Scene::Transform{}, false);
+        const auto destroyed = scene.createEntity();
+        ASSERT_TRUE(scene.destroyEntity(destroyed));
+        const std::array selected{visible, destroyed, hidden, visible, Scene::EntityId{}};
+        auto logical = Scene::extractSceneFrame(scene, {800, 600}, true, {}, false, selected);
         ASSERT_TRUE(logical);
         EXPECT_TRUE(logical->draws.empty());
+        EXPECT_TRUE(logical->input().outlineDraws.empty());
         EXPECT_EQ(logical->input().extent, (Render::FrameExtent{800, 600}));
         EXPECT_EQ(logical->input().draws.data(), logical->draws.data());
         EXPECT_TRUE(scene.setVisible(visible, false));

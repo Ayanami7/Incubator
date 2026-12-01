@@ -78,6 +78,8 @@ namespace Incubator::Editor
 
         void materialPanel(Editor::EditorApp& app);
 
+        bool selectionSummary(Editor::EditorApp& app);
+
         void consolePanel();
 
         EditorController controller_;

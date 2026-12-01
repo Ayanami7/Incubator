@@ -184,10 +184,10 @@ namespace Incubator::App
             ensureDebugLineResources();
     }
 
-    void AppSession::setSelectedEntityProvider(std::function<Scene::EntityId()> provider)
+    void AppSession::setSelectedEntitiesProvider(std::function<std::span<const Scene::EntityId>()> provider)
     {
         requireOpen();
-        selectedEntityProvider_ = std::move(provider);
+        selectedEntitiesProvider_ = std::move(provider);
     }
 
     void AppSession::ensureOutlineResources()
@@ -372,10 +372,10 @@ namespace Incubator::App
                     renderer_->imgui().endFrame();
                     break;
                 }
-                const Scene::EntityId selectedEntity =
-                    (callbacks.layout && selectedEntityProvider_) ? selectedEntityProvider_() : Scene::EntityId{};
+                const auto selected = (callbacks.layout && selectedEntitiesProvider_) ? selectedEntitiesProvider_()
+                                                                                     : std::span<const Scene::EntityId>{};
                 const auto frame = Scene::extractSceneFrame(*scene_, renderExtent, true, shadowSettings_, iblEnabled_,
-                                                            selectedEntity);
+                                                            selected);
                 renderer_->imgui().endFrame();
                 if (frame)
                     ensureFrameResources(*frame, static_cast<bool>(callbacks.layout));
@@ -413,7 +413,7 @@ namespace Incubator::App
     void AppSession::close() noexcept
     {
         debugLineBuilder_ = {};
-        selectedEntityProvider_ = {};
+        selectedEntitiesProvider_ = {};
         debugLines_.clear();
         sceneDrawList_ = nullptr;
         scene_.reset();

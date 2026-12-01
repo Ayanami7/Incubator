@@ -58,9 +58,10 @@ Avocado 的基色 PNG 在 GPU 上生成完整 mip 链；Teapot 的共享 1×1 �
 | 控件 | 行为 |
 |---|---|
 | 实体树列表、大纲搜索与内联可见性 | 在 `Objects` 中按同级创建顺序以树形缩进展示名称与 `EntityId`（空名显示“Unnamed”，重名以 `(#id)` 区分）；顶部提供按名称或 `#id` 过滤的大纲搜索框（子节点命中时自动保留祖先链路并展开）；有子级时显示折叠/展开按钮，左侧 `##vis` 复选框按实体 ID 独立切换显示/隐藏而不抢占当前选中项，点击列表项选中；隐藏父级不隐藏子级 |
+| Objects 多选 | 单击替换选择，`Ctrl+点击` 切换该项的选中状态，`Shift+点击` 在当前可见的大纲行中从锚点连续选到点击项。顶部显示选中数量，`Properties` 和 `Material` 显示主选中及选择摘要，提供 `Select primary` 和 `Clear selection` |
 | 挂接 / 解除挂接 | 通过 `Objects → More...` 的 `Parent selected to... (keep local)` 与 `Unparent selected (keep local)` 挂接或解除挂接（保留局部变换），自动过滤自身与后代以防止循环；成功变更各记 1 步 Undo/Redo，无变化或非法操作不入栈 |
 | 顶部快捷主工具栏 | 位于主菜单栏下方，提供 `Open...` / `Save`（固定 ID `###toolbar-save`） / `Save As...`、`Undo` / `Redo`、`Translate (W)` / `Rotate (E)` / `Scale (R)`、`World / Local (X)` 坐标系切换、`Focus (F)` / `Reset View` 与 `Shadows` 快捷开关 |
-| 选中轮廓描边、包围盒与 Gizmo 叠加显示 | 选中可见实体时，离屏视口后处理阶段对其网格渲染 `R8_UNORM` 轮廓掩码并叠加屏幕空间描边；Scene 图像层同步绘制世界 AABB 黄色辅助线与 Transform Gizmo（锚点位于实体世界位置；无模型可见实体亦正常绘制）；X/Y/Z 轴红/绿/蓝配色、Rotate 外环浅灰配色，悬停或拖拽高亮加粗，不参与持久化 |
+| 选中轮廓描边、包围盒与 Gizmo 叠加显示 | 对所有选中的可见模型渲染 `R8_UNORM` 轮廓掩码、屏幕空间描边及世界 AABB 黄色辅助线。单选时，Transform Gizmo 锚定实体世界位置，支持无模型的可见实体。X/Y/Z 轴为红/绿/蓝色，Rotate 外环为浅灰色，悬停或拖拽时高亮加粗 |
 | 视口拖拽旋转与完整 Gizmo（含子实体） | 根实体与可逆父级下的子实体均支持 `Translate`、`Rotate`（X/Y/Z 单轴环、屏幕空间 `View` 外环、以及球内直接左键拖拽的自由 `Trackball` 轨球）与 `Scale`；`Translate` / `Rotate` 支持 `World` / `Local` 坐标系切换（`X` 键），`Scale` 始终沿实体局部轴；父级世界矩阵奇异时隐藏 Gizmo 并停用手势；单次拖拽折叠为 1 步 Undo，失焦自动回滚 |
 | Name | 编辑选中实体名称，允许重名和空名；连续输入在确认/失焦后折叠为单步历史；名称不影响实体身份或模型缓存 |
 | Objects：New model / Create object | 选择 Avocado 或 Teapot，在画面中央按该模型的创建预设添加共享实体，并选中 |
@@ -146,7 +147,7 @@ Scene settings 折叠区提供以下几组设置：
 
 `main.cpp` 创建 FileIO、读取启动配置，将同一 FileIO 交给 `EditorApp`，并以启动场景路径创建主循环回调；
 `EditorApp::run()` 无参入口使用默认场景路径。`editor_controller.cpp` 统一承载文档工作流与未保存拦截、场景文件枚举、资产浏览、面板跨通道连续事务、视口 Gizmo/相机交互、快捷键判定与纯 C++ 视口叠加图元组装；`editor_scene.cpp` 与 `editor_theme.cpp` 仅负责暗灰工作室主题、ImGui 控件绘制、输入快照采集及向 `EditorController` 转发；`editor_operations.cpp` 实现编辑、脏状态跟踪、历史快照与保存加载；`gizmo.cpp` 实现视口三轴 Gizmo 投影、命中与射线求解；`viewport_debug_lines.cpp` 按开关组装地面网格、选中包围盒与局部光源 3D 线框提交到 `FrameInput::debugLines`；`viewport_screenshot.cpp` 封装基于 `Renderer::captureLastSceneViewport` 的视口 RGBA8 PNG 编码与导出流程。
-`EditorController` 与 `EditorOperations`（组合 `EditorSelection`，连同 `gizmo.h` 与 `app/common/viewport_input.h` 头文件均不依赖 ImGui）维护会话模型复用表、唯一选中 `EntityId`、当前文件关联、基于操作/事务修订号的脏状态判定以及有界（64 步）轻量值快照栈（撤销通过 `Scene::restoreEntities` 还原既有 `EntityId` 与共享 `PreparedModel`，不触发重新读盘或 GPU 上传），不持有 Scene 或实体指针；`EditorScene` 仅作为薄 ImGui 视图与布局提交层，不复制第二份 Scene 或实体状态。实体唯一 Transform、可见性、Camera 及光照由 Scene 保存。角度、TRS 与灯光编辑值在本轮 UI 中临时取得，连续编辑在 `beginTransaction` / `commitTransaction` 内折叠为单步历史；未提交的面板事务在打开/清空/退出/关闭前会先结算进脏状态，以免绕过未保存拦截；拖拽/窗口失焦调用 `cancelTransaction` 回滚起点。
+`EditorController` 与 `EditorOperations`（组合 `EditorSelection`，连同 `gizmo.h` 与 `app/common/viewport_input.h` 头文件均不依赖 ImGui）维护会话模型复用表、有序去重的选中集合与主选中 `EntityId`、当前文件关联、基于操作/事务修订号的脏状态判定以及有界（64 步）轻量值快照栈（撤销和重做还原选中集合与主选中，并通过 `Scene::restoreEntities` 还原既有 `EntityId` 与共享 `PreparedModel`，不触发重新读盘或 GPU 上传），不持有 Scene 或实体指针；`EditorScene` 仅作为薄 ImGui 视图与布局提交层，不复制第二份 Scene 或实体状态。实体唯一 Transform、可见性、Camera 及光照由 Scene 保存。角度、TRS 与灯光编辑值在本轮 UI 中临时取得，连续编辑在 `beginTransaction` / `commitTransaction` 内折叠为单步历史；未提交的面板事务在打开/清空/退出/关闭前会先结算进脏状态，以免绕过未保存拦截；拖拽/窗口失焦调用 `cancelTransaction` 回滚起点。
 创建/删除/清空时不跨结构变更保存实体指针；从文件加载成功后清除旧选择并清空历史栈。操作规则、历史淘汰、纯 CPU 裁剪/投影与 Gizmo 求解由单元测试覆盖，面板事务、快捷键、`W`/`E`/`R` 模式切换、叠加绘制与视口交互由真实 ImGui 输入批次集成测试覆盖，独立进程保存与恢复（含 Gizmo 编辑与撤销重做后持久化）由 `editor_scene_restart` 验证，互不替代。
 
 EditorApp 向回调消费者提供基于单调 Clock 的 FrameTime；生产 Editor 不显示循环间隔，也没有固定步长调度或自动实体动画。
@@ -233,7 +234,7 @@ Camera 与实体状态提取场景并合成 UI。视口关闭、折叠或没有�
 
 选中可见实体时，视口左键优先执行三轴 Gizmo 屏幕命中检测（8 逻辑像素容差，近距或 X/Y/Z 序优先）：命中轴后锁定当前模式与操作轴开始拖拽（平移与旋转按世界轴，缩放按实体局部轴，零缩放轴自动退化为加性步进，旋转按起始视线掠射角锁定平面或屏幕切向分支），拖拽途中屏蔽实体重选、空白取消、`F` 聚焦、模式切换与相机手势，支持移出视口继续拖拽；松开提交 1 步 Undo，失焦/最小化/切换选中自动取消并回滚至拖拽起点。未命中轴时，在图像内按下并释放左键会选中射线最近命中的可见模型表面。穿过模型空洞时可以选中后方模型，点击空白取消选择。拖动、越出图像或同时操作相机时取消本次点击。
 
-选中可见实体后，Scene 图像上会在同一裁剪域内先绘制世界 AABB 十二条黄色辅助边（若有模型边界），随后叠加绘制当帧视图深度恒定尺度的三轴 Gizmo（默认 X 红、Y 绿、Z 蓝，悬停或拖拽轴高亮加粗）；二者使用当帧编辑后的相机与实体变换，始终可见、不参与深度且不改变场景/阴影颜色路径、不遮盖其他面板或弹窗，也不写入场景文件。隐藏实体仍保留其选择状态，不显示或命中 Gizmo。
+Scene 图像会在同一裁剪域内为每个选中的可见模型绘制世界 AABB 黄色辅助边，单选时随后叠加绘制当帧视图深度恒定尺度的三轴 Gizmo（默认 X 红、Y 绿、Z 蓝，悬停或拖拽轴高亮加粗）；二者使用当帧编辑后的相机与实体变换，始终可见、不参与深度且不改变场景/阴影颜色路径、不遮盖其他面板或弹窗，也不写入场景文件。隐藏实体仍保留其选择状态，不显示或命中 Gizmo。
 
 输入位置转为相对图像原点的逻辑坐标，平移使用图像逻辑高度；聚焦使用当前场景目标像素尺寸。
 失焦、最小化、关闭或折叠视口、成功替换场景会取消手势与未提交的 Gizmo 拖拽并等待队列排空、鼠标按钮及 `F` / `W` / `E` / `R` / `Z` / `Y` 释放后的中性批次，

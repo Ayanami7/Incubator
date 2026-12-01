@@ -1,6 +1,7 @@
 #pragma once
 
 #include <optional>
+#include <span>
 #include <vector>
 
 #include "runtime/render/frame_input.h"
@@ -45,4 +46,9 @@ namespace Incubator::Scene
     std::optional<SceneFrame> extractSceneFrame(const Scene& scene, Render::FrameExtent extent,
                                                 bool frustumCulling = true, const Render::ShadowSettings& shadows = {},
                                                 bool iblEnabled = false, EntityId selectedEntity = {});
+
+    /// @brief 为选中集合提取描边绘制项。同一实体只提取一次，沿用主绘制的可见性与裁剪规则。
+    std::optional<SceneFrame> extractSceneFrame(const Scene& scene, Render::FrameExtent extent, bool frustumCulling,
+                                                const Render::ShadowSettings& shadows, bool iblEnabled,
+                                                std::span<const EntityId> selectedEntities);
 }  // namespace Incubator::Scene

@@ -197,7 +197,8 @@ namespace Incubator::Editor
         if (ImGui::BeginPopup("Object actions"))
         {
             const auto selectedId = controller_.selected();
-            const auto* selectedEntity = app.scene().find(selectedId);
+            const auto* selectedEntity = controller_.selectedEntities().size() == 1 ? app.scene().find(selectedId)
+                                                                                   : nullptr;
             const auto isDescendantOrSelf = [&](Scene::EntityId candidateId) {
                 if (!selectedEntity || !candidateId.valid())
                     return true;
@@ -243,6 +244,8 @@ namespace Incubator::Editor
         ImGui::Separator();
         const auto entities = app.scene().entities();
         ImGui::Text("Objects: %zu", entities.size());
+        ImGui::SameLine();
+        ImGui::Text("Selected: %zu", controller_.selectedEntities().size());
         const bool hasFilter = outlineFilter_[0] != '\0';
         const float clearWidth = hasFilter ? (ImGui::CalcTextSize("X").x + ImGui::GetStyle().FramePadding.x * 2.0f +
                                               ImGui::GetStyle().ItemSpacing.x)
@@ -304,11 +307,15 @@ namespace Incubator::Editor
                     markSubtree(markSubtree, rootIdx);
             }
 
+            std::vector<Scene::EntityId> visibleRows;
+            visibleRows.reserve(entities.size());
+            Scene::EntityId clicked;
             auto* drawList = ImGui::GetWindowDrawList();
             const auto renderNode = [&](auto& self, size_t index, int depth) -> void {
                 if (!nodeVisible[index])
                     return;
                 const auto& entity = entities[index];
+                visibleRows.push_back(entity.id);
                 const auto id = std::to_string(entity.id.value());
                 const std::string displayName = entity.name.empty() ? std::string("Unnamed") : entity.name;
                 const std::string idSuffix = " (#" + id + ")";
@@ -337,8 +344,8 @@ namespace Incubator::Editor
                     }
                     ImGui::SameLine(0.0f, 4.0f);
                 }
-                if (ImGui::Selectable("##entity", controller_.selected() == entity.id))
-                    controller_.select(app, entity.id);
+                if (ImGui::Selectable("##entity", controller_.operations().isSelected(entity.id)))
+                    clicked = entity.id;
                 const auto pos = ImGui::GetItemRectMin();
                 const float textY = pos.y + (ImGui::GetItemRectSize().y - ImGui::GetFontSize()) * 0.5f;
                 const ImU32 nameColor = entity.visible
@@ -360,9 +367,31 @@ namespace Incubator::Editor
             };
             for (const size_t rootIdx : rootIndices)
                 renderNode(renderNode, rootIdx, 0);
+            if (clicked.valid())
+            {
+                const auto& input = ImGui::GetIO();
+                controller_.selectInOutliner(app.scene(), app.clearColor(), clicked, visibleRows,
+                                             input.KeyCtrl, input.KeyShift);
+            }
             ImGui::EndListBox();
         }
         ImGui::End();
+    }
+
+    bool EditorScene::selectionSummary(Editor::EditorApp& app)
+    {
+        const auto count = controller_.selectedEntities().size();
+        if (count < 2)
+            return false;
+        ImGui::Text("%zu objects selected", count);
+        if (const auto* primary = app.scene().find(controller_.selected()))
+            ImGui::Text("Primary: %s", primary->name.empty() ? "Unnamed" : primary->name.c_str());
+        if (ImGui::Button("Select primary"))
+            controller_.select(app, controller_.selected());
+        ImGui::SameLine();
+        if (ImGui::Button("Clear selection"))
+            controller_.select(app, {});
+        return true;
     }
 
     void EditorScene::materialPanel(Editor::EditorApp& app)
@@ -380,6 +409,14 @@ namespace Incubator::Editor
             focusMaterialNextFrame_ = false;
         }
         if (!ImGui::Begin("Material", &materialOpen_))
+        {
+            if (controller_.activePanelTransaction() == PanelTransactionKind::Material)
+                controller_.commitPanelTransactions(app);
+            ImGui::End();
+            return;
+        }
+
+        if (selectionSummary(app))
         {
             if (controller_.activePanelTransaction() == PanelTransactionKind::Material)
                 controller_.commitPanelTransactions(app);

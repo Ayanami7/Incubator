@@ -727,6 +727,38 @@ namespace
         cleanValidation();
     }
 
+    TEST_F(ModelSceneIntegrationTest, SceneFrameOutlinesEachVisibleSelectedModelOnce)
+    {
+        auto native = window();
+        {
+            Renderer renderer(*native, RendererValidationMode::Required);
+            shaders(renderer);
+            const auto model = Model::prepareModel(renderer, GLTF);
+            Scene::Scene scene;
+            const auto first = scene.createEntity(model, Scene::Transform({-2, 0, -6}));
+            const auto second = scene.createEntity(model, Scene::Transform({2, 0, -6}));
+            const auto hidden = scene.createEntity(model, Scene::Transform{}, false);
+            const auto logical = scene.createEntity();
+            scene.createEntity(model, Scene::Transform({0, 0, -6}));
+
+            const std::array selected{second, first, hidden, logical, second, Scene::EntityId{}};
+            const auto frame = Scene::extractSceneFrame(scene, {640, 480}, false, {}, false, selected);
+            const auto single = Scene::extractSceneFrame(scene, {640, 480}, false, {}, false, second);
+            ASSERT_TRUE(frame && single);
+            const auto drawCount = model->draws().size();
+            ASSERT_EQ(frame->input().outlineDraws.size(), 2 * drawCount);
+            ASSERT_EQ(single->outlineDraws.size(), drawCount);
+            EXPECT_EQ(frame->draws.size(), 3 * drawCount);
+            for (size_t i = 0; i < drawCount; ++i)
+            {
+                EXPECT_EQ(frame->outlineDraws[i].model, *scene.worldMatrix(first) * model->draws()[i].model);
+                EXPECT_EQ(frame->outlineDraws[drawCount + i].model, single->outlineDraws[i].model);
+                EXPECT_TRUE(frame->outlineDraws[drawCount + i].mesh.valid());
+            }
+        }
+        cleanValidation();
+    }
+
     TEST_F(ModelSceneIntegrationTest, TrianglePickingSkipsHolesAndUsesClosestHitAcrossTransformsAndReload)
     {
         constexpr const char* path = "models/pick-ring.obj";

@@ -63,6 +63,12 @@ namespace Incubator::Editor
     std::vector<Render::DebugLine> buildViewportDebugLines(const Scene::Scene& scene, Scene::EntityId selected,
                                                            const ViewportDebugOptions& options)
     {
+        return buildViewportDebugLinesForSelection(scene, std::span<const Scene::EntityId>(&selected, 1), options);
+    }
+
+    std::vector<Render::DebugLine> buildViewportDebugLinesForSelection(
+        const Scene::Scene& scene, std::span<const Scene::EntityId> selectedEntities, const ViewportDebugOptions& options)
+    {
         std::vector<Render::DebugLine> lines;
         if (options.showGrid)
         {
@@ -88,10 +94,13 @@ namespace Incubator::Editor
             }
         }
 
-        if (options.showSelectionBounds && selected.valid())
+        if (options.showSelectionBounds)
         {
-            if (const auto* entity = scene.find(selected); entity && entity->model && entity->model->bounds())
+            for (const auto selected : selectedEntities)
             {
+                const auto* entity = scene.find(selected);
+                if (!entity || !entity->visible || !entity->model || !entity->model->bounds())
+                    continue;
                 if (const auto world = scene.worldMatrix(selected))
                 {
                     if (const auto bounds = entity->model->bounds()->transformed(*world))

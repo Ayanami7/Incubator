@@ -1133,11 +1133,10 @@ namespace
             glm::mat4 proj = glm::orthoRH_ZO(-2.0f, 2.0f, -2.0f, 2.0f, 0.1f, 10.0f);
             proj[1][1] *= -1.0f;
             const CameraMatrices cam{glm::lookAtRH(glm::vec3(0, 0, 0), glm::vec3(0, 0, -1), glm::vec3(0, 1, 0)), proj};
-            // 居中放置 2×2 平面，覆盖像素区间 [16, 48) × [16, 48)。
+            // 两个平面分居左右，覆盖像素列 [8, 24) 与 [40, 56)。
             const std::array draws{
-                DrawItem{plane, blueMat,
-                         glm::translate(glm::mat4(1.0f), {0.0f, 0.0f, -2.0f}) *
-                             glm::scale(glm::mat4(1.0f), {2.0f, 2.0f, 1.0f})},
+                DrawItem{plane, blueMat, glm::translate(glm::mat4(1.0f), {-1.0f, 0.0f, -2.0f})},
+                DrawItem{plane, blueMat, glm::translate(glm::mat4(1.0f), {1.0f, 0.0f, -2.0f})},
             };
 
             // 未准备 Outline 资源前提交非空 outlineDraws 应抛出 RENDER。
@@ -1172,17 +1171,19 @@ namespace
                 return std::array<uint8_t, 4>{captured->rgba8[offset], captured->rgba8[offset + 1u],
                                               captured->rgba8[offset + 2u], captured->rgba8[offset + 3u]};
             };
-            // 网格内部中心 (32, 32) 保持蓝色，不被描边覆盖。
-            const auto center = px(32u, 32u);
-            EXPECT_GT(center[2], 140u);
-            EXPECT_LT(center[0], 120u);
-            // 紧贴左边缘外侧 1px (15, 32) 应呈现橙黄色描边。
-            const auto border = px(15u, 32u);
-            EXPECT_GT(border[0], 220u);
-            EXPECT_GT(border[1], 160u);
-            EXPECT_LT(border[2], 90u);
-            // 远离轮廓的背景 (4, 4) 保持黑色。
-            const auto bg = px(4u, 4u);
+            for (const uint32_t centerX : {16u, 48u})
+            {
+                // 两个网格的内部和左外缘分别保持蓝色并显示橙黄色描边。
+                const auto center = px(centerX, 32u);
+                EXPECT_GT(center[2], 140u);
+                EXPECT_LT(center[0], 120u);
+                const auto border = px(centerX - 9u, 32u);
+                EXPECT_GT(border[0], 220u);
+                EXPECT_GT(border[1], 160u);
+                EXPECT_LT(border[2], 90u);
+            }
+            // 两个分离轮廓之间保留背景。
+            const auto bg = px(32u, 32u);
             EXPECT_LT(bg[0], 10u);
             EXPECT_LT(bg[1], 10u);
             EXPECT_LT(bg[2], 10u);

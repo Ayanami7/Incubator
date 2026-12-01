@@ -3,6 +3,7 @@
 #include <array>
 #include <functional>
 #include <memory>
+#include <span>
 #include <string>
 #include <utility>
 
@@ -105,8 +106,8 @@ namespace Incubator::App
         bool iblEnabled() const;
         /// @brief 注册离屏视口 3D 调试辅助线每帧生成器（在 UI 更新与帧提取后调用；为空时零开销）。
         void setDebugLineBuilder(std::function<void(std::vector<Render::DebugLine>&)> builder);
-        /// @brief 注册离屏视口当前选中实体提供器（用于渲染选中轮廓描边；为空时零开销）。
-        void setSelectedEntityProvider(std::function<Scene::EntityId()> provider);
+        /// @brief 注册离屏视口选中集合提供器，返回的借用数据须在帧提取期间有效。
+        void setSelectedEntitiesProvider(std::function<std::span<const Scene::EntityId>()> provider);
         /// @brief 返回本轮布局准备的场景输出引用，供同一帧采样与提交共用。
         const Render::SceneOutput& sceneOutput() const;
         /// @brief 在调用方打开的 ImGui 窗口中提交场景图像。
@@ -190,7 +191,7 @@ namespace Incubator::App
         bool iblEnabled_ = false;
         PreparedResources prepared_{};
         std::function<void(std::vector<Render::DebugLine>&)> debugLineBuilder_;
-        std::function<Scene::EntityId()> selectedEntityProvider_;
+        std::function<std::span<const Scene::EntityId>()> selectedEntitiesProvider_;
         std::vector<Render::DebugLine> debugLines_;
         Render::FrameExtent sceneExtent_{};
         Render::SceneOutput sceneOutput_;

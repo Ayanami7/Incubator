@@ -4,6 +4,7 @@
 #include <glm/vec2.hpp>
 #include <glm/vec4.hpp>
 #include <optional>
+#include <span>
 #include <utility>
 #include <vector>
 
@@ -80,4 +81,9 @@ namespace Incubator::Editor
     /// @return 可见裁剪后的二维辅助线段集合；无有效选中、隐藏、无边界或视口无效时为空。
     std::vector<OverlaySegment> projectSelectionBox(const Scene::Scene& scene, Scene::EntityId selected,
                                                     Render::FrameExtent extent, const App::ViewportRegion& region);
+
+    /// @brief 按选择顺序合并可见实体的投影包围盒线段。
+    std::vector<OverlaySegment> projectSelectionBoxes(const Scene::Scene& scene,
+                                                      std::span<const Scene::EntityId> selectedEntities,
+                                                      Render::FrameExtent extent, const App::ViewportRegion& region);
 }  // namespace Incubator::Editor

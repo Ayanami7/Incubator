@@ -334,9 +334,13 @@ namespace Incubator::Editor
         {
             return operations_.selected();
         }
+        std::span<const Scene::EntityId> selectedEntities() const noexcept { return operations_.selectedEntities(); }
         void select(Scene::EntityId id);
         void select(Scene::Scene& scene, std::array<float, 4>& clearColor, Scene::EntityId id);
         void select(EditorApp& app, Scene::EntityId id);
+        /// @brief 按大纲当前可见顺序处理单选、Ctrl 反选及 Shift 区间选择。
+        void selectInOutliner(Scene::Scene& scene, std::array<float, 4>& clearColor, Scene::EntityId id,
+                              std::span<const Scene::EntityId> visible, bool ctrl, bool shift);
 
         GizmoMode gizmoMode() const noexcept
         {
@@ -480,6 +484,7 @@ namespace Incubator::Editor
         std::vector<std::string> sceneFiles_;
         std::vector<std::string> recentScenes_;
         App::OrbitCamera orbit_;
+        Scene::EntityId outlinerAnchor_;
         bool clickCandidate_ = false;
         Render::FrameExtent extent_{0, 0};
         PanelTransactionKind activePanelTransaction_ = PanelTransactionKind::None;

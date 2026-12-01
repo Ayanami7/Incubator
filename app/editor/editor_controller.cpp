@@ -480,6 +480,8 @@ namespace Incubator::Editor
 
     void EditorController::deleteSelected(Scene::Scene& scene, const std::array<float, 4>& clearColor)
     {
+        if (selectedEntities().size() > 1)
+            return;
         auto mutableColor = clearColor;
         cancelGizmoDrag(scene, mutableColor);
         operations_.remove(scene, clearColor);
@@ -629,6 +631,8 @@ namespace Incubator::Editor
 
     Scene::EntityId EditorController::duplicateSelected(Scene::Scene& scene, const std::array<float, 4>& clearColor)
     {
+        if (selectedEntities().size() > 1)
+            return {};
         auto mutableColor = clearColor;
         cancelGizmoDrag(scene, mutableColor);
         return operations_.duplicate(scene, clearColor);

@@ -12,24 +12,56 @@ namespace Incubator::Editor
 {
     void EditorController::select(Scene::EntityId id)
     {
-        if (id != operations_.selected())
+        if (id != operations_.selected() || selectedEntities().size() > 1)
         {
             gizmoDrag_ = {};
             hoveredGizmoAxis_ = GizmoAxis::None;
         }
         operations_.select(id);
+        outlinerAnchor_ = {};
     }
 
     void EditorController::select(Scene::Scene& scene, std::array<float, 4>& clearColor, Scene::EntityId id)
     {
-        if (id != operations_.selected())
+        if (id != operations_.selected() || selectedEntities().size() > 1)
             cancelGizmoDrag(scene, clearColor);
         operations_.select(id);
+        outlinerAnchor_ = {};
     }
 
     void EditorController::select(EditorApp& app, Scene::EntityId id)
     {
         select(app.scene(), app.clearColor(), id);
+    }
+
+    void EditorController::selectInOutliner(Scene::Scene& scene, std::array<float, 4>& clearColor, Scene::EntityId id,
+                                           std::span<const Scene::EntityId> visible, bool ctrl, bool shift)
+    {
+        cancelGizmoDrag(scene, clearColor);
+        commitPanelTransactions(scene, clearColor);
+        if (shift)
+        {
+            auto anchor = operations_.isSelected(outlinerAnchor_) ? outlinerAnchor_ : selected();
+            auto first = std::ranges::find(visible, anchor);
+            if (first == visible.end())
+            {
+                anchor = selected();
+                first = std::ranges::find(visible, anchor);
+            }
+            const auto last = std::ranges::find(visible, id);
+            if (first != visible.end() && last != visible.end())
+            {
+                const auto [low, high] = std::minmax(first, last);
+                operations_.selectMany(std::span(low, high + 1), id);
+                outlinerAnchor_ = anchor;
+                return;
+            }
+        }
+        if (ctrl && !shift)
+            operations_.toggleSelection(id);
+        else
+            operations_.select(id);
+        outlinerAnchor_ = selected();
     }
 
     void EditorController::setGizmoMode(GizmoMode mode) noexcept
@@ -88,6 +120,8 @@ namespace Incubator::Editor
 
     bool EditorController::focusSelected(Scene::Scene& scene, Render::FrameExtent extent)
     {
+        if (selectedEntities().size() != 1)
+            return false;
         const auto* entity = scene.find(operations_.selected());
         if (!entity || !entity->model || !entity->model->bounds())
             return false;
@@ -146,7 +180,7 @@ namespace Incubator::Editor
             {
                 gizmoDrag_ = {};
                 operations_.commitTransaction(scene, clearColor);
-                if (!cameraGesture && !uiInput.captureMouse && operations_.selected().valid())
+                if (!cameraGesture && !uiInput.captureMouse && selectedEntities().size() == 1)
                 {
                     const auto gizmo =
                         projectGizmo(scene, operations_.selected(), gizmoMode_, extent, region, 90.0f, gizmoSpace_);
@@ -161,7 +195,7 @@ namespace Incubator::Editor
             return;
         }
 
-        if (!cameraGesture && !uiInput.captureMouse && operations_.selected().valid())
+        if (!cameraGesture && !uiInput.captureMouse && selectedEntities().size() == 1)
         {
             const auto gizmo =
                 projectGizmo(scene, operations_.selected(), gizmoMode_, extent, region, 90.0f, gizmoSpace_);
@@ -251,7 +285,7 @@ namespace Incubator::Editor
             const glm::vec2 position(static_cast<float>(uiInput.position.x / region.size.x),
                                      static_cast<float>(uiInput.position.y / region.size.y));
             const auto hit = scene.pick(extent, position);
-            operations_.select(hit ? hit->id : Scene::EntityId{});
+            select(scene, clearColor, hit ? hit->id : Scene::EntityId{});
             clickCandidate_ = false;
         }
         else if (clickCandidate_ && !uiInput.select.down && !uiInput.select.pressed)
@@ -342,8 +376,9 @@ namespace Incubator::Editor
         overlay.clipMax = {static_cast<float>(region.origin.x + region.size.x),
                            static_cast<float>(region.origin.y + region.size.y)};
 
-        const auto boxSegments = projectSelectionBox(scene, operations_.selected(), extent, region);
-        const auto gizmo = projectGizmo(scene, operations_.selected(), gizmoMode_, extent, region, 90.0f, gizmoSpace_);
+        const auto boxSegments = projectSelectionBoxes(scene, selectedEntities(), extent, region);
+        const auto gizmo = projectGizmo(scene, selectedEntities().size() == 1 ? selected() : Scene::EntityId{},
+                                        gizmoMode_, extent, region, 90.0f, gizmoSpace_);
         if (boxSegments.empty() && gizmo.segments.empty())
             return overlay;
 
