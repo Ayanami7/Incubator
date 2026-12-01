@@ -33,6 +33,7 @@ namespace Incubator::Editor
                 const auto right = ImGui::DockBuilderSplitNode(center, ImGuiDir_Right, 0.30f, nullptr, &center);
                 ImGui::DockBuilderDockWindow("Objects", left);
                 ImGui::DockBuilderDockWindow("Assets", left);
+                ImGui::DockBuilderDockWindow("Console", left);
                 ImGui::DockBuilderDockWindow("Properties", right);
                 ImGui::DockBuilderDockWindow("Material", right);
                 ImGui::DockBuilderDockWindow("Scene", center);

@@ -462,17 +462,20 @@ namespace
         const glm::vec3 initialWorld((*scene.worldMatrix(child))[3]);
         EXPECT_NEAR(glm::length(translateGizmo.origin - initialWorld), 0.0f, 1e-4f);
 
-        // Rotate / Scale 模式下保留 GizmoMode 值但隐藏视口 Gizmo。
+        // Rotate / Scale 模式下子实体同样显示 Gizmo（并保留 GizmoMode 状态）。
         controller.setGizmoMode(Editor::GizmoMode::Rotate);
         EXPECT_EQ(controller.gizmoMode(), Editor::GizmoMode::Rotate);
-        EXPECT_FALSE(Editor::projectGizmo(scene, child, controller.gizmoMode(), extent, region).visible);
+        const auto childRotateGizmo = Editor::projectGizmo(scene, child, controller.gizmoMode(), extent, region);
+        EXPECT_TRUE(childRotateGizmo.visible && childRotateGizmo.hasTrackball);
         controller.setGizmoMode(Editor::GizmoMode::Scale);
-        EXPECT_FALSE(Editor::projectGizmo(scene, child, controller.gizmoMode(), extent, region).visible);
+        EXPECT_TRUE(Editor::projectGizmo(scene, child, controller.gizmoMode(), extent, region).visible);
 
-        // 父级变换奇异时，Translate 模式也隐藏 Gizmo。
+        // 父级变换奇异时，Translate / Rotate / Scale 均隐藏 Gizmo。
         controller.setGizmoMode(Editor::GizmoMode::Translate);
         ASSERT_TRUE(scene.setTransform(parent, Scene::Transform({1.0f, 0.0f, 0.0f}, {1, 0, 0, 0}, {0.0f, 1.0f, 1.0f})));
         EXPECT_FALSE(Editor::projectGizmo(scene, child, Editor::GizmoMode::Translate, extent, region).visible);
+        EXPECT_FALSE(Editor::projectGizmo(scene, child, Editor::GizmoMode::Rotate, extent, region).visible);
+        EXPECT_FALSE(Editor::projectGizmo(scene, child, Editor::GizmoMode::Scale, extent, region).visible);
 
         // 恢复可逆父级并执行真实世界 X 轴平移拖拽，验证世界姿态沿 X 轴移动且局部位移正确反算。
         ASSERT_TRUE(scene.setTransform(parent, parentTx));
@@ -674,5 +677,80 @@ namespace
         controller.handleShortcuts(scene, clearColor, shortcuts);
         EXPECT_EQ(controller.gizmoMode(), Editor::GizmoMode::Translate);
         EXPECT_EQ(scene.find(entityId)->transform.position(), committedPos);
+    }
+
+    TEST(EditorControllerTest, ShortcutsToggleGizmoSpaceSaveDuplicateAndDeleteWithoutImGui)
+    {
+        Scene::Scene scene;
+        std::array<float, 4> clearColor{0.1f, 0.1f, 0.1f, 1.0f};
+        Editor::EditorController controller;
+        const auto id = scene.createEntity({}, Scene::Transform({1.0f, 0.0f, 0.0f}), true, "Box");
+        controller.select(id);
+
+        Editor::ShortcutInput toggleSpace{};
+        toggleSpace.focused = true;
+        toggleSpace.xPressed = true;
+        EXPECT_EQ(controller.gizmoSpace(), Editor::GizmoSpace::World);
+        controller.handleShortcuts(scene, clearColor, toggleSpace);
+        EXPECT_EQ(controller.gizmoSpace(), Editor::GizmoSpace::Local);
+        controller.handleShortcuts(scene, clearColor, toggleSpace);
+        EXPECT_EQ(controller.gizmoSpace(), Editor::GizmoSpace::World);
+
+        // 文本输入期间应屏蔽快捷键。
+        Editor::ShortcutInput textGuard = toggleSpace;
+        textGuard.wantTextInput = true;
+        controller.handleShortcuts(scene, clearColor, textGuard);
+        EXPECT_EQ(controller.gizmoSpace(), Editor::GizmoSpace::World);
+
+        // Ctrl+S 置位保存请求。
+        Editor::ShortcutInput ctrlS{};
+        ctrlS.focused = true;
+        ctrlS.keyCtrl = true;
+        ctrlS.sPressed = true;
+        controller.handleShortcuts(scene, clearColor, ctrlS);
+        EXPECT_TRUE(controller.consumeSaveRequested());
+        EXPECT_FALSE(controller.consumeSaveRequested());
+
+        // Ctrl+D 复制选中实体，Delete 删除当前选中实体。
+        Editor::ShortcutInput ctrlD{};
+        ctrlD.focused = true;
+        ctrlD.keyCtrl = true;
+        ctrlD.dPressed = true;
+        controller.handleShortcuts(scene, clearColor, ctrlD);
+        EXPECT_EQ(scene.entities().size(), 2u);
+        EXPECT_NE(controller.selected(), id);
+
+        Editor::ShortcutInput delKey{};
+        delKey.focused = true;
+        delKey.deletePressed = true;
+        controller.handleShortcuts(scene, clearColor, delKey);
+        EXPECT_EQ(scene.entities().size(), 1u);
+        EXPECT_NE(scene.find(id), nullptr);
+    }
+
+    TEST(EditorControllerTest, RecentScenesDeduplicateCapAndPersistThroughFileIO)
+    {
+        Editor::EditorController controller;
+        for (int i = 1; i <= 10; ++i)
+            controller.recordRecentScene("assets\\scenes\\scene_" + std::to_string(i) + ".json");
+        ASSERT_EQ(controller.recentScenes().size(), 8u);
+        EXPECT_EQ(controller.recentScenes().front(), "assets/scenes/scene_10.json");
+        EXPECT_EQ(controller.recentScenes().back(), "assets/scenes/scene_3.json");
+
+        controller.recordRecentScene("assets/scenes/scene_5.json");
+        ASSERT_EQ(controller.recentScenes().size(), 8u);
+        EXPECT_EQ(controller.recentScenes().front(), "assets/scenes/scene_5.json");
+
+        auto fileIO = FileIO::createPlatformFileIO();
+        const fs::path tempFile = fs::temp_directory_path() / "incubator_editor_recent_test.txt";
+        std::error_code ec;
+        fs::remove(tempFile, ec);
+        const std::string tempPathUtf8 = Utils::Utf8::toUtf8String(tempFile);
+        controller.saveRecentScenes(fileIO.get(), tempPathUtf8);
+
+        Editor::EditorController reloaded;
+        reloaded.loadRecentScenes(fileIO.get(), tempPathUtf8);
+        EXPECT_EQ(reloaded.recentScenes(), controller.recentScenes());
+        fs::remove(tempFile, ec);
     }
 }  // namespace

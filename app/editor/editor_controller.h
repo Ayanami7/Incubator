@@ -84,13 +84,21 @@ namespace Incubator::Editor
         bool wDown = false;
         bool eDown = false;
         bool rDown = false;
+        bool xDown = false;
         bool zDown = false;
         bool yDown = false;
+        bool sDown = false;
+        bool dDown = false;
+        bool deleteDown = false;
         bool wPressed = false;
         bool ePressed = false;
         bool rPressed = false;
+        bool xPressed = false;
         bool zPressed = false;
         bool yPressed = false;
+        bool sPressed = false;
+        bool dPressed = false;
+        bool deletePressed = false;
     };
 
     /// @brief 零 ImGui 依赖的编辑器纯 C++ 控制器。
@@ -269,6 +277,22 @@ namespace Incubator::Editor
             return sceneFiles_;
         }
 
+        /// @brief 记录最近打开或保存的场景路径（去重并置顶，最多保留 8 条）。
+        void recordRecentScene(std::string_view path);
+        /// @brief 返回最近打开/保存的场景路径列表（按最近优先排序）。
+        const std::vector<std::string>& recentScenes() const noexcept
+        {
+            return recentScenes_;
+        }
+        /// @brief 从独立轻量偏好文件读取最近场景列表；文件不存在或读取失败时静默忽略。
+        void loadRecentScenes(FileIO::FileIO* fileIO,
+                              std::string_view storagePath = "incubator-editor-recent.txt");
+        /// @brief 将最近场景列表保存到独立轻量偏好文件；写入失败时静默忽略。
+        void saveRecentScenes(FileIO::FileIO* fileIO,
+                              std::string_view storagePath = "incubator-editor-recent.txt") const;
+        /// @brief 打开最近场景；无未保存修改时直接加载，否则预填路径并进入未保存确认流程。
+        void requestOpenRecent(EditorApp& app, std::string_view path);
+
         /// @brief 确认当前文件对话框动作（Open 或 SaveAs），并在必要时完成挂起流程。
         bool confirmFileAction(std::unique_ptr<Scene::Scene>& scene, std::array<float, 4>& clearColor,
                                FileIO::FileIO* fileIO);
@@ -319,6 +343,12 @@ namespace Incubator::Editor
             return gizmoMode_;
         }
         void setGizmoMode(GizmoMode mode) noexcept;
+        GizmoSpace gizmoSpace() const noexcept
+        {
+            return gizmoSpace_;
+        }
+        void setGizmoSpace(GizmoSpace space) noexcept;
+        void toggleGizmoSpace() noexcept;
         GizmoAxis hoveredGizmoAxis() const noexcept
         {
             return hoveredGizmoAxis_;
@@ -448,12 +478,14 @@ namespace Incubator::Editor
         bool saveRequested_ = false;
         std::vector<char> scenePath_ = pathBuffer("");
         std::vector<std::string> sceneFiles_;
+        std::vector<std::string> recentScenes_;
         App::OrbitCamera orbit_;
         bool clickCandidate_ = false;
         Render::FrameExtent extent_{0, 0};
         PanelTransactionKind activePanelTransaction_ = PanelTransactionKind::None;
         bool shortcutSuspended_ = false;
         GizmoMode gizmoMode_ = GizmoMode::Translate;
+        GizmoSpace gizmoSpace_ = GizmoSpace::World;
         GizmoAxis hoveredGizmoAxis_ = GizmoAxis::None;
         GizmoDragState gizmoDrag_{};
     };

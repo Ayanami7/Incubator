@@ -28,11 +28,14 @@ namespace Incubator::Editor
 
     void EditorScene::initialize(Editor::EditorApp& app, std::string_view path)
     {
+        logBuffer_.attach();
         app.renderer().setUiStyleCallback(EditorTheme::applyEditorTheme);
         controller_.initialize(app, path);
         app.setDebugLineBuilder([this, &app](std::vector<Render::DebugLine>& out) {
             out = buildViewportDebugLines(app.scene(), controller_.selected(), debugOptions_);
         });
+        app.setSelectedEntityProvider(
+            [this]() { return debugOptions_.showSelectionOutline ? controller_.selected() : Scene::EntityId{}; });
     }
 
     bool EditorScene::exportScreenshot(Editor::EditorApp& app, const std::filesystem::path& path)
@@ -100,6 +103,7 @@ namespace Incubator::Editor
         assets(app);
         properties(app);
         materialPanel(app);
+        consolePanel();
         if (workspace_.consumeJustBuilt())
         {
             ImGui::SetWindowFocus("Objects");
@@ -232,13 +236,21 @@ namespace Incubator::Editor
         state.wDown = raw.key(Input::KeyCode::W).down || ImGui::IsKeyDown(ImGuiKey_W);
         state.eDown = raw.key(Input::KeyCode::E).down || ImGui::IsKeyDown(ImGuiKey_E);
         state.rDown = raw.key(Input::KeyCode::R).down || ImGui::IsKeyDown(ImGuiKey_R);
+        state.xDown = raw.key(Input::KeyCode::X).down || ImGui::IsKeyDown(ImGuiKey_X);
         state.zDown = raw.key(Input::KeyCode::Z).down || ImGui::IsKeyDown(ImGuiKey_Z);
         state.yDown = raw.key(Input::KeyCode::Y).down || ImGui::IsKeyDown(ImGuiKey_Y);
+        state.sDown = raw.key(Input::KeyCode::S).down || ImGui::IsKeyDown(ImGuiKey_S);
+        state.dDown = raw.key(Input::KeyCode::D).down || ImGui::IsKeyDown(ImGuiKey_D);
+        state.deleteDown = raw.key(Input::KeyCode::Delete).down || ImGui::IsKeyDown(ImGuiKey_Delete);
         state.wPressed = ImGui::IsKeyPressed(ImGuiKey_W, false);
         state.ePressed = ImGui::IsKeyPressed(ImGuiKey_E, false);
         state.rPressed = ImGui::IsKeyPressed(ImGuiKey_R, false);
+        state.xPressed = ImGui::IsKeyPressed(ImGuiKey_X, false);
         state.zPressed = ImGui::IsKeyPressed(ImGuiKey_Z, false);
         state.yPressed = ImGui::IsKeyPressed(ImGuiKey_Y, false);
+        state.sPressed = ImGui::IsKeyPressed(ImGuiKey_S, false);
+        state.dPressed = ImGui::IsKeyPressed(ImGuiKey_D, false);
+        state.deletePressed = ImGui::IsKeyPressed(ImGuiKey_Delete, false);
         controller_.handleShortcuts(app, state);
     }
 
@@ -268,7 +280,17 @@ namespace Incubator::Editor
         {
             if (ImGui::MenuItem("Open..."))
                 controller_.requestOpen(app);
-            if (ImGui::MenuItem("Save"))
+            if (ImGui::BeginMenu("Recent Scenes", !controller_.recentScenes().empty()))
+            {
+                const auto recents = controller_.recentScenes();
+                for (const auto& recentPath : recents)
+                {
+                    if (ImGui::MenuItem(recentPath.c_str()))
+                        controller_.requestOpenRecent(app, recentPath);
+                }
+                ImGui::EndMenu();
+            }
+            if (ImGui::MenuItem("Save", "Ctrl+S"))
                 controller_.requestSave();
             if (ImGui::MenuItem("Save As..."))
                 controller_.beginSaveAs();
@@ -295,9 +317,9 @@ namespace Incubator::Editor
             ImGui::Separator();
             const bool hasSelection =
                 controller_.selected().valid() && app.scene().find(controller_.selected()) != nullptr;
-            if (ImGui::MenuItem("Duplicate", nullptr, false, hasSelection))
+            if (ImGui::MenuItem("Duplicate", "Ctrl+D", false, hasSelection))
                 controller_.duplicateSelected(app);
-            if (ImGui::MenuItem("Delete", nullptr, false, hasSelection))
+            if (ImGui::MenuItem("Delete", "Del", false, hasSelection))
                 controller_.deleteSelected(app);
             ImGui::EndMenu();
         }
@@ -306,6 +328,7 @@ namespace Incubator::Editor
             ImGui::MenuItem("Scene viewport", nullptr, &viewportOpen_);
             if (ImGui::MenuItem("Material", nullptr, &materialOpen_) && materialOpen_)
                 focusMaterialNextFrame_ = true;
+            ImGui::MenuItem("Console", nullptr, &consoleOpen_);
             if (ImGui::MenuItem("Restore default layout"))
                 restoreLayout();
             ImGui::EndMenu();
@@ -375,6 +398,12 @@ namespace Incubator::Editor
             gizmoToolbarButton("Rotate (E)", GizmoMode::Rotate);
             ImGui::SameLine();
             gizmoToolbarButton("Scale (R)", GizmoMode::Scale);
+            ImGui::SameLine();
+            const bool isLocal = controller_.gizmoSpace() == GizmoSpace::Local;
+            if (ImGui::Button(isLocal ? "Local (X)###gizmo-space" : "World (X)###gizmo-space"))
+                controller_.toggleGizmoSpace();
+            if (ImGui::IsItemHovered())
+                ImGui::SetTooltip("Toggle Gizmo Space (World / Local) [X]");
 
             verticalSeparator();
 

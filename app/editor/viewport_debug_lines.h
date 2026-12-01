@@ -15,9 +15,10 @@ namespace Incubator::Editor
     /// @brief 编辑器视口 3D 调试辅助线显示开关（仅作用于当前会话，不写入场景文件）。
     struct ViewportDebugOptions
     {
-        bool showGrid = true;             ///< XZ 地面参考网格与主轴指示。
-        bool showSelectionBounds = true;  ///< 选中实体世界空间 AABB 线框。
-        bool showLightGizmos = true;      ///< 方向光与局部光源（点光/聚光）3D 指示线。
+        bool showGrid = true;              ///< XZ 地面参考网格与主轴指示。
+        bool showSelectionBounds = true;   ///< 选中实体世界空间 AABB 线框。
+        bool showLightGizmos = true;       ///< 方向光与局部光源（点光/聚光）3D 指示线。
+        bool showSelectionOutline = true;  ///< 选中实体离屏轮廓描边。
 
         bool operator==(const ViewportDebugOptions&) const = default;
     };

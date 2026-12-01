@@ -31,13 +31,22 @@ namespace Incubator::Editor
         Scale
     };
 
-    /// @brief Transform Gizmo 的坐标轴标识。
+    /// @brief Transform Gizmo 的参考坐标系（平移与旋转支持 World/Local，缩放始终使用局部轴）。
+    enum class GizmoSpace
+    {
+        World,
+        Local
+    };
+
+    /// @brief Transform Gizmo 的坐标轴与旋转交互区域标识。
     enum class GizmoAxis
     {
         None,
         X,
         Y,
-        Z
+        Z,
+        View,      ///< 屏幕空间外环（绕相机视线轴旋转）
+        Trackball  ///< 旋转球内部自由轨球拖拽
     };
 
     /// @brief 投影到视口逻辑空间中的单条 Gizmo 辅助线段。
@@ -52,7 +61,10 @@ namespace Incubator::Editor
     {
         std::vector<GizmoSegment> segments;
         glm::vec3 origin{0.0f};
+        glm::vec2 screenOrigin{0.0f};
         float worldLength = 0.0f;
+        float trackballScreenRadius = 0.0f;
+        bool hasTrackball = false;
         bool visible = false;
     };
 
@@ -74,16 +86,18 @@ namespace Incubator::Editor
     /// @param extent 本帧实际渲染尺寸。
     /// @param region 本帧场景图像在 ImGui 中的逻辑区域。
     /// @param screenLength 期望的屏幕逻辑参考长度（像素）。
+    /// @param space 参考坐标系（World / Local；Scale 始终沿实体局部轴）。
     /// @return 投影结果；无有效选中、实体不可见、中心位于近裁剪面后方或视口无效时 visible 为 false 且 segments 为空。
     ProjectedGizmo projectGizmo(const Scene::Scene& scene, Scene::EntityId selected, GizmoMode mode,
                                 Render::FrameExtent extent, const App::ViewportRegion& region,
-                                float screenLength = 90.0f);
+                                float screenLength = 90.0f, GizmoSpace space = GizmoSpace::World);
 
-    /// @brief 单次 Gizmo 三轴拖拽交互的几何求解状态与锁定的起始基准。
+    /// @brief 单次 Gizmo 三轴/轨球拖拽交互的几何求解状态与锁定的起始基准。
     struct GizmoDragState
     {
         bool active = false;
         GizmoMode mode = GizmoMode::Translate;
+        GizmoSpace space = GizmoSpace::World;
         GizmoAxis axis = GizmoAxis::None;
         Scene::EntityId entity{};
         Scene::Transform startTransform{};
@@ -100,32 +114,41 @@ namespace Incubator::Editor
         glm::dvec2 startScreenTangent{1.0, 0.0};
         glm::dvec3 startWorldOrigin{0.0};
         glm::dmat4 inverseParentWorld{1.0};
+        glm::dquat parentWorldRotation{1.0, 0.0, 0.0, 0.0};
+        glm::dvec3 startCameraRight{1.0, 0.0, 0.0};
+        glm::dvec3 startCameraUp{0.0, 1.0, 0.0};
     };
 
-    /// @brief 在屏幕逻辑坐标空间中执行 Gizmo 三轴 2D 命中测试。
+    /// @brief 在屏幕逻辑坐标空间中执行 Gizmo 轴环与轨球 2D 命中测试。
     /// @param cursorPosition 与投影图元处于同一坐标系（含 ViewportRegion::origin 偏移）的鼠标逻辑坐标。
     /// @param gizmo 当前帧投影得到的 Gizmo 图元。
     /// @param tolerance 命中判定容差（逻辑像素）。
-    /// @return 距离小于等于容差的最短距离轴；距离完全相等时按 X -> Y -> Z 顺序返回；未命中返回 GizmoAxis::None。
+    /// @return 优先命中容差内距离最短的轴（X -> Y -> Z -> View）；未命中环时若落在旋转球内则返回 Trackball，否则返回 None。
     GizmoAxis pickGizmoAxis(glm::vec2 cursorPosition, const ProjectedGizmo& gizmo, float tolerance = 8.0f) noexcept;
 
-    /// @brief 初始化 Gizmo 三轴拖拽状态并锁定起始几何与旋转求解分支。
+    /// @brief 初始化 Gizmo 拖拽状态并锁定起始几何与旋转求解分支。
     /// @param entity 被拖拽的选中实体标识。
     /// @param mode 本次拖拽锁定的 Gizmo 操作模式。
-    /// @param axis 本次拖拽锁定的操作轴（需为 X / Y / Z）。
-    /// @param startTransform 拖拽开始时刻实体的世界空间变换。
+    /// @param axis 本次拖拽锁定的操作轴（Translate/Scale 需为 X/Y/Z；Rotate 支持 X/Y/Z/View/Trackball）。
+    /// @param startTransform 拖拽开始时刻实体的局部变换。
     /// @param camera 当前帧场景相机。
     /// @param extent 本帧实际渲染尺寸。
     /// @param region 本帧场景图像在 ImGui 中的逻辑区域。
     /// @param cursorPosition 与投影图元同坐标系（含 ViewportRegion::origin 偏移）的起始鼠标逻辑坐标。
     /// @param screenLength Gizmo 的屏幕逻辑参考长度（像素）。
+    /// @param worldOrigin 实体原点在世界空间中的位置（根实体可省略）。
+    /// @param inverseParentWorld 父级世界矩阵的逆矩阵（根实体为单位阵）。
+    /// @param space 参考坐标系（World / Local）。
+    /// @param parentWorldRotation 父链累乘得到的纯单位世界旋转四元数（根实体为单位四元数）。
     /// @return 初始化后的拖拽状态；参数无效或中心位于近裁剪面后方时 active 为 false。
     GizmoDragState beginGizmoDrag(Scene::EntityId entity, GizmoMode mode, GizmoAxis axis,
                                   const Scene::Transform& startTransform, const Scene::Camera& camera,
                                   Render::FrameExtent extent, const App::ViewportRegion& region,
                                   glm::vec2 cursorPosition, float screenLength = 90.0f,
                                   std::optional<glm::vec3> worldOrigin = std::nullopt,
-                                  const glm::dmat4& inverseParentWorld = glm::dmat4(1.0)) noexcept;
+                                  const glm::dmat4& inverseParentWorld = glm::dmat4(1.0),
+                                  GizmoSpace space = GizmoSpace::World,
+                                  const glm::dquat& parentWorldRotation = glm::dquat(1.0, 0.0, 0.0, 0.0)) noexcept;
 
     /// @brief 根据当前鼠标位置与相机求解 Gizmo 拖拽产生的新变换，支持鼠标跨出视口边界的非裁剪射线。
     /// @param state 可变拖拽状态，维护上一有效帧变换并在首帧缺失参考时补齐。

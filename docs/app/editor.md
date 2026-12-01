@@ -57,11 +57,11 @@ Avocado 的基色 PNG 在 GPU 上生成完整 mip 链；Teapot 的共享 1×1 �
 
 | 控件 | 行为 |
 |---|---|
-| 实体树列表与内联可见性 | 在 `Objects` 中按同级创建顺序以树形缩进展示名称与 `EntityId`（空名显示“Unnamed”，重名以 `(#id)` 区分）；有子级时显示折叠/展开按钮（折叠状态不改变当前选中），左侧 `##vis` 复选框按实体 ID 独立切换显示/隐藏而不抢占当前选中项，点击列表项选中；隐藏父级不隐藏子级 |
+| 实体树列表、大纲搜索与内联可见性 | 在 `Objects` 中按同级创建顺序以树形缩进展示名称与 `EntityId`（空名显示“Unnamed”，重名以 `(#id)` 区分）；顶部提供按名称或 `#id` 过滤的大纲搜索框（子节点命中时自动保留祖先链路并展开）；有子级时显示折叠/展开按钮，左侧 `##vis` 复选框按实体 ID 独立切换显示/隐藏而不抢占当前选中项，点击列表项选中；隐藏父级不隐藏子级 |
 | 挂接 / 解除挂接 | 通过 `Objects → More...` 的 `Parent selected to... (keep local)` 与 `Unparent selected (keep local)` 挂接或解除挂接（保留局部变换），自动过滤自身与后代以防止循环；成功变更各记 1 步 Undo/Redo，无变化或非法操作不入栈 |
-| 顶部快捷主工具栏 | 位于主菜单栏下方，提供 `Open...` / `Save`（固定 ID `###toolbar-save`） / `Save As...`、`Undo` / `Redo`、`Translate (W)` / `Rotate (E)` / `Scale (R)`、`Focus (F)` / `Reset View` 与 `Shadows` 快捷开关 |
-| 选中包围盒与三轴 Gizmo 叠加显示 | 选中可见实体时，在 Scene 图像层先绘制选中实体自身世界 AABB 黄色辅助线（若有模型边界），再叠绘三轴 Transform Gizmo（锚点位于实体世界位置；无模型可见实体亦正常绘制）；X/Y/Z 轴默认红/绿/蓝配色，悬停或拖拽轴高亮加粗；不参与深度且不遮挡面板或弹窗，不持久化 |
-| 三轴 Gizmo 拖拽与子级范围 | 根实体支持世界平移、世界旋转与局部缩放（单次拖拽折叠为 1 步 Undo，失焦自动回滚），驱动所有后代随动；选中子实体时保持当前 `GizmoMode` 值不变，首版仅在 `Translate` 且父级世界矩阵可逆时显示 Gizmo 并支持世界轴平移（通过父级世界逆矩阵反算局部位置），处于 `Rotate` / `Scale` 或父级奇异时隐藏 Gizmo、停用手势并在面板提示使用 `Properties` 局部编辑 |
+| 顶部快捷主工具栏 | 位于主菜单栏下方，提供 `Open...` / `Save`（固定 ID `###toolbar-save`） / `Save As...`、`Undo` / `Redo`、`Translate (W)` / `Rotate (E)` / `Scale (R)`、`World / Local (X)` 坐标系切换、`Focus (F)` / `Reset View` 与 `Shadows` 快捷开关 |
+| 选中轮廓描边、包围盒与 Gizmo 叠加显示 | 选中可见实体时，离屏视口后处理阶段对其网格渲染 `R8_UNORM` 轮廓掩码并叠加屏幕空间描边；Scene 图像层同步绘制世界 AABB 黄色辅助线与 Transform Gizmo（锚点位于实体世界位置；无模型可见实体亦正常绘制）；X/Y/Z 轴红/绿/蓝配色、Rotate 外环浅灰配色，悬停或拖拽高亮加粗，不参与持久化 |
+| 视口拖拽旋转与完整 Gizmo（含子实体） | 根实体与可逆父级下的子实体均支持 `Translate`、`Rotate`（X/Y/Z 单轴环、屏幕空间 `View` 外环、以及球内直接左键拖拽的自由 `Trackball` 轨球）与 `Scale`；`Translate` / `Rotate` 支持 `World` / `Local` 坐标系切换（`X` 键），`Scale` 始终沿实体局部轴；父级世界矩阵奇异时隐藏 Gizmo 并停用手势；单次拖拽折叠为 1 步 Undo，失焦自动回滚 |
 | Name | 编辑选中实体名称，允许重名和空名；连续输入在确认/失焦后折叠为单步历史；名称不影响实体身份或模型缓存 |
 | Objects：New model / Create object | 选择 Avocado 或 Teapot，在画面中央按该模型的创建预设添加共享实体，并选中 |
 | Assets：面包屑导航 / Up / Refresh | 点击面包屑直接跳转，使用 `Up` 返回上级，使用 `Refresh` 重新列出当前目录；列表按 `[DIR]` / `[MODEL]` / `[TEX]` / `[DEP]` 展示 |
@@ -69,13 +69,14 @@ Avocado 的基色 PNG 在 GPU 上生成完整 mip 链；Teapot 的共享 1×1 �
 | Assets：Add | 对 OBJ/glTF/GLB 候选文件按需准备，成功后加入场景并选中 |
 | Assets：Reload | 从磁盘重新读取指定模型及所需贴图，同步更新已缓存变体、场景实体和 Undo/Redo 快照 |
 | Assets：Clear unused models | 显式移出没有外部模型持有的缓存项；待 Undo/Redo 恢复的历史引用与在途 GPU 资源保持有效，覆盖/淘汰或打开场景清空历史栈后可回收 |
-| File：Save / Save As / Open | Save 写当前文件（无关联时转 Save As）；Open 和 Save As 弹窗内置可视化 `.json` 场景文件浏览器（自动扫描 `assets/scenes` 及当前关联目录，目录缺失静默返回空列表，单击填充路径、Open 下双击直接确认），同时支持手动输入路径；成功后清除脏标记并清空历史栈；取消和失败保留原关联与当前历史 |
+| File：Save / Save As / Open / Recent Scenes | Save（`Ctrl+S`）写当前文件（无关联时转 Save As）；Recent Scenes 记录最近 8 个打开或保存的场景路径（持久化至独立 `incubator-editor-recent.txt`）；Open 和 Save As 弹窗内置可视化 `.json` 场景文件浏览器（自动扫描 `assets/scenes` 及当前关联目录），同时支持手动输入路径；成功后清除脏标记并清空历史栈 |
 | File：Export Screenshot... | 弹出系统保存对话框并调用 `Renderer::captureLastSceneViewport` 将最近完成的离屏场景图像（含 HDR/阴影/后处理，不含 ImGui 界面）保存为 PNG |
 | 未保存修改确认 | 文档处于脏状态（状态栏显示 `*`）时触发 `Open`、`Clear scene`、`Exit` 或窗口关闭按钮将弹出确认弹窗，支持 `Save`（无关联时衔接 `Save As` 成功再继续，取消则中止原操作）、`Discard` 与 `Cancel` |
-| Edit：Undo / Redo / Duplicate / Delete | 撤销/重做最近编辑动作（上限 64 步，回退至已保存修订号自动清除脏标记）；支持窗口级 `Ctrl+Z` / `Ctrl+Y` / `Ctrl+Shift+Z`（无需视口聚焦，文本输入、弹窗及活动事务期间不误触发） |
+| Edit：Undo / Redo / Duplicate / Delete | 撤销/重做最近编辑动作（上限 64 步，回退至已保存修订号自动清除脏标记）；支持窗口级 `Ctrl+Z` / `Ctrl+Y` / `Ctrl+Shift+Z`、`Ctrl+S` 保存、`Ctrl+D` 复制、`Delete` 删除及 `W/E/R/X` Gizmo 切换（文本输入、弹窗及活动事务期间自动屏蔽） |
 | Visible | 显示/隐藏当前实体，保留其变换 |
 | Shading | 为带模型的选中实体切换模型准备着色模式（`Unlit` / `Lambert` / `PBR`，控件 `##entity-shading`）；先结算 Gizmo 与面板事务，通过 `ModelManager` 解析并复用缓存，纳入单步 Undo/Redo（资产自带 `unlit` 材质仍按 Unlit 渲染）；准备失败保留原模型与历史 |
-| Position / Rotation / Scale | 双列对齐布局（含 X/Y/Z 轴色标），独立编辑实体的真实 TRS 与右侧 `R##reset-pos/rot/scale` 分项重置按钮；支持零、负值及非均匀缩放，旋转使用角度并转换为四元数；连续拖动合并为单步 Undo |
+| Position / Rotation / Scale | 双列对齐布局（含 X/Y/Z 轴色标），独立编辑实体的真实 TRS 与右侧 `R##reset-pos/rot/scale` 分项重置按钮；三项均采用连续 `DragFloat3`（Rotation 维护欧拉角草稿再转四元数，避免反解跳变）；连续拖动合并为单步 Undo |
+| View → Console 面板 | 可停靠内嵌日志面板（默认停靠左侧标签组，可自由拖拽停靠），通过 `Log::Registry::addSink` 实时捕获全部模块日志（512 条环形缓冲），支持按最低级别与关键字过滤、自动滚底及清空，会话关闭时自动卸载 sink |
 | Duplicate | 复制并选中实体，保持变换、可见性和共享模型；名称追加“ 副本”，空名使用“未命名 副本” |
 | Delete selected | 删除无直接子级的选中实体，撤销可恢复原 `EntityId` 与共享模型；若实体仍有子级则拒绝删除并在状态栏提示先解除挂接或移走子级 |
 | Objects → More → Clear scene | 清空实体及选中状态，保留 Camera、背景和 UI（进入历史栈，撤销可完整恢复） |

@@ -1,5 +1,6 @@
 // 编译期确认控制器、操作接口与 Gizmo 头文件独立于 ImGui 与 Vulkan。
 #include "app/editor/editor_controller.h"
+#include "app/editor/editor_log_buffer.h"
 #include "app/editor/editor_operations.h"
 #include "app/editor/gizmo.h"
 #include "app/editor/viewport_debug_lines.h"
@@ -497,5 +498,92 @@ namespace
         EXPECT_GT(newWorld.x, worldOrigin.x + 0.1f);
         EXPECT_NEAR(newWorld.y, worldOrigin.y, 1e-3f);
         EXPECT_NEAR(newWorld.z, worldOrigin.z, 1e-3f);
+    }
+
+    TEST(EditorGizmoTest, RotateGizmoSupportsTrackballViewRingWorldLocalAndChildHierarchy)
+    {
+        Scene::Scene scene;
+        auto camera = scene.camera();
+        camera.setPosition({0.0f, 0.0f, 6.0f});
+        camera.setRotation({1.0f, 0.0f, 0.0f, 0.0f});
+        scene.setCamera(camera);
+
+        const auto parentId = scene.createEntity(
+            nullptr,
+            Scene::Transform({1.0f, 0.0f, 0.0f}, glm::angleAxis(glm::half_pi<float>(), glm::vec3(0.0f, 1.0f, 0.0f)),
+                             {1.0f, 1.0f, 1.0f}),
+            true, "Parent");
+        const auto childId = scene.createEntity(
+            nullptr, Scene::Transform({0.0f, 0.0f, 1.0f}), true, "Child");
+        ASSERT_TRUE(scene.setParent(childId, parentId));
+
+        const Render::FrameExtent extent{800, 600};
+        const App::ViewportRegion region{{0.0, 0.0}, {800.0, 600.0}, true, true};
+
+        // 子实体在 Rotate 模式下可见，包含 View 外环与 Trackball 内部命中区域。
+        const auto worldRotate = Editor::projectGizmo(scene, childId, Editor::GizmoMode::Rotate, extent, region,
+                                                      90.0f, Editor::GizmoSpace::World);
+        ASSERT_TRUE(worldRotate.visible && worldRotate.hasTrackball);
+        const bool hasViewRing = std::any_of(worldRotate.segments.begin(), worldRotate.segments.end(),
+                                             [](const Editor::GizmoSegment& seg) {
+                                                 return seg.axis == Editor::GizmoAxis::View;
+                                             });
+        EXPECT_TRUE(hasViewRing);
+
+        // 球内非环区域命中 Trackball，球外命中 None。
+        const glm::vec2 insideSphere = worldRotate.screenOrigin + glm::vec2(25.0f, 25.0f);
+        EXPECT_EQ(Editor::pickGizmoAxis(insideSphere, worldRotate, 8.0f), Editor::GizmoAxis::Trackball);
+        const glm::vec2 outsideSphere = worldRotate.screenOrigin + glm::vec2(worldRotate.trackballScreenRadius * 2.0f, 0.0f);
+        EXPECT_EQ(Editor::pickGizmoAxis(outsideSphere, worldRotate, 8.0f), Editor::GizmoAxis::None);
+
+        // Trackball 拖拽产生有效旋转，拖回起点则无漂移还原。
+        const auto childWorld = scene.worldMatrix(childId);
+        ASSERT_TRUE(childWorld.has_value());
+        const glm::dquat parentRot = glm::normalize(glm::dquat(scene.find(parentId)->transform.rotation()));
+        auto trackballDrag = Editor::beginGizmoDrag(childId, Editor::GizmoMode::Rotate, Editor::GizmoAxis::Trackball,
+                                                    scene.find(childId)->transform, scene.camera(), extent, region,
+                                                    insideSphere, 90.0f, glm::vec3((*childWorld)[3]), glm::dmat4(1.0),
+                                                    Editor::GizmoSpace::World, parentRot);
+        ASSERT_TRUE(trackballDrag.active);
+        const auto rotated =
+            Editor::updateGizmoDrag(trackballDrag, scene.camera(), extent, region, insideSphere + glm::vec2(45.0f, 20.0f));
+        EXPECT_LT(std::abs(glm::dot(rotated.rotation(), scene.find(childId)->transform.rotation())), 0.99f);
+        const auto returned = Editor::updateGizmoDrag(trackballDrag, scene.camera(), extent, region, insideSphere);
+        EXPECT_NEAR(std::abs(glm::dot(returned.rotation(), scene.find(childId)->transform.rotation())), 1.0f, 1e-5f);
+
+        // World 与 Local 空间下对旋转子实体的 Translate 轴向不同。
+        const auto worldTranslate = Editor::projectGizmo(scene, childId, Editor::GizmoMode::Translate, extent, region,
+                                                         90.0f, Editor::GizmoSpace::World);
+        const auto localTranslate = Editor::projectGizmo(scene, childId, Editor::GizmoMode::Translate, extent, region,
+                                                         90.0f, Editor::GizmoSpace::Local);
+        ASSERT_TRUE(worldTranslate.visible && localTranslate.visible);
+        EXPECT_GT(glm::length(worldTranslate.segments[0].segment.end - localTranslate.segments[0].segment.end), 5.0f);
+    }
+
+    TEST(EditorLogBufferTest, CapturesRegistryLogsWithRingCapacityAndFilter)
+    {
+        Editor::EditorLogBuffer buffer(3);
+        buffer.attach();
+        auto logger = Log::Registry::get("editor.test");
+        logger.setLevel(Log::Level::TRACE);
+        logger.info("first entry");
+        logger.warn("second alpha");
+        logger.error("third beta");
+        logger.info("fourth gamma");
+        buffer.detach();
+        logger.error("after detach ignored");
+
+        const auto entries = buffer.snapshot();
+        ASSERT_EQ(entries.size(), 3u);
+        EXPECT_EQ(entries[0].message, "second alpha");
+        EXPECT_EQ(entries[1].message, "third beta");
+        EXPECT_EQ(entries[2].message, "fourth gamma");
+
+        EXPECT_TRUE(Editor::EditorLogBuffer::matchesFilter(entries[1], Log::Level::WARN, "BETA"));
+        EXPECT_FALSE(Editor::EditorLogBuffer::matchesFilter(entries[0], Log::Level::ERROR, ""));
+        EXPECT_FALSE(Editor::EditorLogBuffer::matchesFilter(entries[2], Log::Level::INFO, "missing"));
+
+        buffer.clear();
+        EXPECT_EQ(buffer.size(), 0u);
     }
 }  // namespace

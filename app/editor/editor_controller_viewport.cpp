@@ -40,6 +40,18 @@ namespace Incubator::Editor
         gizmoMode_ = mode;
     }
 
+    void EditorController::setGizmoSpace(GizmoSpace space) noexcept
+    {
+        if (gizmoDrag_.active)
+            return;
+        gizmoSpace_ = space;
+    }
+
+    void EditorController::toggleGizmoSpace() noexcept
+    {
+        setGizmoSpace(gizmoSpace_ == GizmoSpace::World ? GizmoSpace::Local : GizmoSpace::World);
+    }
+
     void EditorController::cancelInteraction(Scene::Scene& scene, std::array<float, 4>& clearColor,
                                              bool windowUnavailable, bool viewportVisible)
     {
@@ -136,7 +148,8 @@ namespace Incubator::Editor
                 operations_.commitTransaction(scene, clearColor);
                 if (!cameraGesture && !uiInput.captureMouse && operations_.selected().valid())
                 {
-                    const auto gizmo = projectGizmo(scene, operations_.selected(), gizmoMode_, extent, region);
+                    const auto gizmo =
+                        projectGizmo(scene, operations_.selected(), gizmoMode_, extent, region, 90.0f, gizmoSpace_);
                     hoveredGizmoAxis_ = pickGizmoAxis(cursorScreenPos, gizmo);
                 }
                 else
@@ -150,7 +163,8 @@ namespace Incubator::Editor
 
         if (!cameraGesture && !uiInput.captureMouse && operations_.selected().valid())
         {
-            const auto gizmo = projectGizmo(scene, operations_.selected(), gizmoMode_, extent, region);
+            const auto gizmo =
+                projectGizmo(scene, operations_.selected(), gizmoMode_, extent, region, 90.0f, gizmoSpace_);
             hoveredGizmoAxis_ = pickGizmoAxis(cursorScreenPos, gizmo);
         }
         else
@@ -167,31 +181,36 @@ namespace Incubator::Editor
                     bool canDrag = true;
                     std::optional<glm::vec3> worldOrigin;
                     glm::dmat4 inverseParentWorld(1.0);
+                    glm::dquat parentWorldRotation(1.0, 0.0, 0.0, 0.0);
                     if (entity->parent.valid())
                     {
-                        if (gizmoMode_ != GizmoMode::Translate)
+                        const auto parentWorld = scene.worldMatrix(entity->parent);
+                        const auto entityWorld = scene.worldMatrix(entity->id);
+                        if (!parentWorld || !entityWorld)
                         {
                             canDrag = false;
                         }
                         else
                         {
-                            const auto parentWorld = scene.worldMatrix(entity->parent);
-                            const auto entityWorld = scene.worldMatrix(entity->id);
-                            if (!parentWorld || !entityWorld)
+                            const double det = glm::determinant(glm::dmat3(*parentWorld));
+                            if (!std::isfinite(det) || std::abs(det) <= 1e-8)
                             {
                                 canDrag = false;
                             }
                             else
                             {
-                                const double det = glm::determinant(glm::dmat3(*parentWorld));
-                                if (!std::isfinite(det) || std::abs(det) <= 1e-8)
+                                worldOrigin = glm::vec3((*entityWorld)[3]);
+                                inverseParentWorld = glm::inverse(glm::dmat4(*parentWorld));
+                                Scene::EntityId cursor = entity->parent;
+                                const size_t limit = scene.entities().size();
+                                for (size_t step = 0; cursor.valid() && step < limit; ++step)
                                 {
-                                    canDrag = false;
-                                }
-                                else
-                                {
-                                    worldOrigin = glm::vec3((*entityWorld)[3]);
-                                    inverseParentWorld = glm::inverse(glm::dmat4(*parentWorld));
+                                    const auto* node = scene.find(cursor);
+                                    if (!node)
+                                        break;
+                                    parentWorldRotation =
+                                        glm::normalize(glm::dquat(node->transform.rotation()) * parentWorldRotation);
+                                    cursor = node->parent;
                                 }
                             }
                         }
@@ -199,7 +218,8 @@ namespace Incubator::Editor
                     const auto drag = canDrag
                                           ? beginGizmoDrag(operations_.selected(), gizmoMode_, hoveredGizmoAxis_,
                                                            entity->transform, camera, extent, region, cursorScreenPos,
-                                                           90.0f, worldOrigin, inverseParentWorld)
+                                                           90.0f, worldOrigin, inverseParentWorld, gizmoSpace_,
+                                                           parentWorldRotation)
                                           : GizmoDragState{};
                     if (drag.active)
                     {
@@ -273,7 +293,8 @@ namespace Incubator::Editor
         }
         if (shortcutSuspended_)
         {
-            if (state.inputQueueEmpty && !state.wDown && !state.eDown && !state.rDown && !state.zDown && !state.yDown)
+            if (state.inputQueueEmpty && !state.wDown && !state.eDown && !state.rDown && !state.xDown &&
+                !state.zDown && !state.yDown && !state.sDown && !state.dDown && !state.deleteDown)
                 shortcutSuspended_ = false;
             return;
         }
@@ -288,6 +309,10 @@ namespace Incubator::Editor
                 undo(scene, clearColor);
             else if ((!state.keyShift && state.yPressed) || (state.keyShift && state.zPressed))
                 redo(scene, clearColor);
+            else if (!state.keyShift && state.sPressed)
+                requestSave();
+            else if (!state.keyShift && state.dPressed)
+                duplicateSelected(scene, clearColor);
             return;
         }
         if (state.mouseRightDown || state.mouseMiddleDown)
@@ -298,6 +323,10 @@ namespace Incubator::Editor
             setGizmoMode(GizmoMode::Rotate);
         else if (state.rPressed)
             setGizmoMode(GizmoMode::Scale);
+        else if (state.xPressed)
+            toggleGizmoSpace();
+        else if (state.deletePressed)
+            deleteSelected(scene, clearColor);
     }
 
     void EditorController::handleShortcuts(EditorApp& app, const ShortcutInput& state)
@@ -314,12 +343,13 @@ namespace Incubator::Editor
                            static_cast<float>(region.origin.y + region.size.y)};
 
         const auto boxSegments = projectSelectionBox(scene, operations_.selected(), extent, region);
-        const auto gizmo = projectGizmo(scene, operations_.selected(), gizmoMode_, extent, region);
+        const auto gizmo = projectGizmo(scene, operations_.selected(), gizmoMode_, extent, region, 90.0f, gizmoSpace_);
         if (boxSegments.empty() && gizmo.segments.empty())
             return overlay;
 
         constexpr OverlayColor kBoxColor{255, 200, 64, 255};
         constexpr OverlayColor kHighlightColor{255, 240, 100, 255};
+        constexpr OverlayColor kTrackballViewColor{235, 240, 250, 240};
         const GizmoAxis highlightedAxis = gizmoDrag_.active ? gizmoDrag_.axis : hoveredGizmoAxis_;
         const auto axisDefaultColor = [](GizmoAxis axis) -> OverlayColor {
             switch (axis)
@@ -327,6 +357,8 @@ namespace Incubator::Editor
                 case GizmoAxis::X: return {230, 70, 70, 255};
                 case GizmoAxis::Y: return {70, 210, 90, 255};
                 case GizmoAxis::Z: return {70, 140, 245, 255};
+                case GizmoAxis::View: return {185, 195, 210, 200};
+                case GizmoAxis::Trackball:
                 case GizmoAxis::None: break;
             }
             return {255, 255, 255, 255};
@@ -343,8 +375,13 @@ namespace Incubator::Editor
                     gizmoSegment.axis != GizmoAxis::None && gizmoSegment.axis == highlightedAxis;
                 if (highlighted != drawHighlighted)
                     continue;
-                const OverlayColor color = highlighted ? kHighlightColor : axisDefaultColor(gizmoSegment.axis);
-                const float thickness = highlighted ? 3.5f : 2.5f;
+                OverlayColor color = highlighted ? kHighlightColor : axisDefaultColor(gizmoSegment.axis);
+                float thickness = highlighted ? 3.5f : 2.5f;
+                if (!highlighted && gizmoSegment.axis == GizmoAxis::View && highlightedAxis == GizmoAxis::Trackball)
+                {
+                    color = kTrackballViewColor;
+                    thickness = 3.0f;
+                }
                 overlay.lines.push_back({gizmoSegment.segment, color, thickness});
             }
         }

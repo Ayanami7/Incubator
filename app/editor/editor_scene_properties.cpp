@@ -102,7 +102,13 @@ namespace Incubator::Editor
                 auto transform = entity->transform;
                 auto position = transform.position();
                 auto scale = transform.scale();
-                auto degrees = glm::degrees(glm::eulerAngles(transform.rotation()));
+                if (entity->id != rotationDraftEntity_ ||
+                    std::abs(glm::dot(transform.rotation(), rotationDraftQuat_)) < 1.0f - 1e-5f)
+                {
+                    rotationDraftEntity_ = entity->id;
+                    rotationDraftQuat_ = transform.rotation();
+                    rotationDraftDegrees_ = glm::degrees(glm::eulerAngles(transform.rotation()));
+                }
                 bool visible = entity->visible;
                 rowLabel("Visible");
                 if (ImGui::Checkbox("##visible", &visible))
@@ -159,15 +165,20 @@ namespace Incubator::Editor
                 }
                 rowAxisLabel("Rotation");
                 ImGui::SetNextItemWidth(transformWidth);
-                edited = ImGui::SliderFloat3("##rotation", &degrees.x, -180, 180, "%.0f", ImGuiSliderFlags_AlwaysClamp);
+                edited = ImGui::DragFloat3("##rotation", &rotationDraftDegrees_.x, 0.5f, 0.0f, 0.0f, "%.1f");
                 if (edited)
-                    transform.setRotation(glm::quat(glm::radians(degrees)));
+                {
+                    transform.setRotation(glm::quat(glm::radians(rotationDraftDegrees_)));
+                    rotationDraftQuat_ = transform.rotation();
+                }
                 applyTransformWidget(edited);
                 ImGui::SameLine();
                 if (ImGui::Button("R##reset-rot"))
                 {
                     auto resetTransform = entity->transform;
                     resetTransform.setRotation(glm::quat(1.0f, 0.0f, 0.0f, 0.0f));
+                    rotationDraftDegrees_ = glm::vec3(0.0f);
+                    rotationDraftQuat_ = resetTransform.rotation();
                     operations.setTransform(app.scene(), app.clearColor(), resetTransform);
                 }
                 rowAxisLabel("Scale");

@@ -19,6 +19,7 @@ namespace Incubator::Editor
     void EditorController::initialize(EditorApp& app, std::string_view path)
     {
         operations_.initialize(app.renderer());
+        loadRecentScenes(&app.fileIO());
         if (!path.empty())
             load(app, path, true);
         browseDirectory();
@@ -60,7 +61,11 @@ namespace Incubator::Editor
     {
         if (!fileIO)
             return false;
-        return operations_.save(*fileIO, scene, clearColor, path);
+        if (!operations_.save(*fileIO, scene, clearColor, path))
+            return false;
+        recordRecentScene(operations_.currentFile().empty() ? path : operations_.currentFile());
+        saveRecentScenes(fileIO);
+        return true;
     }
 
     bool EditorController::save(EditorApp& app, std::string_view path)
@@ -98,6 +103,8 @@ namespace Incubator::Editor
         cancelPendingAction();
         orbit_.synchronize(scene->camera());
         scenePath_ = pathBuffer(path);
+        recordRecentScene(operations_.currentFile().empty() ? path : operations_.currentFile());
+        saveRecentScenes(fileIO);
         return true;
     }
 
@@ -112,7 +119,112 @@ namespace Incubator::Editor
         cancelPendingAction();
         orbit_.synchronize(app.scene().camera());
         scenePath_ = pathBuffer(path);
+        recordRecentScene(operations_.currentFile().empty() ? path : operations_.currentFile());
+        saveRecentScenes(&app.fileIO());
         return true;
+    }
+
+    void EditorController::recordRecentScene(std::string_view path)
+    {
+        std::string normalized(path);
+        std::replace(normalized.begin(), normalized.end(), '\\', '/');
+        while (!normalized.empty() && std::isspace(static_cast<unsigned char>(normalized.front())))
+            normalized.erase(normalized.begin());
+        while (!normalized.empty() && std::isspace(static_cast<unsigned char>(normalized.back())))
+            normalized.pop_back();
+        if (normalized.empty())
+            return;
+
+        recentScenes_.erase(std::remove(recentScenes_.begin(), recentScenes_.end(), normalized), recentScenes_.end());
+        recentScenes_.insert(recentScenes_.begin(), std::move(normalized));
+        constexpr size_t MAX_RECENT_SCENES = 8;
+        if (recentScenes_.size() > MAX_RECENT_SCENES)
+            recentScenes_.resize(MAX_RECENT_SCENES);
+    }
+
+    void EditorController::loadRecentScenes(FileIO::FileIO* fileIO, std::string_view storagePath)
+    {
+        if (!fileIO || storagePath.empty())
+            return;
+        try
+        {
+            const auto fsPath = Utils::Utf8::toFsPath(storagePath);
+            if (!fileIO->exists(fsPath))
+                return;
+            auto handle = fileIO->open(fsPath, FileIO::OpenMode::Read, FileIO::ShareMode::Read);
+            if (!handle)
+                return;
+            const uint64_t fileSize = handle->size();
+            if (fileSize == 0 || fileSize > 65536u)
+                return;
+            std::string content(static_cast<size_t>(fileSize), '\0');
+            const size_t bytesRead = handle->read(
+                std::span<uint8_t>(reinterpret_cast<uint8_t*>(content.data()), content.size()));
+            content.resize(bytesRead);
+            std::vector<std::string> lines;
+            size_t start = 0;
+            while (start <= content.size())
+            {
+                const size_t end = content.find('\n', start);
+                std::string_view line = end == std::string::npos
+                                            ? std::string_view(content).substr(start)
+                                            : std::string_view(content).substr(start, end - start);
+                if (!line.empty() && line.back() == '\r')
+                    line.remove_suffix(1);
+                if (!line.empty())
+                    lines.emplace_back(line);
+                if (end == std::string::npos)
+                    break;
+                start = end + 1;
+            }
+            recentScenes_.clear();
+            for (auto it = lines.rbegin(); it != lines.rend(); ++it)
+                recordRecentScene(*it);
+        }
+        catch (...)
+        {
+            // 偏好文件读取失败不影响主会话启动。
+        }
+    }
+
+    void EditorController::saveRecentScenes(FileIO::FileIO* fileIO, std::string_view storagePath) const
+    {
+        if (!fileIO || storagePath.empty() || recentScenes_.empty())
+            return;
+        try
+        {
+            std::string content;
+            for (const auto& entry : recentScenes_)
+            {
+                content += entry;
+                content.push_back('\n');
+            }
+            const auto mode = static_cast<FileIO::OpenMode>(static_cast<uint8_t>(FileIO::OpenMode::Write) |
+                                                            static_cast<uint8_t>(FileIO::OpenMode::Create) |
+                                                            static_cast<uint8_t>(FileIO::OpenMode::Truncate));
+            auto handle = fileIO->open(Utils::Utf8::toFsPath(storagePath), mode, FileIO::ShareMode::Exclusive);
+            if (handle)
+                handle->write(std::span<const uint8_t>(reinterpret_cast<const uint8_t*>(content.data()),
+                                                       content.size()));
+        }
+        catch (...)
+        {
+            // 偏好文件写入失败不影响场景保存或加载结果。
+        }
+    }
+
+    void EditorController::requestOpenRecent(EditorApp& app, std::string_view path)
+    {
+        if (path.empty())
+            return;
+        if (!settleForDirtyCheck(app.scene(), app.clearColor()))
+        {
+            load(app, path);
+            return;
+        }
+        operationPath(path);
+        pendingAction_ = PendingAction::Open;
+        pendingSaveAs_ = false;
     }
 
     void EditorController::beginSaveAs() noexcept

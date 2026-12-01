@@ -4,6 +4,7 @@
 #include <imgui_internal.h>
 
 #include <algorithm>
+#include <cctype>
 #include <cmath>
 #include <cstdio>
 #include <glm/matrix.hpp>
@@ -242,6 +243,24 @@ namespace Incubator::Editor
         ImGui::Separator();
         const auto entities = app.scene().entities();
         ImGui::Text("Objects: %zu", entities.size());
+        const bool hasFilter = outlineFilter_[0] != '\0';
+        const float clearWidth = hasFilter ? (ImGui::CalcTextSize("X").x + ImGui::GetStyle().FramePadding.x * 2.0f +
+                                              ImGui::GetStyle().ItemSpacing.x)
+                                           : 0.0f;
+        ImGui::SetNextItemWidth(std::max(60.0f, ImGui::GetContentRegionAvail().x - clearWidth));
+        ImGui::InputTextWithHint("##outline-filter", "Filter by name or #id...", outlineFilter_.data(),
+                                 outlineFilter_.size());
+        if (hasFilter)
+        {
+            ImGui::SameLine();
+            if (ImGui::Button("X##clear-outline-filter"))
+                outlineFilter_[0] = '\0';
+        }
+        std::string filterLower(outlineFilter_.data());
+        for (char& ch : filterLower)
+            ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+        const bool filterActive = !filterLower.empty();
+
         if (ImGui::BeginListBox("##entities", {-1, -1}))
         {
             std::unordered_map<uint64_t, std::vector<size_t>> childrenByParent;
@@ -256,15 +275,46 @@ namespace Incubator::Editor
                     rootIndices.push_back(i);
             }
 
+            std::vector<bool> nodeVisible(entities.size(), true);
+            if (filterActive)
+            {
+                const auto matchesFilter = [&](const Scene::Entity& entity) {
+                    const std::string idStr = std::to_string(entity.id.value());
+                    if (idStr.find(filterLower) != std::string::npos ||
+                        ("#" + idStr).find(filterLower) != std::string::npos)
+                        return true;
+                    std::string nameLower = entity.name.empty() ? std::string("unnamed") : entity.name;
+                    for (char& ch : nameLower)
+                        ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+                    return nameLower.find(filterLower) != std::string::npos;
+                };
+                std::fill(nodeVisible.begin(), nodeVisible.end(), false);
+                const auto markSubtree = [&](auto& self, size_t index) -> bool {
+                    bool visible = matchesFilter(entities[index]);
+                    const auto childIt = childrenByParent.find(entities[index].id.value());
+                    if (childIt != childrenByParent.end())
+                    {
+                        for (const size_t childIdx : childIt->second)
+                            visible = self(self, childIdx) || visible;
+                    }
+                    nodeVisible[index] = visible;
+                    return visible;
+                };
+                for (const size_t rootIdx : rootIndices)
+                    markSubtree(markSubtree, rootIdx);
+            }
+
             auto* drawList = ImGui::GetWindowDrawList();
             const auto renderNode = [&](auto& self, size_t index, int depth) -> void {
+                if (!nodeVisible[index])
+                    return;
                 const auto& entity = entities[index];
                 const auto id = std::to_string(entity.id.value());
                 const std::string displayName = entity.name.empty() ? std::string("Unnamed") : entity.name;
                 const std::string idSuffix = " (#" + id + ")";
                 const auto childIt = childrenByParent.find(entity.id.value());
                 const bool hasKids = childIt != childrenByParent.end() && !childIt->second.empty();
-                const bool collapsed = collapsedEntities_.contains(entity.id.value());
+                const bool collapsed = !filterActive && collapsedEntities_.contains(entity.id.value());
 
                 ImGui::PushID(id.c_str());
                 bool visible = entity.visible;
@@ -540,6 +590,81 @@ namespace Incubator::Editor
             controller_.resetAllMaterialOverrides(app);
         ImGui::EndDisabled();
 
+        ImGui::End();
+    }
+
+    void EditorScene::consolePanel()
+    {
+        if (!consoleOpen_)
+            return;
+        if (!ImGui::Begin("Console", &consoleOpen_))
+        {
+            ImGui::End();
+            return;
+        }
+
+        const char* levelItems = "Trace\0Debug\0Info\0Warn\0Error\0";
+        int levelIdx = std::clamp(static_cast<int>(consoleMinLevel_), 0, 4);
+        ImGui::SetNextItemWidth(ImGui::GetFontSize() * 5.5f);
+        if (ImGui::Combo("##console-level", &levelIdx, levelItems))
+            consoleMinLevel_ = static_cast<Log::Level>(levelIdx);
+        ImGui::SameLine();
+        ImGui::SetNextItemWidth(std::max(100.0f, ImGui::GetContentRegionAvail().x - ImGui::GetFontSize() * 11.5f));
+        ImGui::InputTextWithHint("##console-filter", "Filter module or message...", consoleFilter_.data(),
+                                 consoleFilter_.size());
+        ImGui::SameLine();
+        ImGui::Checkbox("Auto-scroll", &consoleAutoScroll_);
+        ImGui::SameLine();
+        if (ImGui::Button("Clear##console-clear"))
+            logBuffer_.clear();
+
+        ImGui::Separator();
+        const auto entries = logBuffer_.snapshot();
+        const uint64_t currentSeq = logBuffer_.lastSequence();
+        const std::string_view keyword(consoleFilter_.data());
+        const auto levelTag = [](Log::Level level) -> const char* {
+            switch (level)
+            {
+                case Log::Level::TRACE:
+                    return "TRACE";
+                case Log::Level::DEBUG:
+                    return "DEBUG";
+                case Log::Level::INFO:
+                    return "INFO";
+                case Log::Level::WARN:
+                    return "WARN";
+                case Log::Level::ERROR:
+                    return "ERROR";
+                case Log::Level::CRITICAL:
+                    return "CRIT";
+                case Log::Level::OFF:
+                    break;
+            }
+            return "INFO";
+        };
+
+        if (ImGui::BeginChild("##console-scroll", {0.0f, 0.0f}, false, ImGuiWindowFlags_HorizontalScrollbar))
+        {
+            for (const auto& entry : entries)
+            {
+                if (!EditorLogBuffer::matchesFilter(entry, consoleMinLevel_, keyword))
+                    continue;
+                ImVec4 color = ImGui::GetStyleColorVec4(ImGuiCol_Text);
+                if (entry.level == Log::Level::WARN)
+                    color = ImVec4(0.95f, 0.78f, 0.30f, 1.0f);
+                else if (entry.level == Log::Level::ERROR || entry.level == Log::Level::CRITICAL)
+                    color = EditorTheme::errorColor();
+                else if (entry.level == Log::Level::DEBUG || entry.level == Log::Level::TRACE)
+                    color = EditorTheme::mutedTextColor();
+                ImGui::PushStyleColor(ImGuiCol_Text, color);
+                ImGui::Text("[%s] [%s] %s", levelTag(entry.level), entry.logger.c_str(), entry.message.c_str());
+                ImGui::PopStyleColor();
+            }
+            if (consoleAutoScroll_ && currentSeq != lastConsoleSequence_)
+                ImGui::SetScrollHereY(1.0f);
+            lastConsoleSequence_ = currentSeq;
+        }
+        ImGui::EndChild();
         ImGui::End();
     }
 

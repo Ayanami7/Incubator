@@ -68,10 +68,13 @@ namespace Incubator::Editor
                     return 1;
                 case GizmoAxis::Z:
                     return 2;
+                case GizmoAxis::View:
+                    return 3;
+                case GizmoAxis::Trackball:
                 case GizmoAxis::None:
                     break;
             }
-            return 3;
+            return 4;
         }
 
         std::optional<glm::dvec3> worldAxisVector(GizmoAxis axis) noexcept
@@ -84,10 +87,28 @@ namespace Incubator::Editor
                     return glm::dvec3(0.0, 1.0, 0.0);
                 case GizmoAxis::Z:
                     return glm::dvec3(0.0, 0.0, 1.0);
+                case GizmoAxis::View:
+                case GizmoAxis::Trackball:
                 case GizmoAxis::None:
                     break;
             }
             return std::nullopt;
+        }
+
+        glm::dquat computeParentWorldRotation(const Scene::Scene& scene, Scene::EntityId parentId) noexcept
+        {
+            glm::dquat rotation(1.0, 0.0, 0.0, 0.0);
+            Scene::EntityId cursor = parentId;
+            const size_t limit = scene.entities().size();
+            for (size_t step = 0; cursor.valid() && step < limit; ++step)
+            {
+                const auto* node = scene.find(cursor);
+                if (!node)
+                    break;
+                rotation = glm::normalize(glm::dquat(node->transform.rotation()) * rotation);
+                cursor = node->parent;
+            }
+            return glm::normalize(rotation);
         }
 
         struct ViewportRay
@@ -236,22 +257,23 @@ namespace Incubator::Editor
     }
 
     ProjectedGizmo projectGizmo(const Scene::Scene& scene, Scene::EntityId selected, GizmoMode mode,
-                                Render::FrameExtent extent, const App::ViewportRegion& region, float screenLength)
+                                Render::FrameExtent extent, const App::ViewportRegion& region, float screenLength,
+                                GizmoSpace space)
     {
         const auto* entity = scene.find(selected);
         if (!entity || !entity->visible || !isValidViewport(extent, region))
             return {};
 
+        glm::dquat parentRotation(1.0, 0.0, 0.0, 0.0);
         if (entity->parent.valid())
         {
-            if (mode != GizmoMode::Translate)
-                return {};
             const auto parentWorld = scene.worldMatrix(entity->parent);
             if (!parentWorld)
                 return {};
             const double det = glm::determinant(glm::dmat3(*parentWorld));
             if (!std::isfinite(det) || std::abs(det) <= 1e-8)
                 return {};
+            parentRotation = computeParentWorldRotation(scene, entity->parent);
         }
 
         const auto world = scene.worldMatrix(selected);
@@ -271,6 +293,8 @@ namespace Incubator::Editor
         result.origin = center;
         result.worldLength = *worldLengthOpt;
         result.visible = true;
+        if (const auto projectedOrigin = clipToScreen(viewProjection * glm::dvec4(origin, 1.0), region))
+            result.screenOrigin = *projectedOrigin;
 
         auto emitWorldSegment = [&](GizmoAxis axis, const glm::dvec3& startWorld, const glm::dvec3& endWorld) {
             const glm::dvec4 clipStart = viewProjection * glm::dvec4(startWorld, 1.0);
@@ -299,14 +323,15 @@ namespace Incubator::Editor
             {GizmoAxis::Z, {0.0, 0.0, 1.0}, {1.0, 0.0, 0.0}, {0.0, 1.0, 0.0}},
         }};
 
-        if (mode == GizmoMode::Scale)
+        const glm::dquat entityWorldRotation =
+            glm::normalize(parentRotation * glm::normalize(glm::dquat(entity->transform.rotation())));
+        if (mode == GizmoMode::Scale || space == GizmoSpace::Local)
         {
-            const glm::dquat rotation = glm::normalize(glm::dquat(entity->transform.rotation()));
             for (auto& basis : bases)
             {
-                basis.dir = glm::normalize(rotation * basis.dir);
-                basis.u = glm::normalize(rotation * basis.u);
-                basis.v = glm::normalize(rotation * basis.v);
+                basis.dir = glm::normalize(entityWorldRotation * basis.dir);
+                basis.u = glm::normalize(entityWorldRotation * basis.u);
+                basis.v = glm::normalize(entityWorldRotation * basis.v);
             }
         }
 
@@ -344,7 +369,7 @@ namespace Incubator::Editor
         }
         else
         {
-            result.segments.reserve(static_cast<size_t>(3 * ROTATE_RING_SEGMENTS));
+            result.segments.reserve(static_cast<size_t>(4 * ROTATE_RING_SEGMENTS));
             const double step = glm::two_pi<double>() / static_cast<double>(ROTATE_RING_SEGMENTS);
             for (const auto& basis : bases)
             {
@@ -359,6 +384,57 @@ namespace Incubator::Editor
                     emitWorldSegment(basis.axis, p0, p1);
                 }
             }
+
+            // 绘制屏幕空间外环（绕视线轴旋转），并记录球面自由轨球命中半径。
+            const glm::dvec3 toCamera = glm::dvec3(scene.camera().position()) - origin;
+            const double toCameraLen = glm::length(toCamera);
+            if (std::isfinite(toCameraLen) && toCameraLen > 1e-6)
+            {
+                const glm::dvec3 viewAxis = toCamera / toCameraLen;
+                const glm::dquat camRot = glm::normalize(glm::dquat(scene.camera().rotation()));
+                glm::dvec3 viewU = camRot * glm::dvec3(1.0, 0.0, 0.0);
+                viewU = viewU - viewAxis * glm::dot(viewU, viewAxis);
+                const double viewULen = glm::length(viewU);
+                if (!std::isfinite(viewULen) || viewULen < 1e-6)
+                {
+                    const glm::dvec3 fallback =
+                        std::abs(viewAxis.y) < 0.9 ? glm::dvec3(0.0, 1.0, 0.0) : glm::dvec3(1.0, 0.0, 0.0);
+                    viewU = glm::normalize(glm::cross(viewAxis, fallback));
+                }
+                else
+                {
+                    viewU /= viewULen;
+                }
+                const glm::dvec3 viewV = glm::normalize(glm::cross(viewAxis, viewU));
+                const double outerRadius = worldLength * 1.15;
+                for (int i = 0; i < ROTATE_RING_SEGMENTS; ++i)
+                {
+                    const double a0 = step * static_cast<double>(i);
+                    const double a1 = step * static_cast<double>((i + 1) % ROTATE_RING_SEGMENTS);
+                    const glm::dvec3 p0 = origin + (viewU * std::cos(a0) + viewV * std::sin(a0)) * outerRadius;
+                    const glm::dvec3 p1 = origin + (viewU * std::cos(a1) + viewV * std::sin(a1)) * outerRadius;
+                    emitWorldSegment(GizmoAxis::View, p0, p1);
+                }
+                if (const auto projectedOrigin = clipToScreen(viewProjection * glm::dvec4(origin, 1.0), region))
+                {
+                    result.screenOrigin = *projectedOrigin;
+                    if (const auto projectedRim =
+                            clipToScreen(viewProjection * glm::dvec4(origin + viewU * worldLength, 1.0), region))
+                    {
+                        const float radiusPx = glm::length(*projectedRim - *projectedOrigin);
+                        if (std::isfinite(radiusPx) && radiusPx > 0.0f)
+                        {
+                            result.trackballScreenRadius = radiusPx;
+                            result.hasTrackball = true;
+                        }
+                    }
+                    if (!result.hasTrackball)
+                    {
+                        result.trackballScreenRadius = screenLength;
+                        result.hasTrackball = true;
+                    }
+                }
+            }
         }
 
         return result;
@@ -371,7 +447,8 @@ namespace Incubator::Editor
             return GizmoAxis::None;
 
         const glm::dvec2 cursor(cursorPosition);
-        std::array<double, 3> minDistances = {
+        std::array<double, 4> minDistances = {
+            std::numeric_limits<double>::infinity(),
             std::numeric_limits<double>::infinity(),
             std::numeric_limits<double>::infinity(),
             std::numeric_limits<double>::infinity(),
@@ -380,7 +457,7 @@ namespace Incubator::Editor
         for (const auto& item : gizmo.segments)
         {
             const size_t idx = axisIndex(item.axis);
-            if (idx >= 3)
+            if (idx >= 4)
                 continue;
             const auto& seg = item.segment;
             if (!std::isfinite(seg.start.x) || !std::isfinite(seg.start.y) || !std::isfinite(seg.end.x) ||
@@ -391,10 +468,10 @@ namespace Incubator::Editor
                 minDistances[idx] = dist;
         }
 
-        const std::array<GizmoAxis, 3> order = {GizmoAxis::X, GizmoAxis::Y, GizmoAxis::Z};
+        const std::array<GizmoAxis, 4> order = {GizmoAxis::X, GizmoAxis::Y, GizmoAxis::Z, GizmoAxis::View};
         double bestDist = static_cast<double>(tolerance);
         GizmoAxis bestAxis = GizmoAxis::None;
-        for (size_t i = 0; i < 3; ++i)
+        for (size_t i = 0; i < 4; ++i)
         {
             const double dist = minDistances[i];
             if (!std::isfinite(dist) || dist > static_cast<double>(tolerance))
@@ -405,7 +482,17 @@ namespace Incubator::Editor
                 bestAxis = order[i];
             }
         }
-        return bestAxis;
+        if (bestAxis != GizmoAxis::None)
+            return bestAxis;
+
+        if (gizmo.hasTrackball && std::isfinite(gizmo.screenOrigin.x) && std::isfinite(gizmo.screenOrigin.y) &&
+            std::isfinite(gizmo.trackballScreenRadius) && gizmo.trackballScreenRadius > 0.0f)
+        {
+            const double distToCenter = glm::length(cursor - glm::dvec2(gizmo.screenOrigin));
+            if (std::isfinite(distToCenter) && distToCenter <= static_cast<double>(gizmo.trackballScreenRadius))
+                return GizmoAxis::Trackball;
+        }
+        return GizmoAxis::None;
     }
 
     GizmoDragState beginGizmoDrag(Scene::EntityId entity, GizmoMode mode, GizmoAxis axis,
@@ -413,11 +500,15 @@ namespace Incubator::Editor
                                   Render::FrameExtent extent, const App::ViewportRegion& region,
                                   glm::vec2 cursorPosition, float screenLength,
                                   std::optional<glm::vec3> worldOrigin,
-                                  const glm::dmat4& inverseParentWorld) noexcept
+                                  const glm::dmat4& inverseParentWorld, GizmoSpace space,
+                                  const glm::dquat& parentWorldRotation) noexcept
     {
         const auto worldAxisOpt = worldAxisVector(axis);
-        if (!entity.valid() || !worldAxisOpt || !isValidViewport(extent, region) || !std::isfinite(cursorPosition.x) ||
-            !std::isfinite(cursorPosition.y) || !std::isfinite(screenLength) || screenLength <= 0.0f)
+        const bool isRotateSpecial =
+            mode == GizmoMode::Rotate && (axis == GizmoAxis::View || axis == GizmoAxis::Trackball);
+        if (!entity.valid() || (!worldAxisOpt && !isRotateSpecial) || !isValidViewport(extent, region) ||
+            !std::isfinite(cursorPosition.x) || !std::isfinite(cursorPosition.y) || !std::isfinite(screenLength) ||
+            screenLength <= 0.0f)
             return {};
 
         const glm::vec3 originWorld = worldOrigin.value_or(startTransform.position());
@@ -430,9 +521,18 @@ namespace Incubator::Editor
         if (!rayOpt)
             return {};
 
+        const double parentRotLenSq = glm::dot(parentWorldRotation, parentWorldRotation);
+        if (!std::isfinite(parentRotLenSq) || parentRotLenSq <= 1e-12)
+            return {};
+        const glm::dquat qParent = glm::normalize(parentWorldRotation);
+        const glm::dquat qLocal0 = glm::normalize(glm::dquat(startTransform.rotation()));
+        const glm::dquat qWorld0 = glm::normalize(qParent * qLocal0);
+        const glm::dquat camRot = glm::normalize(glm::dquat(camera.rotation()));
+
         GizmoDragState state;
         state.active = true;
         state.mode = mode;
+        state.space = space;
         state.axis = axis;
         state.entity = entity;
         state.startTransform = startTransform;
@@ -442,11 +542,14 @@ namespace Incubator::Editor
         state.startCursor = glm::dvec2(cursorPosition);
         state.startWorldOrigin = glm::dvec3(originWorld);
         state.inverseParentWorld = inverseParentWorld;
+        state.parentWorldRotation = qParent;
+        state.startCameraRight = glm::normalize(camRot * glm::dvec3(1.0, 0.0, 0.0));
+        state.startCameraUp = glm::normalize(camRot * glm::dvec3(0.0, 1.0, 0.0));
 
         const glm::dvec3 center = state.startWorldOrigin;
         if (mode == GizmoMode::Translate)
         {
-            state.dragAxis = *worldAxisOpt;
+            state.dragAxis = space == GizmoSpace::Local ? glm::normalize(qWorld0 * (*worldAxisOpt)) : *worldAxisOpt;
             if (const auto tOpt = closestAxisParam(*rayOpt, center, state.dragAxis))
             {
                 state.startAxisParam = *tOpt;
@@ -455,18 +558,32 @@ namespace Incubator::Editor
         }
         else if (mode == GizmoMode::Scale)
         {
-            // Scale 与 Rotate 当前仅对根实体开放，此时 startTransform.rotation() 即与 projectGizmo 一致的世界朝向。
-            const glm::dquat q0 = glm::normalize(glm::dquat(startTransform.rotation()));
-            state.dragAxis = glm::normalize(q0 * (*worldAxisOpt));
+            state.dragAxis = glm::normalize(qWorld0 * (*worldAxisOpt));
             if (const auto tOpt = closestAxisParam(*rayOpt, center, state.dragAxis))
             {
                 state.startAxisParam = *tOpt;
                 state.hasAxisReference = true;
             }
         }
+        else if (axis == GizmoAxis::Trackball)
+        {
+            state.planarMode = false;
+        }
         else
         {
-            state.dragAxis = *worldAxisOpt;
+            if (axis == GizmoAxis::View)
+            {
+                const glm::dvec3 toCamera = glm::dvec3(camera.position()) - center;
+                const double len = glm::length(toCamera);
+                if (!std::isfinite(len) || len <= 1e-6)
+                    return {};
+                state.dragAxis = toCamera / len;
+            }
+            else
+            {
+                state.dragAxis =
+                    space == GizmoSpace::Local ? glm::normalize(qWorld0 * (*worldAxisOpt)) : *worldAxisOpt;
+            }
             // 在起手帧一次性锁定平面交点或屏幕切线分支，拖拽途中不再切换以消除阈值跳变。
             state.planarMode = std::abs(glm::dot(rayOpt->direction, state.dragAxis)) >= 0.15;
             if (const auto v0 = intersectAxisPlane(*rayOpt, center, state.dragAxis))
@@ -556,36 +673,56 @@ namespace Incubator::Editor
             return state.lastTransform;
         }
 
-        double deltaTheta = 0.0;
-        if (state.planarMode)
+        const glm::dquat qParent = glm::normalize(state.parentWorldRotation);
+        const glm::dquat qParentInv = glm::conjugate(qParent);
+        const glm::dquat q0 = glm::normalize(glm::dquat(state.startTransform.rotation()));
+        glm::dquat deltaWorld(1.0, 0.0, 0.0, 0.0);
+
+        if (state.axis == GizmoAxis::Trackball)
         {
-            const auto v1Opt = intersectAxisPlane(*rayOpt, center, state.dragAxis);
-            if (!v1Opt)
+            const glm::dvec2 deltaCursor = glm::dvec2(cursorPosition) - state.startCursor;
+            const double radiusPx = std::max(static_cast<double>(state.screenLength), 1.0);
+            const double angleY = deltaCursor.x / radiusPx;
+            const double angleX = deltaCursor.y / radiusPx;
+            if (!std::isfinite(angleX) || !std::isfinite(angleY))
                 return state.lastTransform;
-            const glm::dvec3 v1 = glm::normalize(*v1Opt);
-            if (!state.hasPlaneReference)
-            {
-                state.startPlaneVector = v1;
-                state.hasPlaneReference = true;
-                return state.lastTransform;
-            }
-            const double sinTerm = glm::dot(glm::cross(state.startPlaneVector, v1), state.dragAxis);
-            const double cosTerm = glm::dot(state.startPlaneVector, v1);
-            deltaTheta = std::atan2(sinTerm, cosTerm);
+            const glm::dvec3 rotVec = state.startCameraUp * angleY + state.startCameraRight * angleX;
+            const double angle = glm::length(rotVec);
+            if (std::isfinite(angle) && angle > 1e-9)
+                deltaWorld = glm::angleAxis(angle, rotVec / angle);
         }
         else
         {
-            const glm::dvec2 deltaCursor = glm::dvec2(cursorPosition) - state.startCursor;
-            const double projectedPx = glm::dot(deltaCursor, state.startScreenTangent);
-            const double radiusPx = std::max(static_cast<double>(state.screenLength), 1.0);
-            deltaTheta = projectedPx / radiusPx;
+            double deltaTheta = 0.0;
+            if (state.planarMode)
+            {
+                const auto v1Opt = intersectAxisPlane(*rayOpt, center, state.dragAxis);
+                if (!v1Opt)
+                    return state.lastTransform;
+                const glm::dvec3 v1 = glm::normalize(*v1Opt);
+                if (!state.hasPlaneReference)
+                {
+                    state.startPlaneVector = v1;
+                    state.hasPlaneReference = true;
+                    return state.lastTransform;
+                }
+                const double sinTerm = glm::dot(glm::cross(state.startPlaneVector, v1), state.dragAxis);
+                const double cosTerm = glm::dot(state.startPlaneVector, v1);
+                deltaTheta = std::atan2(sinTerm, cosTerm);
+            }
+            else
+            {
+                const glm::dvec2 deltaCursor = glm::dvec2(cursorPosition) - state.startCursor;
+                const double projectedPx = glm::dot(deltaCursor, state.startScreenTangent);
+                const double radiusPx = std::max(static_cast<double>(state.screenLength), 1.0);
+                deltaTheta = projectedPx / radiusPx;
+            }
+            if (!std::isfinite(deltaTheta))
+                return state.lastTransform;
+            deltaWorld = glm::angleAxis(deltaTheta, state.dragAxis);
         }
-        if (!std::isfinite(deltaTheta))
-            return state.lastTransform;
 
-        const glm::dquat q0 = glm::normalize(glm::dquat(state.startTransform.rotation()));
-        const glm::dquat deltaQuat = glm::angleAxis(deltaTheta, state.dragAxis);
-        const glm::quat rawRot(glm::normalize(deltaQuat * q0));
+        const glm::quat rawRot(glm::normalize(qParentInv * deltaWorld * qParent * q0));
         if (!std::isfinite(rawRot.w) || !std::isfinite(rawRot.x) || !std::isfinite(rawRot.y) ||
             !std::isfinite(rawRot.z))
             return state.lastTransform;

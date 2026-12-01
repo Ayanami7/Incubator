@@ -9,6 +9,7 @@
 
 #include "editor_app.h"
 #include "editor_controller.h"
+#include "editor_log_buffer.h"
 #include "viewport_debug_lines.h"
 #include "workspace.h"
 
@@ -77,7 +78,10 @@ namespace Incubator::Editor
 
         void materialPanel(Editor::EditorApp& app);
 
+        void consolePanel();
+
         EditorController controller_;
+        EditorLogBuffer logBuffer_{512};
         ExternalModelPicker pickExternalModel_;
         ScreenshotPathPicker pickScreenshotPath_;
         ViewportDebugOptions debugOptions_{};
@@ -85,9 +89,18 @@ namespace Incubator::Editor
         std::unordered_set<uint64_t> collapsedEntities_;
         bool viewportOpen_ = true;
         bool materialOpen_ = true;
+        bool consoleOpen_ = true;
+        bool consoleAutoScroll_ = true;
+        Log::Level consoleMinLevel_ = Log::Level::INFO;
+        uint64_t lastConsoleSequence_ = 0;
+        std::array<char, 128> consoleFilter_{};
         bool focusMaterialNextFrame_ = false;
         size_t selectedMaterialSlot_ = 0;
         Scene::EntityId lastMaterialEntity_;
+        Scene::EntityId rotationDraftEntity_;
+        glm::quat rotationDraftQuat_{1.0f, 0.0f, 0.0f, 0.0f};
+        glm::vec3 rotationDraftDegrees_{0.0f};
+        std::array<char, 128> outlineFilter_{};
         FileAction lastFileAction_ = FileAction::None;
     };
 

@@ -188,8 +188,9 @@ namespace
         session.run(
             {[&](auto& app) {
                  editor->initialize(app, "assets/scenes/shadows.json");
-                 // 本用例专测 ImGui 二维选中叠加层不改写离屏场景图，显式关闭 3D 选中包围盒线框。
+                 // 本用例专测 ImGui 二维选中叠加层不改写离屏场景图，显式关闭 3D 选中包围盒线框与选中轮廓描边。
                  editor->debugOptions().showSelectionBounds = false;
+                 editor->debugOptions().showSelectionOutline = false;
                  app.shadowSettings().enabled = true;
                  ASSERT_GE(app.scene().entities().size(), 2u);
                  target = app.scene().entities()[0].id;

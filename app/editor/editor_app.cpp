@@ -11,6 +11,9 @@
 #define GLFW_EXPOSE_NATIVE_WIN32
 #include <GLFW/glfw3native.h>
 #include <commdlg.h>
+#ifdef ERROR
+#undef ERROR
+#endif
 #include <imgui.h>
 
 #include <array>

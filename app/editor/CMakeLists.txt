@@ -5,6 +5,7 @@ set(TARGET_NAME Editor)
 set(EDITOR_HEADERS
     editor_app.h
     editor_controller.h
+    editor_log_buffer.h
     editor_scene.h
     editor_operations.h
     editor_selection.h
