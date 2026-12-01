@@ -3,6 +3,7 @@
 #include <glm/vec2.hpp>
 #include <glm/vec3.hpp>
 #include <optional>
+#include <span>
 #include <vector>
 
 #include "runtime/render/frame_input.h"
@@ -31,7 +32,7 @@ namespace Incubator::Editor
         Scale
     };
 
-    /// @brief Transform Gizmo 的参考坐标系（平移与旋转支持 World/Local，缩放始终使用局部轴）。
+    /// @brief Transform Gizmo 的参考坐标系，单选缩放沿实体局部轴，多选变换使用组轴。
     enum class GizmoSpace
     {
         World,
@@ -92,6 +93,26 @@ namespace Incubator::Editor
                                 Render::FrameExtent extent, const App::ViewportRegion& region,
                                 float screenLength = 90.0f, GizmoSpace space = GizmoSpace::World);
 
+    /// @brief 按选择顺序返回可见、父级可逆、且无已选祖先的实体。
+    std::vector<Scene::EntityId> filterTopLevelSelected(const Scene::Scene& scene,
+                                                        std::span<const Scene::EntityId> selection);
+
+    /// @brief 多选 Gizmo 锚定有效实体质心，Local 轴由主选中的世界旋转确定。
+    ProjectedGizmo projectGizmo(const Scene::Scene& scene, std::span<const Scene::EntityId> selection,
+                                Scene::EntityId primary, GizmoMode mode, Render::FrameExtent extent,
+                                const App::ViewportRegion& region, float screenLength = 90.0f,
+                                GizmoSpace space = GizmoSpace::World);
+
+    /// @brief 一次多选拖拽中固定的实体起始状态。
+    struct GizmoDragTarget
+    {
+        Scene::EntityId id;
+        Scene::Transform local;
+        glm::dvec3 worldPosition;
+        glm::dmat4 inverseParent;
+        glm::dquat parentRotation;
+    };
+
     /// @brief 单次 Gizmo 三轴/轨球拖拽交互的几何求解状态与锁定的起始基准。
     struct GizmoDragState
     {
@@ -117,6 +138,8 @@ namespace Incubator::Editor
         glm::dquat parentWorldRotation{1.0, 0.0, 0.0, 0.0};
         glm::dvec3 startCameraRight{1.0, 0.0, 0.0};
         glm::dvec3 startCameraUp{0.0, 1.0, 0.0};
+        std::vector<Scene::EntityId> groupSelection;
+        std::vector<GizmoDragTarget> groupTargets;
     };
 
     /// @brief 在屏幕逻辑坐标空间中执行 Gizmo 轴环与轨球 2D 命中测试。
@@ -150,6 +173,12 @@ namespace Incubator::Editor
                                   GizmoSpace space = GizmoSpace::World,
                                   const glm::dquat& parentWorldRotation = glm::dquat(1.0, 0.0, 0.0, 0.0)) noexcept;
 
+    /// @brief 从当前选择建立单实体或质心拖拽，记录有效实体的局部变换与父级状态。
+    GizmoDragState beginSelectionGizmoDrag(const Scene::Scene& scene, std::span<const Scene::EntityId> selection,
+                                            Scene::EntityId primary, GizmoMode mode, GizmoAxis axis,
+                                            Render::FrameExtent extent, const App::ViewportRegion& region,
+                                            glm::vec2 cursorPosition, GizmoSpace space);
+
     /// @brief 根据当前鼠标位置与相机求解 Gizmo 拖拽产生的新变换，支持鼠标跨出视口边界的非裁剪射线。
     /// @param state 可变拖拽状态，维护上一有效帧变换并在首帧缺失参考时补齐。
     /// @param camera 当前帧场景相机。
@@ -159,4 +188,8 @@ namespace Incubator::Editor
     /// @return 更新后的实体变换；当视线退化、平行或数值非有限时保持上一有效帧变换不变。
     Scene::Transform updateGizmoDrag(GizmoDragState& state, const Scene::Camera& camera, Render::FrameExtent extent,
                                      const App::ViewportRegion& region, glm::vec2 cursorPosition) noexcept;
+
+    /// @brief 把多选 Gizmo 的质心求解结果换算为各有效实体的局部变换。
+    std::vector<std::pair<Scene::EntityId, Scene::Transform>> groupGizmoTransforms(
+        const GizmoDragState& state, const Scene::Transform& pivotTransform);
 }  // namespace Incubator::Editor

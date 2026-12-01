@@ -371,6 +371,8 @@ namespace Incubator::Editor
 
         bool setVisible(Scene::Scene& scene, const std::array<float, 4>& clearColor, Scene::EntityId id, bool visible);
         bool setVisible(EditorApp& app, Scene::EntityId id, bool visible);
+        /// @brief 结束当前手势并统一变更全部选中实体的可见性。
+        bool setSelectedVisible(EditorApp& app, bool visible);
         /// @brief 先结算 Gizmo 与面板事务，再设置或解除实体的父级（保留局部变换）。
         bool setParent(Scene::Scene& scene, std::array<float, 4>& clearColor, Scene::EntityId id,
                        Scene::EntityId parent);
@@ -432,6 +434,8 @@ namespace Incubator::Editor
                                bool viewportVisible);
         void cancelInteraction(EditorApp& app);
 
+        /// @brief 返回聚焦使用的边界；多选时合并可见实体，并纳入无模型实体的位置。
+        std::optional<Math::Aabb> selectionFocusBounds(const Scene::Scene& scene) const;
         bool focusSelected(Scene::Scene& scene, Render::FrameExtent extent);
         bool focusSelected(EditorApp& app, Render::FrameExtent extent);
 

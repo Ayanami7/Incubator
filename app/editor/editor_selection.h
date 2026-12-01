@@ -85,13 +85,20 @@ namespace Incubator::Editor
         /// @brief 复制选中实体并选中新实体；无效选择不改变场景和选择。
         Scene::EntityId duplicate(Scene::Scene& scene)
         {
-            const auto* source = scene.find(primary_);
+            const auto id = duplicateEntity(scene, primary_);
+            if (id.valid())
+                select(id);
+            return id;
+        }
+        /// @brief 复制指定实体并按编辑器约定设置副本名称。
+        static Scene::EntityId duplicateEntity(Scene::Scene& scene, Scene::EntityId sourceId)
+        {
+            const auto* source = scene.find(sourceId);
             if (!source)
                 return {};
             auto name = source->name.empty() ? std::string("未命名 副本") : source->name + " 副本";
-            const auto id = scene.duplicateEntity(primary_);
+            const auto id = scene.duplicateEntity(sourceId);
             scene.setName(id, std::move(name));
-            select(id);
             return id;
         }
         void remove(Scene::Scene& scene)

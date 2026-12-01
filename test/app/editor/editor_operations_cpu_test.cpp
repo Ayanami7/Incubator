@@ -143,6 +143,103 @@ namespace
         EXPECT_EQ(operations.selected(), third);
     }
 
+    TEST(EditorOperationsHistoryTest, DuplicateSelectedReconnectsCopiesAndRestoresSelection)
+    {
+        Editor::EditorOperations operations;
+        Scene::Scene scene;
+        std::array<float, 4> color{};
+        const auto external = scene.createEntity();
+        const auto parent = scene.createEntity({}, Scene::Transform({1, 0, 0}), true, "Parent");
+        const auto child = scene.createEntity({}, Scene::Transform({0, 2, 0}), false, "Child");
+        ASSERT_TRUE(scene.setParent(parent, external));
+        ASSERT_TRUE(scene.setParent(child, parent));
+        const std::array originals{child, parent};
+        operations.selectMany(originals, child);
+
+        const auto childCopy = operations.duplicateSelected(scene, color);
+        ASSERT_TRUE(childCopy.valid());
+        const auto selected = operations.selectedEntities();
+        ASSERT_EQ(selected.size(), 2u);
+        EXPECT_EQ(selected.front(), childCopy);
+        const auto parentCopy = selected.back();
+        EXPECT_EQ(scene.find(childCopy)->parent, parentCopy);
+        EXPECT_EQ(scene.find(parentCopy)->parent, external);
+        EXPECT_FALSE(scene.find(childCopy)->visible);
+        EXPECT_EQ(scene.find(childCopy)->name, "Child 副本");
+        EXPECT_EQ(scene.find(childCopy)->transform.matrix(), scene.find(child)->transform.matrix());
+
+        ASSERT_TRUE(operations.undo(scene, color));
+        EXPECT_FALSE(operations.canUndo());
+        EXPECT_EQ(scene.entities().size(), 3u);
+        EXPECT_TRUE(std::ranges::equal(operations.selectedEntities(), originals));
+        ASSERT_TRUE(operations.redo(scene, color));
+        EXPECT_TRUE(std::ranges::equal(operations.selectedEntities(), std::array{childCopy, parentCopy}));
+        EXPECT_EQ(operations.selected(), childCopy);
+        EXPECT_EQ(scene.find(childCopy)->parent, parentCopy);
+    }
+
+    TEST(EditorOperationsHistoryTest, RemoveSelectedProtectsRemainingBranchesAndDeletesCompleteSubtrees)
+    {
+        Editor::EditorOperations operations;
+        Scene::Scene scene;
+        std::array<float, 4> color{};
+        const auto root = scene.createEntity();
+        const auto parent = scene.createEntity();
+        const auto child = scene.createEntity();
+        const auto leaf = scene.createEntity();
+        ASSERT_TRUE(scene.setParent(parent, root));
+        ASSERT_TRUE(scene.setParent(child, parent));
+        ASSERT_TRUE(scene.setParent(leaf, root));
+        const std::array partial{root, leaf, parent};
+        operations.selectMany(partial, root);
+        ASSERT_TRUE(operations.removeSelected(scene, color));
+        EXPECT_EQ(scene.find(leaf), nullptr);
+        EXPECT_EQ(scene.find(child)->parent, parent);
+        EXPECT_EQ(scene.find(parent)->parent, root);
+        EXPECT_TRUE(operations.messageError());
+        EXPECT_NE(operations.message().find("Kept 2"), std::string::npos);
+        EXPECT_TRUE(std::ranges::equal(operations.selectedEntities(), std::array{root, parent}));
+        EXPECT_FALSE(operations.removeSelected(scene, color));
+        ASSERT_TRUE(operations.undo(scene, color));
+        EXPECT_FALSE(operations.canUndo());
+        EXPECT_EQ(scene.find(leaf)->parent, root);
+        EXPECT_TRUE(std::ranges::equal(operations.selectedEntities(), partial));
+
+        const std::array whole{parent, leaf, root, child};
+        operations.selectMany(whole, child);
+        ASSERT_TRUE(operations.remove(scene, color));
+        EXPECT_TRUE(scene.entities().empty());
+        EXPECT_TRUE(operations.selectedEntities().empty());
+        ASSERT_TRUE(operations.undo(scene, color));
+        EXPECT_FALSE(operations.canUndo());
+        EXPECT_EQ(scene.find(parent)->parent, root);
+        EXPECT_EQ(scene.find(child)->parent, parent);
+        EXPECT_TRUE(std::ranges::equal(operations.selectedEntities(), whole));
+        EXPECT_EQ(operations.selected(), child);
+    }
+
+    TEST(EditorOperationsHistoryTest, SelectedVisibilityUsesOneUndoAndSkipsUnchangedValues)
+    {
+        Editor::EditorOperations operations;
+        Scene::Scene scene;
+        std::array<float, 4> color{};
+        const auto first = scene.createEntity();
+        const auto second = scene.createEntity({}, Scene::Transform{}, false);
+        const auto other = scene.createEntity();
+        operations.selectMany(std::array{first, second}, second);
+        EXPECT_TRUE(operations.setSelectedVisible(scene, color, false));
+        EXPECT_TRUE(operations.setSelectedVisible(scene, color, false));
+        EXPECT_FALSE(scene.find(first)->visible);
+        EXPECT_FALSE(scene.find(second)->visible);
+        EXPECT_TRUE(scene.find(other)->visible);
+        ASSERT_TRUE(operations.undo(scene, color));
+        EXPECT_FALSE(operations.canUndo());
+        EXPECT_TRUE(scene.find(first)->visible);
+        EXPECT_FALSE(scene.find(second)->visible);
+        EXPECT_TRUE(std::ranges::equal(operations.selectedEntities(), std::array{first, second}));
+        EXPECT_EQ(operations.selected(), second);
+    }
+
     TEST(EditorOperationsDirtyTest, CompositionTracksPersistentChangesAndIgnoresNoOps)
     {
         static_assert(!std::is_base_of_v<Editor::EditorSelection, Editor::EditorOperations>,

@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <filesystem>
+#include <unordered_map>
 #include <utility>
 
 #include "runtime/core/error/error.h"
@@ -169,7 +170,32 @@ namespace Incubator::Editor
 
     bool EditorOperations::setVisible(Scene::Scene& scene, const std::array<float, 4>& clearColor, bool visible)
     {
-        return setVisible(scene, clearColor, selection_.selected(), visible);
+        return setSelectedVisible(scene, clearColor, visible);
+    }
+
+    bool EditorOperations::setSelectedVisible(Scene::Scene& scene, const std::array<float, 4>& clearColor, bool visible)
+    {
+        const auto selected = selection_.selectedEntities();
+        bool found = false;
+        bool changes = false;
+        for (const auto id : selected)
+        {
+            if (const auto* entity = scene.find(id))
+            {
+                found = true;
+                changes |= entity->visible != visible;
+            }
+        }
+        if (!changes)
+            return found;
+        const bool ownsTransaction = !transaction_;
+        if (ownsTransaction)
+            beginTransaction(scene, clearColor);
+        for (const auto id : selected)
+            scene.setVisible(id, visible);
+        if (ownsTransaction)
+            commitTransaction(scene, clearColor);
+        return true;
     }
 
     bool EditorOperations::setVisible(Scene::Scene& scene, const std::array<float, 4>& clearColor, Scene::EntityId id,
@@ -348,38 +374,104 @@ namespace Incubator::Editor
 
     Scene::EntityId EditorOperations::duplicate(Scene::Scene& scene, const std::array<float, 4>& clearColor)
     {
+        return duplicateSelected(scene, clearColor);
+    }
+
+    Scene::EntityId EditorOperations::duplicateSelected(Scene::Scene& scene, const std::array<float, 4>& clearColor)
+    {
         commitTransaction(scene, clearColor);
-        const auto* source = scene.find(selection_.selected());
-        if (!source)
+        const auto selected = selection_.selectedEntities();
+        if (std::ranges::none_of(selected, [&](Scene::EntityId id) { return scene.find(id) != nullptr; }))
             return {};
         auto before = captureSnapshot(scene, clearColor, currentRevision_);
-        const auto id = selection_.duplicate(scene);
-        if (id.valid())
-            pushUndoSnapshot(std::move(before));
-        return id;
+        std::unordered_map<uint64_t, Scene::EntityId> copies;
+        std::vector<Scene::EntityId> copyIds;
+        Scene::EntityId primaryCopy;
+        for (const auto id : selected)
+        {
+            const auto copy = EditorSelection::duplicateEntity(scene, id);
+            if (!copy.valid())
+                continue;
+            copies.emplace(id.value(), copy);
+            copyIds.push_back(copy);
+            if (id == selection_.selected())
+                primaryCopy = copy;
+        }
+        for (const auto id : selected)
+        {
+            const auto copy = copies.find(id.value());
+            if (copy == copies.end())
+                continue;
+            const auto parentCopy = copies.find(scene.find(id)->parent.value());
+            if (parentCopy != copies.end())
+                scene.setParent(copy->second, parentCopy->second);
+        }
+        selection_.selectMany(copyIds, primaryCopy);
+        pushUndoSnapshot(std::move(before));
+        return selection_.selected();
     }
 
     bool EditorOperations::remove(Scene::Scene& scene, const std::array<float, 4>& clearColor)
     {
+        return removeSelected(scene, clearColor);
+    }
+
+    bool EditorOperations::removeSelected(Scene::Scene& scene, const std::array<float, 4>& clearColor)
+    {
         commitTransaction(scene, clearColor);
-        const auto* entity = scene.find(selection_.selected());
-        if (!entity)
-        {
-            selection_.remove(scene);
+        selection_.pruneMissing(scene);
+        const auto selected = selection_.selectedEntities();
+        if (selected.empty())
             return false;
-        }
-        if (scene.hasChildren(entity->id))
+
+        std::unordered_map<uint64_t, size_t> childCounts;
+        for (const auto id : selected)
+            childCounts.emplace(id.value(), 0);
+        for (const auto& entity : scene.entities())
         {
-            messageError_ = true;
-            message_ = fmt::format("Cannot delete '{}' (#{}): unparent or move children first",
-                                   entity->name.empty() ? "Unnamed" : entity->name, entity->id.value());
+            if (const auto parent = childCounts.find(entity.parent.value()); parent != childCounts.end())
+                ++parent->second;
+        }
+
+        // 只有未删除子级计数归零的节点才加入删除顺序。
+        std::vector<Scene::EntityId> order;
+        order.reserve(selected.size());
+        for (const auto id : selected)
+        {
+            if (childCounts.at(id.value()) == 0)
+                order.push_back(id);
+        }
+        for (size_t i = 0; i < order.size(); ++i)
+        {
+            const auto parentId = scene.find(order[i])->parent;
+            if (const auto parent = childCounts.find(parentId.value()); parent != childCounts.end() &&
+                --parent->second == 0)
+                order.push_back(parentId);
+        }
+
+        const size_t selectedCount = selected.size();
+        const size_t protectedCount = selectedCount - order.size();
+        if (!order.empty())
+        {
+            auto before = captureSnapshot(scene, clearColor, currentRevision_);
+            for (const auto id : order)
+                scene.destroyEntity(id);
+            selection_.pruneMissing(scene);
+            pushUndoSnapshot(std::move(before));
+        }
+        if (protectedCount && selectedCount == 1)
+        {
+            const auto* entity = scene.find(selection_.selected());
+            setStatus(fmt::format("Cannot delete '{}' (#{}): unparent or move children first",
+                                  entity->name.empty() ? "Unnamed" : entity->name, entity->id.value()), true);
+        }
+        else if (protectedCount)
+            setStatus(fmt::format("Deleted {}. Kept {} with remaining children", order.size(), protectedCount), true);
+        else
+            setStatus(fmt::format("Deleted {} selected", order.size()));
+        if (protectedCount)
             Log::Registry::get("editor").warn("{}", message_);
-            return false;
-        }
-        auto before = captureSnapshot(scene, clearColor, currentRevision_);
-        selection_.remove(scene);
-        pushUndoSnapshot(std::move(before));
-        return true;
+        return !order.empty();
     }
 
     bool EditorOperations::clear(Scene::Scene& scene, const std::array<float, 4>& clearColor)

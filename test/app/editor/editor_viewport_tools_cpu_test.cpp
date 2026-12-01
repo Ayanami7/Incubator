@@ -138,6 +138,87 @@ namespace
         EXPECT_EQ(Editor::entitiesInMarquee(scene, {800, 800}, region, center), (std::vector{child}));
     }
 
+    TEST(EditorGizmoTest, GroupFiltersSelectedAncestorsAndUsesPrimaryRotationForLocalAxes)
+    {
+        Scene::Scene scene;
+        scene.setCamera(Scene::Camera({0, 0, 6}));
+        const auto left = scene.createEntity({}, Scene::Transform({-2, 0, 0}));
+        const auto right = scene.createEntity({}, Scene::Transform({2, 0, 0}));
+        const auto rotation = glm::angleAxis(glm::half_pi<float>(), glm::vec3(0, 0, 1));
+        const auto child = scene.createEntity({}, Scene::Transform({0, 1, 0}, rotation));
+        ASSERT_TRUE(scene.setParent(child, left));
+        const auto rootRotation = glm::angleAxis(0.65f, glm::normalize(glm::vec3(1, 2, 3)));
+        const auto parentRotation = glm::angleAxis(0.42f, glm::normalize(glm::vec3(2, 1, 3)));
+        const auto singular = scene.createEntity({}, Scene::Transform({}, rootRotation, {0, 1, 1}));
+        const auto nestedParent = scene.createEntity({}, Scene::Transform({}, parentRotation));
+        const auto blocked = scene.createEntity();
+        ASSERT_TRUE(scene.setParent(nestedParent, singular));
+        ASSERT_TRUE(scene.setParent(blocked, nestedParent));
+        const auto hidden = scene.createEntity({}, Scene::Transform({123, 0, 0}), false);
+        const auto tinyParent = scene.createEntity({}, Scene::Transform({}, {1, 0, 0, 0}, glm::vec3(0.001f)));
+        const auto tinyChild = scene.createEntity();
+        ASSERT_TRUE(scene.setParent(tinyChild, tinyParent));
+        const std::array selection{child, right, blocked, hidden, left, tinyChild};
+        EXPECT_EQ(Editor::filterTopLevelSelected(scene, selection), (std::vector{right, left, tinyChild}));
+
+        const App::ViewportRegion region{{100, 50}, {800, 600}, true, true};
+        const Render::FrameExtent extent{800, 600};
+        for (const auto space : {Editor::GizmoSpace::World, Editor::GizmoSpace::Local})
+        {
+            const auto gizmo = Editor::projectGizmo(scene, selection, child, Editor::GizmoMode::Scale, extent,
+                                                    region, 90.0f, space);
+            ASSERT_TRUE(gizmo.visible);
+            EXPECT_EQ(gizmo.origin, glm::vec3(0));
+            const auto x = std::ranges::find_if(gizmo.segments, [](const auto& segment) {
+                return segment.axis == Editor::GizmoAxis::X;
+            });
+            ASSERT_NE(x, gizmo.segments.end());
+            const auto delta = x->segment.end - x->segment.start;
+            if (space == Editor::GizmoSpace::World)
+                EXPECT_GT(std::abs(delta.x), std::abs(delta.y));
+            else
+                EXPECT_GT(std::abs(delta.y), std::abs(delta.x));
+        }
+    }
+
+    TEST(EditorGizmoTest, GroupTransformsReenterParentSpaceAndPreserveMirroredScale)
+    {
+        Scene::Scene scene;
+        scene.setCamera(Scene::Camera({0, 0, 6}));
+        const auto rotation = glm::angleAxis(glm::half_pi<float>(), glm::vec3(0, 0, 1));
+        const auto parent = scene.createEntity({}, Scene::Transform({}, rotation, {2, 3, 1}));
+        const auto child = scene.createEntity({}, Scene::Transform({0, -1, 0}, {1, 0, 0, 0}, {1, -1, 1}));
+        ASSERT_TRUE(scene.setParent(child, parent));
+        const auto other = scene.createEntity({}, Scene::Transform({1, 0, 0}));
+        const std::array selection{child, other};
+        const App::ViewportRegion region{{0, 0}, {800, 600}, true, true};
+        const Render::FrameExtent extent{800, 600};
+
+        const auto translate = Editor::beginSelectionGizmoDrag(scene, selection, child, Editor::GizmoMode::Translate,
+            Editor::GizmoAxis::Y, extent, region, {550, 300}, Editor::GizmoSpace::World);
+        ASSERT_TRUE(translate.active);
+        auto pivot = translate.startTransform;
+        pivot.setPosition(pivot.position() + glm::vec3(0, 2, 0));
+        const auto translated = Editor::groupGizmoTransforms(translate, pivot);
+        ASSERT_EQ(translated.size(), 2u);
+        EXPECT_EQ(translated[0].first, child);
+        EXPECT_NEAR(translated[0].second.position().x, 1.0f, 1e-5f);
+        EXPECT_NEAR(translated[0].second.position().y, -1.0f, 1e-5f);
+        EXPECT_NEAR(translated[1].second.position().y, 2.0f, 1e-5f);
+
+        const auto scale = Editor::beginSelectionGizmoDrag(scene, selection, child, Editor::GizmoMode::Scale,
+            Editor::GizmoAxis::X, extent, region, {650, 300}, Editor::GizmoSpace::World);
+        ASSERT_TRUE(scale.active);
+        pivot = scale.startTransform;
+        pivot.setScale({2, 1, 1});
+        const auto scaled = Editor::groupGizmoTransforms(scale, pivot);
+        ASSERT_EQ(scaled.size(), 2u);
+        EXPECT_NEAR(scaled[0].second.position().y, -4.0f / 3.0f, 1e-5f);
+        EXPECT_NEAR(scaled[0].second.scale().y, -2.0f, 1e-5f);
+        EXPECT_NEAR(scaled[1].second.position().x, 0.0f, 1e-5f);
+        EXPECT_NEAR(scaled[1].second.scale().x, 2.0f, 1e-5f);
+    }
+
     TEST(EditorGizmoTest, ViewDepthConstantScreenScaleAndViewportAlignment)
     {
         Scene::Scene scene;

@@ -206,7 +206,6 @@ namespace Incubator::Editor
                 ImGui::TextWrapped("Select an object to edit.");
             ImGui::Separator();
             const float thirdWidth = std::max(40.0f, (availWidth - style.ItemSpacing.x * 2.0f) / 3.0f);
-            ImGui::BeginDisabled(controller_.selectedEntities().size() > 1);
             const auto gizmoModeButton = [&](const char* label, GizmoMode mode) {
                 const bool active = controller_.gizmoMode() == mode;
                 if (active)
@@ -224,30 +223,18 @@ namespace Incubator::Editor
             gizmoModeButton("Rotate (E)", GizmoMode::Rotate);
             ImGui::SameLine();
             gizmoModeButton("Scale (R)", GizmoMode::Scale);
-            ImGui::EndDisabled();
             if (const auto* selectedEntity = app.scene().find(controller_.selected());
-                controller_.selectedEntities().size() == 1 && selectedEntity && selectedEntity->parent.valid())
+                controller_.selectedEntities().size() == 1 && selectedEntity && selectedEntity->visible &&
+                selectedEntity->parent.valid() &&
+                filterTopLevelSelected(app.scene(), controller_.selectedEntities()).empty())
             {
-                if (controller_.gizmoMode() != GizmoMode::Translate)
-                {
-                    ImGui::TextColored(EditorTheme::mutedTextColor(),
-                                       "Child Gizmo: Translate only (world axes); use Properties for Rotate/Scale.");
-                }
-                else
-                {
-                    const auto parentWorld = app.scene().worldMatrix(selectedEntity->parent);
-                    const double det = parentWorld ? glm::determinant(glm::dmat3(*parentWorld)) : 0.0;
-                    if (!parentWorld || !std::isfinite(det) || std::abs(det) <= 1e-8)
-                    {
-                        ImGui::TextColored(EditorTheme::mutedTextColor(),
-                                           "Child Gizmo disabled: parent transform is singular.");
-                    }
-                }
+                ImGui::TextColored(EditorTheme::mutedTextColor(),
+                                   "Child Gizmo disabled: parent transform is singular.");
             }
         }
         if (ImGui::CollapsingHeader("View", ImGuiTreeNodeFlags_DefaultOpen))
         {
-            ImGui::BeginDisabled(controller_.selectedEntities().size() > 1);
+            ImGui::BeginDisabled(!controller_.selectionFocusBounds(app.scene()));
             if (ImGui::Button("Focus selected", {halfWidth, 0.0f}))
             {
                 const auto focusExtent = (controller_.lastExtent().width > 0 && controller_.lastExtent().height > 0)

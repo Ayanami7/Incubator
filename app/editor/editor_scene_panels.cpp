@@ -391,6 +391,16 @@ namespace Incubator::Editor
         ImGui::SameLine();
         if (ImGui::Button("Clear selection"))
             controller_.select(app, {});
+        if (ImGui::Button("Show selected"))
+            controller_.setSelectedVisible(app, true);
+        ImGui::SameLine();
+        if (ImGui::Button("Hide selected"))
+            controller_.setSelectedVisible(app, false);
+        if (ImGui::Button("Duplicate"))
+            controller_.duplicateSelected(app);
+        ImGui::SameLine();
+        if (ImGui::Button("Delete selected"))
+            controller_.deleteSelected(app);
         return true;
     }
 

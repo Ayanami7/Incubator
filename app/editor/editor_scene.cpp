@@ -331,8 +331,7 @@ namespace Incubator::Editor
             if (ImGui::MenuItem("Redo", "Ctrl+Y", false, controller_.canRedo()))
                 controller_.redo(app);
             ImGui::Separator();
-            const bool hasSelection = controller_.selectedEntities().size() == 1 &&
-                                      app.scene().find(controller_.selected()) != nullptr;
+            const bool hasSelection = !controller_.selectedEntities().empty();
             if (ImGui::MenuItem("Duplicate", "Ctrl+D", false, hasSelection))
                 controller_.duplicateSelected(app);
             if (ImGui::MenuItem("Delete", "Del", false, hasSelection))
@@ -424,10 +423,7 @@ namespace Incubator::Editor
             verticalSeparator();
 
             // 视图与阴影快捷组
-            const auto* selectedEntity = app.scene().find(controller_.selected());
-            const bool canFocus = controller_.selectedEntities().size() == 1 && selectedEntity &&
-                                  selectedEntity->model && selectedEntity->model->bounds();
-            ImGui::BeginDisabled(!canFocus);
+            ImGui::BeginDisabled(!controller_.selectionFocusBounds(app.scene()));
             if (ImGui::Button("Focus (F)"))
             {
                 const auto focusExtent = (controller_.lastExtent().width > 0 && controller_.lastExtent().height > 0)

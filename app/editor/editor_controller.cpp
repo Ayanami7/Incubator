@@ -480,11 +480,9 @@ namespace Incubator::Editor
 
     void EditorController::deleteSelected(Scene::Scene& scene, const std::array<float, 4>& clearColor)
     {
-        if (selectedEntities().size() > 1)
-            return;
         auto mutableColor = clearColor;
         cancelGizmoDrag(scene, mutableColor);
-        operations_.remove(scene, clearColor);
+        operations_.removeSelected(scene, clearColor);
         marqueeDrag_.reset();
     }
 
@@ -502,6 +500,13 @@ namespace Incubator::Editor
     bool EditorController::setVisible(EditorApp& app, Scene::EntityId id, bool visible)
     {
         return setVisible(app.scene(), app.clearColor(), id, visible);
+    }
+
+    bool EditorController::setSelectedVisible(EditorApp& app, bool visible)
+    {
+        cancelGizmoDrag(app.scene(), app.clearColor());
+        commitPanelTransactions(app);
+        return operations_.setSelectedVisible(app.scene(), app.clearColor(), visible);
     }
 
     bool EditorController::setParent(Scene::Scene& scene, std::array<float, 4>& clearColor, Scene::EntityId id,
@@ -631,11 +636,10 @@ namespace Incubator::Editor
 
     Scene::EntityId EditorController::duplicateSelected(Scene::Scene& scene, const std::array<float, 4>& clearColor)
     {
-        if (selectedEntities().size() > 1)
-            return {};
         auto mutableColor = clearColor;
         cancelGizmoDrag(scene, mutableColor);
-        return operations_.duplicate(scene, clearColor);
+        marqueeDrag_.reset();
+        return operations_.duplicateSelected(scene, clearColor);
     }
 
     Scene::EntityId EditorController::duplicateSelected(EditorApp& app)

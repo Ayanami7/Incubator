@@ -64,6 +64,8 @@ namespace Incubator::Editor
                       const Scene::Transform& transform = Scene::Transform{});
         bool rename(Scene::Scene& scene, const std::array<float, 4>& clearColor, std::string name);
         bool setVisible(Scene::Scene& scene, const std::array<float, 4>& clearColor, bool visible);
+        /// @brief 统一设置选中实体的可见性，有实际修改时记为一次编辑。
+        bool setSelectedVisible(Scene::Scene& scene, const std::array<float, 4>& clearColor, bool visible);
         bool setVisible(Scene::Scene& scene, const std::array<float, 4>& clearColor, Scene::EntityId id, bool visible);
         /// @brief 为选中实体切换模型准备着色模式，成功替换后压入一条撤销记录；失败保留原模型与历史。
         bool setEntityShading(Scene::Scene& scene, const std::array<float, 4>& clearColor, Render::ShadingMode shading);
@@ -79,7 +81,11 @@ namespace Incubator::Editor
                        Scene::EntityId parent);
         bool setTransform(Scene::Scene& scene, const std::array<float, 4>& clearColor, Scene::Transform transform);
         Scene::EntityId duplicate(Scene::Scene& scene, const std::array<float, 4>& clearColor);
+        /// @brief 复制选中集合并保持集合内父子关系，返回主选中的副本。
+        Scene::EntityId duplicateSelected(Scene::Scene& scene, const std::array<float, 4>& clearColor);
         bool remove(Scene::Scene& scene, const std::array<float, 4>& clearColor);
+        /// @brief 自底向上删除可删除的选中实体，保护仍有子级的实体。
+        bool removeSelected(Scene::Scene& scene, const std::array<float, 4>& clearColor);
         bool clear(Scene::Scene& scene, const std::array<float, 4>& clearColor);
         bool setLighting(Scene::Scene& scene, const std::array<float, 4>& clearColor, Render::Lighting lighting);
         bool setDisplay(Scene::Scene& scene, const std::array<float, 4>& clearColor, Render::DisplaySettings display);

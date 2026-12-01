@@ -4,6 +4,7 @@
 #include <array>
 #include <cmath>
 #include <glm/ext/scalar_constants.hpp>
+#include <glm/exponential.hpp>
 #include <glm/geometric.hpp>
 #include <glm/gtc/quaternion.hpp>
 #include <glm/mat4x4.hpp>
@@ -256,37 +257,84 @@ namespace Incubator::Editor
         return static_cast<float>(worldLength);
     }
 
-    ProjectedGizmo projectGizmo(const Scene::Scene& scene, Scene::EntityId selected, GizmoMode mode,
-                                Render::FrameExtent extent, const App::ViewportRegion& region, float screenLength,
-                                GizmoSpace space)
+    namespace
     {
-        const auto* entity = scene.find(selected);
-        if (!entity || !entity->visible || !isValidViewport(extent, region))
-            return {};
-
-        glm::dquat parentRotation(1.0, 0.0, 0.0, 0.0);
-        if (entity->parent.valid())
+        std::optional<glm::dmat4> gizmoParentMatrix(const Scene::Scene& scene, Scene::EntityId parent)
         {
-            const auto parentWorld = scene.worldMatrix(entity->parent);
+            if (!parent.valid())
+                return glm::dmat4(1);
+            const auto parentWorld = scene.worldMatrix(parent);
             if (!parentWorld)
-                return {};
+                return std::nullopt;
+            // 旋转矩阵累乘的舍入误差可能让零缩放父链得到非零行列式。
+            for (auto ancestor = parent; ancestor.valid();)
+            {
+                const auto* node = scene.find(ancestor);
+                const auto scale = node->transform.scale();
+                if (scale.x == 0.0f || scale.y == 0.0f || scale.z == 0.0f)
+                    return std::nullopt;
+                ancestor = node->parent;
+            }
             const double det = glm::determinant(glm::dmat3(*parentWorld));
-            if (!std::isfinite(det) || std::abs(det) <= 1e-8)
-                return {};
-            parentRotation = computeParentWorldRotation(scene, entity->parent);
+            if (!std::isfinite(det) || det == 0.0)
+                return std::nullopt;
+            return glm::dmat4(*parentWorld);
         }
 
-        const auto world = scene.worldMatrix(selected);
-        if (!world)
-            return {};
-        const glm::vec3 center((*world)[3]);
-        const auto worldLengthOpt = computeGizmoWorldLength(center, scene.camera(), extent, region, screenLength);
+        std::optional<GizmoDragTarget> gizmoTarget(const Scene::Scene& scene, Scene::EntityId id)
+        {
+            const auto* entity = scene.find(id);
+            if (!entity || !entity->visible)
+                return std::nullopt;
+            const auto parent = gizmoParentMatrix(scene, entity->parent);
+            if (!parent)
+                return std::nullopt;
+            const glm::dvec3 position(*parent * glm::dvec4(glm::dvec3(entity->transform.position()), 1));
+            if (!isFiniteVec3(glm::vec3(position)))
+                return std::nullopt;
+            return GizmoDragTarget{id, entity->transform, position, glm::inverse(*parent),
+                                   computeParentWorldRotation(scene, entity->parent)};
+        }
+
+        glm::dquat groupOrientation(const Scene::Scene& scene, Scene::EntityId primary, GizmoSpace space)
+        {
+            const auto* entity = scene.find(primary);
+            if (space == GizmoSpace::Local && entity)
+                return glm::normalize(computeParentWorldRotation(scene, entity->parent) *
+                                      glm::dquat(entity->transform.rotation()));
+            return glm::dquat(1, 0, 0, 0);
+        }
+    }  // namespace
+
+    std::vector<Scene::EntityId> filterTopLevelSelected(const Scene::Scene& scene,
+                                                        std::span<const Scene::EntityId> selection)
+    {
+        std::vector<Scene::EntityId> roots;
+        for (const auto id : selection)
+        {
+            const auto* entity = scene.find(id);
+            if (!entity || !entity->visible || !gizmoParentMatrix(scene, entity->parent))
+                continue;
+            auto ancestor = entity->parent;
+            while (ancestor.valid() && std::ranges::find(selection, ancestor) == selection.end())
+                ancestor = scene.find(ancestor)->parent;
+            if (!ancestor.valid())
+                roots.push_back(id);
+        }
+        return roots;
+    }
+
+    static ProjectedGizmo projectGizmoAt(const Scene::Camera& camera, const glm::vec3& center,
+                                          const glm::dquat& rotation, GizmoMode mode, Render::FrameExtent extent,
+                                          const App::ViewportRegion& region, float screenLength, GizmoSpace space)
+    {
+        const auto worldLengthOpt = computeGizmoWorldLength(center, camera, extent, region, screenLength);
         if (!worldLengthOpt)
             return {};
 
         const double worldLength = static_cast<double>(*worldLengthOpt);
         const glm::dvec3 origin(center);
-        const auto matrices = scene.camera().matrices(extent);
+        const auto matrices = camera.matrices(extent);
         const glm::dmat4 viewProjection = glm::dmat4(matrices.projection) * glm::dmat4(matrices.view);
 
         ProjectedGizmo result;
@@ -323,15 +371,13 @@ namespace Incubator::Editor
             {GizmoAxis::Z, {0.0, 0.0, 1.0}, {1.0, 0.0, 0.0}, {0.0, 1.0, 0.0}},
         }};
 
-        const glm::dquat entityWorldRotation =
-            glm::normalize(parentRotation * glm::normalize(glm::dquat(entity->transform.rotation())));
         if (mode == GizmoMode::Scale || space == GizmoSpace::Local)
         {
             for (auto& basis : bases)
             {
-                basis.dir = glm::normalize(entityWorldRotation * basis.dir);
-                basis.u = glm::normalize(entityWorldRotation * basis.u);
-                basis.v = glm::normalize(entityWorldRotation * basis.v);
+                basis.dir = glm::normalize(rotation * basis.dir);
+                basis.u = glm::normalize(rotation * basis.u);
+                basis.v = glm::normalize(rotation * basis.v);
             }
         }
 
@@ -386,12 +432,12 @@ namespace Incubator::Editor
             }
 
             // 绘制屏幕空间外环（绕视线轴旋转），并记录球面自由轨球命中半径。
-            const glm::dvec3 toCamera = glm::dvec3(scene.camera().position()) - origin;
+            const glm::dvec3 toCamera = glm::dvec3(camera.position()) - origin;
             const double toCameraLen = glm::length(toCamera);
             if (std::isfinite(toCameraLen) && toCameraLen > 1e-6)
             {
                 const glm::dvec3 viewAxis = toCamera / toCameraLen;
-                const glm::dquat camRot = glm::normalize(glm::dquat(scene.camera().rotation()));
+                const glm::dquat camRot = glm::normalize(glm::dquat(camera.rotation()));
                 glm::dvec3 viewU = camRot * glm::dvec3(1.0, 0.0, 0.0);
                 viewU = viewU - viewAxis * glm::dot(viewU, viewAxis);
                 const double viewULen = glm::length(viewU);
@@ -438,6 +484,54 @@ namespace Incubator::Editor
         }
 
         return result;
+    }
+
+    namespace
+    {
+        std::vector<GizmoDragTarget> groupTargets(const Scene::Scene& scene,
+                                                  std::span<const Scene::EntityId> selection)
+        {
+            std::vector<GizmoDragTarget> targets;
+            for (const auto id : filterTopLevelSelected(scene, selection))
+            {
+                if (const auto target = gizmoTarget(scene, id))
+                    targets.push_back(*target);
+            }
+            return targets;
+        }
+
+        glm::vec3 groupCenter(std::span<const GizmoDragTarget> targets)
+        {
+            glm::dvec3 center(0);
+            for (const auto& target : targets)
+                center += target.worldPosition;
+            return glm::vec3(center / static_cast<double>(targets.size()));
+        }
+    }  // namespace
+
+    ProjectedGizmo projectGizmo(const Scene::Scene& scene, Scene::EntityId selected, GizmoMode mode,
+                                Render::FrameExtent extent, const App::ViewportRegion& region, float screenLength,
+                                GizmoSpace space)
+    {
+        const auto target = gizmoTarget(scene, selected);
+        if (!target)
+            return {};
+        const auto rotation = glm::normalize(target->parentRotation * glm::dquat(target->local.rotation()));
+        return projectGizmoAt(scene.camera(), glm::vec3(target->worldPosition), rotation, mode, extent, region,
+                              screenLength, space);
+    }
+
+    ProjectedGizmo projectGizmo(const Scene::Scene& scene, std::span<const Scene::EntityId> selection,
+                                Scene::EntityId primary, GizmoMode mode, Render::FrameExtent extent,
+                                const App::ViewportRegion& region, float screenLength, GizmoSpace space)
+    {
+        if (selection.size() == 1)
+            return projectGizmo(scene, selection.front(), mode, extent, region, screenLength, space);
+        const auto targets = groupTargets(scene, selection);
+        if (targets.empty())
+            return {};
+        return projectGizmoAt(scene.camera(), groupCenter(targets), groupOrientation(scene, primary, space), mode,
+                              extent, region, screenLength, space);
     }
 
     GizmoAxis pickGizmoAxis(glm::vec2 cursorPosition, const ProjectedGizmo& gizmo, float tolerance) noexcept
@@ -600,6 +694,35 @@ namespace Incubator::Editor
         return state;
     }
 
+    GizmoDragState beginSelectionGizmoDrag(const Scene::Scene& scene, std::span<const Scene::EntityId> selection,
+                                            Scene::EntityId primary, GizmoMode mode, GizmoAxis axis,
+                                            Render::FrameExtent extent, const App::ViewportRegion& region,
+                                            glm::vec2 cursorPosition, GizmoSpace space)
+    {
+        if (selection.size() == 1)
+        {
+            const auto target = gizmoTarget(scene, selection.front());
+            if (!target)
+                return {};
+            return beginGizmoDrag(target->id, mode, axis, target->local, scene.camera(), extent, region, cursorPosition,
+                                  90.0f, glm::vec3(target->worldPosition), target->inverseParent, space,
+                                  target->parentRotation);
+        }
+        auto targets = groupTargets(scene, selection);
+        if (targets.empty())
+            return {};
+        // 用质心和单位缩放复用单实体的几何求解，组变换再分发到各有效实体。
+        const Scene::Transform pivot(groupCenter(targets), glm::quat(groupOrientation(scene, primary, space)));
+        auto drag = beginGizmoDrag(primary, mode, axis, pivot, scene.camera(), extent, region, cursorPosition,
+                                   90.0f, std::nullopt, glm::dmat4(1), space);
+        if (drag.active)
+        {
+            drag.groupSelection.assign(selection.begin(), selection.end());
+            drag.groupTargets = std::move(targets);
+        }
+        return drag;
+    }
+
     Scene::Transform updateGizmoDrag(GizmoDragState& state, const Scene::Camera& camera, Render::FrameExtent extent,
                                      const App::ViewportRegion& region, glm::vec2 cursorPosition) noexcept
     {
@@ -734,5 +857,56 @@ namespace Incubator::Editor
         state.lastTransform =
             Scene::Transform(state.startTransform.position(), newRot, state.startTransform.scale());
         return state.lastTransform;
+    }
+
+    std::vector<std::pair<Scene::EntityId, Scene::Transform>> groupGizmoTransforms(
+        const GizmoDragState& state, const Scene::Transform& pivotTransform)
+    {
+        std::vector<std::pair<Scene::EntityId, Scene::Transform>> transforms;
+        transforms.reserve(state.groupTargets.size());
+        const auto& start = state.startTransform;
+        const auto pivot = state.startWorldOrigin;
+        const glm::dvec3 translation = glm::dvec3(pivotTransform.position()) - pivot;
+        const auto rotation = glm::normalize(glm::dquat(pivotTransform.rotation()) *
+                                             glm::conjugate(glm::dquat(start.rotation())));
+        const auto component = static_cast<glm::length_t>(axisIndex(state.axis));
+        const double scale = state.mode == GizmoMode::Scale ? pivotTransform.scale()[component] : 1.0;
+        for (const auto& target : state.groupTargets)
+        {
+            auto local = target.local;
+            const auto offset = target.worldPosition - pivot;
+            auto worldPosition = target.worldPosition;
+            if (state.mode == GizmoMode::Translate)
+                worldPosition += translation;
+            else if (state.mode == GizmoMode::Rotate && pivotTransform.rotation() != start.rotation())
+            {
+                worldPosition = pivot + rotation * offset;
+                const auto parent = target.parentRotation;
+                local.setRotation(glm::quat(glm::conjugate(parent) * rotation * parent *
+                                            glm::dquat(local.rotation())));
+            }
+            else if (state.mode == GizmoMode::Scale && scale != 1.0)
+            {
+                worldPosition += state.dragAxis * (glm::dot(offset, state.dragAxis) * (scale - 1.0));
+                // 保留实体自身旋转，用沿 Gizmo 轴伸缩后的局部基向量长度更新各缩放分量。
+                const auto worldRotation = target.parentRotation * glm::dquat(local.rotation());
+                const auto axis = glm::conjugate(glm::normalize(worldRotation)) * state.dragAxis;
+                const auto parallel = axis * axis;
+                const auto lengths = glm::sqrt(glm::max(glm::dvec3(0), (1.0 - parallel) + parallel * scale * scale));
+                const auto localScale = glm::vec3(glm::dvec3(local.scale()) * lengths);
+                if (!isFiniteVec3(localScale))
+                    return {};
+                local.setScale(localScale);
+            }
+            if (worldPosition != target.worldPosition)
+            {
+                const glm::vec3 position(target.inverseParent * glm::dvec4(worldPosition, 1));
+                if (!isFiniteVec3(position))
+                    return {};
+                local.setPosition(position);
+            }
+            transforms.emplace_back(target.id, local);
+        }
+        return transforms;
     }
 }  // namespace Incubator::Editor

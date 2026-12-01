@@ -122,19 +122,40 @@ namespace Incubator::Editor
         cancelInteraction(app.scene(), app.clearColor(), windowUnavailable, viewportVisible);
     }
 
+    std::optional<Math::Aabb> EditorController::selectionFocusBounds(const Scene::Scene& scene) const
+    {
+        const auto ids = selectedEntities();
+        const bool multiple = ids.size() > 1;
+        std::optional<Math::Aabb> merged;
+        for (const auto id : ids)
+        {
+            const auto* entity = scene.find(id);
+            if (!entity || (multiple && !entity->visible))
+                continue;
+            const auto world = scene.worldMatrix(id);
+            if (!world)
+                continue;
+            std::optional<Math::Aabb> bounds;
+            if (entity->model && entity->model->bounds())
+                bounds = entity->model->bounds()->transformed(*world);
+            else if (multiple && !entity->model)
+            {
+                const glm::vec3 position((*world)[3]);
+                if (std::isfinite(position.x) && std::isfinite(position.y) && std::isfinite(position.z))
+                    bounds = Math::Aabb{position, position};
+            }
+            if (bounds && merged)
+                merged->merge(*bounds);
+            else if (bounds)
+                merged = bounds;
+        }
+        return merged;
+    }
+
     bool EditorController::focusSelected(Scene::Scene& scene, Render::FrameExtent extent)
     {
-        if (selectedEntities().size() != 1)
-            return false;
-        const auto* entity = scene.find(operations_.selected());
-        if (!entity || !entity->model || !entity->model->bounds())
-            return false;
-        const auto world = scene.worldMatrix(entity->id);
-        if (!world)
-            return false;
-        const auto bounds = entity->model->bounds()->transformed(*world);
         auto camera = scene.camera();
-        if (!orbit_.focus(camera, bounds, extent))
+        if (!orbit_.focus(camera, selectionFocusBounds(scene), extent))
             return false;
         scene.setCamera(camera);
         return true;
@@ -169,7 +190,11 @@ namespace Incubator::Editor
 
         if (gizmoDrag_.active)
         {
-            if (selectedEntities().size() != 1 || gizmoDrag_.entity != selected() || !scene.find(gizmoDrag_.entity))
+            const bool group = !gizmoDrag_.groupTargets.empty();
+            const bool matching = group ? std::ranges::equal(selectedEntities(), gizmoDrag_.groupSelection) &&
+                std::ranges::all_of(gizmoDrag_.groupTargets, [&](const auto& target) { return scene.find(target.id); })
+                : selectedEntities().size() == 1;
+            if (!matching || gizmoDrag_.entity != selected() || !scene.find(gizmoDrag_.entity))
             {
                 cancelGizmoDrag(scene, clearColor);
                 return;
@@ -178,16 +203,23 @@ namespace Incubator::Editor
             if (uiInput.select.down)
             {
                 const auto updated = updateGizmoDrag(gizmoDrag_, camera, extent, region, cursorScreenPos);
-                operations_.setTransform(scene, clearColor, updated);
+                if (group)
+                {
+                    for (const auto& [id, transform] : groupGizmoTransforms(gizmoDrag_, updated))
+                        scene.setTransform(id, transform);
+                }
+                else
+                    operations_.setTransform(scene, clearColor, updated);
             }
             if (uiInput.select.released || !uiInput.select.down)
             {
                 gizmoDrag_ = {};
                 operations_.commitTransaction(scene, clearColor);
-                if (!cameraGesture && !uiInput.captureMouse && selectedEntities().size() == 1)
+                if (!cameraGesture && !uiInput.captureMouse)
                 {
                     const auto gizmo =
-                        projectGizmo(scene, operations_.selected(), gizmoMode_, extent, region, 90.0f, gizmoSpace_);
+                        projectGizmo(scene, selectedEntities(), selected(), gizmoMode_, extent, region, 90.0f,
+                                     gizmoSpace_);
                     hoveredGizmoAxis_ = pickGizmoAxis(cursorScreenPos, gizmo);
                 }
                 else
@@ -199,11 +231,11 @@ namespace Incubator::Editor
             return;
         }
 
-        if (!cameraGesture && !uiInput.captureMouse && selectedEntities().size() == 1 &&
+        if (!cameraGesture && !uiInput.captureMouse &&
             (!marqueeDrag_ || !marqueeDrag_->active))
         {
             const auto gizmo =
-                projectGizmo(scene, operations_.selected(), gizmoMode_, extent, region, 90.0f, gizmoSpace_);
+                projectGizmo(scene, selectedEntities(), selected(), gizmoMode_, extent, region, 90.0f, gizmoSpace_);
             hoveredGizmoAxis_ = pickGizmoAxis(cursorScreenPos, gizmo);
         }
         else
@@ -216,57 +248,13 @@ namespace Incubator::Editor
             marqueeDrag_.reset();
             if (hoveredGizmoAxis_ != GizmoAxis::None)
             {
-                if (const auto* entity = scene.find(operations_.selected()))
+                auto drag = beginSelectionGizmoDrag(scene, selectedEntities(), selected(), gizmoMode_,
+                                                    hoveredGizmoAxis_, extent, region, cursorScreenPos, gizmoSpace_);
+                if (drag.active)
                 {
-                    bool canDrag = true;
-                    std::optional<glm::vec3> worldOrigin;
-                    glm::dmat4 inverseParentWorld(1.0);
-                    glm::dquat parentWorldRotation(1.0, 0.0, 0.0, 0.0);
-                    if (entity->parent.valid())
-                    {
-                        const auto parentWorld = scene.worldMatrix(entity->parent);
-                        const auto entityWorld = scene.worldMatrix(entity->id);
-                        if (!parentWorld || !entityWorld)
-                        {
-                            canDrag = false;
-                        }
-                        else
-                        {
-                            const double det = glm::determinant(glm::dmat3(*parentWorld));
-                            if (!std::isfinite(det) || std::abs(det) <= 1e-8)
-                            {
-                                canDrag = false;
-                            }
-                            else
-                            {
-                                worldOrigin = glm::vec3((*entityWorld)[3]);
-                                inverseParentWorld = glm::inverse(glm::dmat4(*parentWorld));
-                                Scene::EntityId cursor = entity->parent;
-                                const size_t limit = scene.entities().size();
-                                for (size_t step = 0; cursor.valid() && step < limit; ++step)
-                                {
-                                    const auto* node = scene.find(cursor);
-                                    if (!node)
-                                        break;
-                                    parentWorldRotation =
-                                        glm::normalize(glm::dquat(node->transform.rotation()) * parentWorldRotation);
-                                    cursor = node->parent;
-                                }
-                            }
-                        }
-                    }
-                    const auto drag = canDrag
-                                          ? beginGizmoDrag(operations_.selected(), gizmoMode_, hoveredGizmoAxis_,
-                                                           entity->transform, camera, extent, region, cursorScreenPos,
-                                                           90.0f, worldOrigin, inverseParentWorld, gizmoSpace_,
-                                                           parentWorldRotation)
-                                          : GizmoDragState{};
-                    if (drag.active)
-                    {
-                        commitPanelTransactions(scene, clearColor);
-                        operations_.beginTransaction(scene, clearColor);
-                        gizmoDrag_ = drag;
-                    }
+                    commitPanelTransactions(scene, clearColor);
+                    operations_.beginTransaction(scene, clearColor);
+                    gizmoDrag_ = std::move(drag);
                 }
             }
             else
@@ -448,8 +436,8 @@ namespace Incubator::Editor
             overlay.marqueeRect = marqueeRect(region);
 
         const auto boxSegments = projectSelectionBoxes(scene, selectedEntities(), extent, region);
-        const auto gizmo = projectGizmo(scene, selectedEntities().size() == 1 ? selected() : Scene::EntityId{},
-                                        gizmoMode_, extent, region, 90.0f, gizmoSpace_);
+        const auto gizmo = projectGizmo(scene, selectedEntities(), selected(), gizmoMode_, extent, region, 90.0f,
+                                        gizmoSpace_);
         if (boxSegments.empty() && gizmo.segments.empty())
             return overlay;
 

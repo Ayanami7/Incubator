@@ -63,8 +63,6 @@ namespace
         controller.selectInOutliner(scene, clearColor, last, visible, true, false);
         EXPECT_TRUE(std::ranges::equal(controller.selectedEntities(), std::array{first, last}));
         EXPECT_EQ(controller.selected(), last);
-        EXPECT_FALSE(controller.duplicateSelected(scene, clearColor).valid());
-        controller.deleteSelected(scene, clearColor);
         EXPECT_EQ(scene.entities().size(), 4u);
         EXPECT_FALSE(controller.isDirty());
 
@@ -249,6 +247,142 @@ namespace
         EXPECT_TRUE(controller.canUndo());
         EXPECT_TRUE(controller.undo(scene, clearColor));
         EXPECT_FLOAT_EQ(scene.find(id)->transform.position().x, 0.0f);
+    }
+
+    TEST(EditorControllerTest, MultiEntityGizmoDragsRootsOnceAndRollsBackOnFocusLoss)
+    {
+        const Render::FrameExtent extent{800, 600};
+        const App::ViewportRegion region{{100, 50}, {800, 600}, true, true};
+        for (const auto mode : {Editor::GizmoMode::Translate, Editor::GizmoMode::Rotate, Editor::GizmoMode::Scale})
+        {
+            SCOPED_TRACE(static_cast<int>(mode));
+            Scene::Scene scene;
+            scene.setCamera(Scene::Camera({0, 0, 6}));
+            std::array<float, 4> color{};
+            Editor::EditorController controller;
+            const auto left = scene.createEntity({}, Scene::Transform({-1, 0, 0}));
+            const auto right = scene.createEntity({}, Scene::Transform({1, 0, 0}));
+            const auto child = scene.createEntity({}, Scene::Transform({0, 1, 0}));
+            ASSERT_TRUE(scene.setParent(child, left));
+            const std::array selection{child, right, left};
+            controller.operations().selectMany(selection, child);
+            controller.setGizmoMode(mode);
+            const auto axis = mode == Editor::GizmoMode::Rotate ? Editor::GizmoAxis::Z : Editor::GizmoAxis::X;
+            const auto gizmo = Editor::projectGizmo(scene, selection, child, mode, extent, region);
+            ASSERT_TRUE(gizmo.visible);
+            EXPECT_EQ(gizmo.origin, glm::vec3(0));
+            const auto mid = [](const auto& item) { return (item.segment.start + item.segment.end) * 0.5f; };
+            const auto handle = std::ranges::find_if(gizmo.segments, [&](const auto& segment) {
+                return segment.axis == axis && Editor::pickGizmoAxis(mid(segment), gizmo) == axis;
+            });
+            ASSERT_NE(handle, gizmo.segments.end());
+            const auto start = mid(*handle);
+            const auto radial = start - gizmo.screenOrigin;
+            const auto end = mode == Editor::GizmoMode::Rotate
+                                 ? gizmo.screenOrigin + glm::vec2(radial.y, -radial.x)
+                                 : start + glm::vec2(60, 0);
+            const auto step = [&](glm::vec2 cursor, Input::ButtonState button) {
+                App::UiInput input{};
+                input.position = {cursor.x - region.origin.x, cursor.y - region.origin.y};
+                input.select = button;
+                controller.input(scene, color, extent, region, region.size, input, 6.0f);
+            };
+            const auto startChild = scene.find(child)->transform.matrix();
+            const auto worldPosition = [&](Scene::EntityId id) { return glm::vec3((*scene.worldMatrix(id))[3]); };
+            step(start, {true, true, false});
+            ASSERT_TRUE(controller.gizmoDragging());
+            step(end, {true, false, false});
+            EXPECT_FALSE(controller.canUndo());
+            EXPECT_EQ(scene.find(child)->transform.matrix(), startChild);
+            const auto leftEdited = scene.find(left)->transform;
+            const auto rightPos = worldPosition(right);
+            const auto childPos = worldPosition(child);
+            if (mode == Editor::GizmoMode::Translate)
+            {
+                EXPECT_GT(leftEdited.position().x, -0.8f);
+                EXPECT_NEAR(rightPos.x - leftEdited.position().x, 2.0f, 1e-4f);
+                EXPECT_NEAR(childPos.x, leftEdited.position().x, 1e-4f);
+            }
+            else if (mode == Editor::GizmoMode::Rotate)
+            {
+                EXPECT_NEAR(leftEdited.position().x, 0.0f, 1e-4f);
+                EXPECT_NEAR(leftEdited.position().y, -1.0f, 1e-4f);
+                EXPECT_NEAR(rightPos.y, 1.0f, 1e-4f);
+                EXPECT_NEAR(childPos.x, -1.0f, 1e-4f);
+                EXPECT_NEAR(childPos.y, -1.0f, 1e-4f);
+            }
+            else
+            {
+                EXPECT_GT(leftEdited.scale().x, 1.2f);
+                EXPECT_NEAR(leftEdited.position().x, -leftEdited.scale().x, 1e-4f);
+                EXPECT_NEAR(rightPos.x, leftEdited.scale().x, 1e-4f);
+                EXPECT_NEAR(childPos.x, leftEdited.position().x, 1e-4f);
+                EXPECT_NEAR(childPos.y, 1.0f, 1e-4f);
+            }
+            step(end, {false, false, true});
+            ASSERT_TRUE(controller.undo(scene, color));
+            EXPECT_FALSE(controller.canUndo());
+            EXPECT_EQ(worldPosition(left), glm::vec3(-1, 0, 0));
+            EXPECT_EQ(worldPosition(right), glm::vec3(1, 0, 0));
+            EXPECT_EQ(worldPosition(child), glm::vec3(-1, 1, 0));
+            ASSERT_TRUE(controller.redo(scene, color));
+            EXPECT_EQ(scene.find(left)->transform.matrix(), leftEdited.matrix());
+            ASSERT_TRUE(controller.undo(scene, color));
+
+            step(start, {true, true, false});
+            ASSERT_TRUE(controller.gizmoDragging());
+            step(end, {true, false, false});
+            EXPECT_EQ(worldPosition(right), rightPos);
+            controller.cancelInteraction(scene, color, true, true);
+            EXPECT_FALSE(controller.gizmoDragging());
+            EXPECT_FALSE(controller.canUndo());
+            EXPECT_EQ(worldPosition(left), glm::vec3(-1, 0, 0));
+            EXPECT_EQ(worldPosition(right), glm::vec3(1, 0, 0));
+            EXPECT_EQ(worldPosition(child), glm::vec3(-1, 1, 0));
+            EXPECT_TRUE(std::ranges::equal(controller.selectedEntities(), selection));
+        }
+    }
+
+    TEST(EditorControllerTest, SelectionFocusMergesVisibleWorldBoundsAndShortcutsEditTheGroup)
+    {
+        Scene::Scene scene;
+        scene.setCamera(Scene::Camera({0, 0, 6}));
+        std::array<float, 4> color{};
+        Editor::EditorController controller;
+        const auto left = scene.createEntity({}, Scene::Transform({-4, -1, 0}));
+        const auto right = scene.createEntity({}, Scene::Transform({6, 4, -2}));
+        ASSERT_TRUE(scene.setParent(right, left));
+        const auto hidden = scene.createEntity({}, Scene::Transform({900, 0, 0}), false);
+        controller.operations().selectMany(std::array{left, right, hidden}, right);
+        const auto bounds = controller.selectionFocusBounds(scene);
+        ASSERT_TRUE(bounds);
+        EXPECT_EQ(bounds->min, glm::vec3(-4, -1, -2));
+        EXPECT_EQ(bounds->max, glm::vec3(2, 3, 0));
+        const Render::FrameExtent extent{800, 600};
+        ASSERT_TRUE(controller.focusSelected(scene, extent));
+        EXPECT_FLOAT_EQ(scene.camera().position().x, -1.0f);
+        EXPECT_FLOAT_EQ(scene.camera().position().y, 1.0f);
+        const auto matrices = scene.camera().matrices(extent);
+        for (const auto id : {left, right})
+        {
+            const auto clip = matrices.projection * matrices.view * (*scene.worldMatrix(id))[3];
+            EXPECT_LT(std::abs(clip.x), clip.w);
+            EXPECT_LT(std::abs(clip.y), clip.w);
+        }
+
+        Editor::ShortcutInput shortcut{};
+        shortcut.focused = true;
+        shortcut.keyCtrl = shortcut.dPressed = true;
+        controller.handleShortcuts(scene, color, shortcut);
+        ASSERT_EQ(scene.entities().size(), 6u);
+        ASSERT_EQ(controller.selectedEntities().size(), 3u);
+        EXPECT_NE(controller.selected(), right);
+        shortcut.keyCtrl = shortcut.dPressed = false;
+        shortcut.deletePressed = true;
+        controller.handleShortcuts(scene, color, shortcut);
+        EXPECT_EQ(scene.entities().size(), 3u);
+        EXPECT_TRUE(controller.selectedEntities().empty());
+        EXPECT_EQ(scene.find(right)->parent, left);
     }
 
     TEST(EditorControllerTest, RefreshSceneFilesDiscoversSortedJsonAndFailsSilently)
