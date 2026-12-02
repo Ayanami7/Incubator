@@ -175,10 +175,9 @@ namespace Incubator::Editor
                 }
                 else
                 {
-                    const std::string_view currentInput(controller_.pathBufferData().data());
                     for (const auto& entry : files)
                     {
-                        const bool isSelected = currentInput == entry;
+                        const bool isSelected = std::string_view(controller_.pathBufferData().data()) == entry;
                         if (ImGui::Selectable(entry.c_str(), isSelected, ImGuiSelectableFlags_AllowDoubleClick))
                         {
                             controller_.operationPath(entry);

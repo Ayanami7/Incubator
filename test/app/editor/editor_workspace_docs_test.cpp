@@ -398,16 +398,29 @@ namespace
                          Editor::EditorController untitled;
                          untitled.initialize(app, "");
                          untitled.requestOpen(app);
-                         untitled.select(app.scene().entities().front().id);
+                         const auto untitledEntity = app.scene().entities().front().id;
+                         untitled.select(untitledEntity);
                          ASSERT_TRUE(untitled.operations().rename(app.scene(), app.clearColor(), "save as first"));
                          untitled.operationPath(target);
                          EXPECT_FALSE(untitled.confirmFileAction(app));
                          untitled.resolveUnsavedSave(app);
                          ASSERT_EQ(untitled.fileAction(), Editor::FileAction::SaveAs);
                          EXPECT_EQ(untitled.pathBufferData().front(), '\0');
+                         untitled.operationPath("missing-save-directory/saved-before-opening.json");
+                         EXPECT_FALSE(untitled.confirmFileAction(app));
+                         EXPECT_TRUE(untitled.messageError());
+                         EXPECT_EQ(untitled.fileAction(), Editor::FileAction::SaveAs);
+                         EXPECT_EQ(untitled.pendingAction(), Editor::PendingAction::Open);
+                         EXPECT_TRUE(untitled.pendingSaveAs());
+                         EXPECT_TRUE(untitled.isDirty());
+                         EXPECT_TRUE(untitled.canUndo());
+                         ASSERT_NE(app.scene().find(untitledEntity), nullptr);
+                         EXPECT_EQ(app.scene().find(untitledEntity)->name, "save as first");
+
                          untitled.operationPath("saved-before-opening.json");
                          ASSERT_TRUE(untitled.confirmFileAction(app));
                          EXPECT_EQ(untitled.scenePath(), target);
+                         EXPECT_EQ(untitled.pendingAction(), Editor::PendingAction::None);
                          EXPECT_EQ(Scene::readScene(app.fileIO(), "saved-before-opening.json").entities.front().name,
                                    "save as first");
                          done = true;

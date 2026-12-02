@@ -413,16 +413,15 @@ namespace Incubator::Editor
         if (fileAction_ != FileAction::SaveAs)
             return false;
         const std::string path(scenePath_.data());
-        const bool success = save(scene, clearColor, fileIO, path);
-        if (success)
-            cancelFileAction();
+        if (!save(scene, clearColor, fileIO, path))
+            return false;
+        cancelFileAction();
         if (pendingSaveAs_)
         {
-            if (success)
-                executePendingAction(scene, clearColor);
+            executePendingAction(scene, clearColor);
             cancelPendingAction();
         }
-        return success;
+        return true;
     }
 
     bool EditorController::confirmFileAction(EditorApp& app)
