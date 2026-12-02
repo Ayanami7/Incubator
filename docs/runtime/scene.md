@@ -113,7 +113,7 @@ Scene 只暴露只读实体视图，状态修改通过其 ID 接口，输入 Tra
 
 `1.3` 版本在 `lighting` 下增加 `localLights` 数组（`type` 为 `"point"`/`"spot"`，含 `enabled`、`position`、`direction`、`color`、`intensity`、`range`、`innerConeAngle`、`outerConeAngle`），在 `display` 下支持 `toneMapping: "aces"` 以及 `skyboxEnabled`、`bloomEnabled`、`bloomThreshold`、`bloomIntensity`。JSON v1 的 `name` 为可选字符串，旧文件缺省时为空；新文件保存所有实体的名称。非字符串、非法 UTF-8 或内嵌 NUL 会导致读取失败。
 
-`1.4` 在 `display` 下增加 `environmentPath`、`ssaoEnabled`、`ssaoRadius`、`ssaoBias` 和 `ssaoIntensity`，在 `lighting.localLights[]` 下增加布尔值 `castShadow`。缺省值分别为空串、`false`、`0.5`、`0.025`、`1.0` 和 `false`，旧版本读取时采用这些值。场景环境路径按资产根内的相对 UTF-8 虚拟路径规范化，空串选择内置棚拍环境。SSAO 半径、偏移和强度分别限于 `[0.05, 5]`、`[0, 0.5]` 和 `[0, 4]`。
+`1.4` 在 `display` 下增加 `environmentPath`、`ssaoEnabled`、`ssaoRadius`、`ssaoBias` 和 `ssaoIntensity`，在 `lighting.localLights[]` 下增加布尔值 `castShadow`。缺省值分别为空串、`false`、`0.5`、`0.025`、`1.0` 和 `false`，旧版本读取时采用这些值。场景环境路径按资产根内的相对 UTF-8 虚拟路径规范化，空串选择内置棚拍环境。SSAO 半径、偏移和强度分别限于 `[0.05, 5]`、`[0, 0.5]` 和 `[0, 4]`。只有聚光灯使用 `castShadow` 投射阴影。级联混合比例、聚光灯阴影分辨率、线框与调试辅助线由编辑会话管理。
 
 字段在对应版本契约下校验，`model` 可为 `null`；四元数顺序为 xyzw，FOV 使用弧度。枚举区分大小写：
 `mipMode` 为 `baseLevel/fullChain`，min/mag 过滤为 `nearest/linear`，mip 过滤为

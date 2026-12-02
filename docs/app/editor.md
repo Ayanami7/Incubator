@@ -218,7 +218,9 @@ Camera 与实体状态提取场景并合成 UI。视口关闭、折叠或没有�
 
 `Properties → View` 中的 `FXAA`（`##fxaa`）经 `EditorApp::fxaaEnabled()`（由 `AppSession` 持有）控制独立视口的固定质量 LDR FXAA，默认关闭。颜色处理顺序为线性 HDR 主场景（含可选天空盒与 3D 调试辅助线）→ 可选 HDR Bloom → 显示 Pass（曝光、`Off` / `Reinhard` / `ACES Filmic` 色调映射与 sRGB 编码）→ 可选 FXAA → ImGui（界面、文字、选中框与 Gizmo）；开关在 UI 阶段切换，本帧布局、图像注册与提交继续共用 `SceneOutput` 内已记录的状态，改动从下一有效视口帧生效。首次在有效视口帧启用时，按需经 `ShaderResource` 路由加载并准备 `shaders/fxaa.frag.spv`（关闭状态及 Demo 不加载），随即释放 CPU 持有；切换不改变场景文件、脏状态或历史栈。
 
-`Properties → View → IBL`（`##ibl`）控制 PBR 环境光照预览。启用 IBL 或场景 `Skybox` 时，应用按需加载所选环境。`Environment (HDRI)` 列出 Assets 当前目录的 `.hdr` 文件，`Restore studio` 清空场景路径并选择内置棚拍环境。自定义环境读取或预计算失败时使用棚拍环境，同一路径持续选中期间只尝试一次。环境路径和 SSAO 参数保存到场景，可撤销和重做。
+`Properties → View → IBL`（`##ibl`）控制本会话的 PBR 环境光照预览。启用 IBL 或场景 `Skybox` 时，应用按需加载所选环境。先在 Assets 中进入 HDRI 所在目录，再到 `Properties → Scene settings` 的 `Environment (HDRI)` 选择 `.hdr` 文件。`Restore studio` 清空场景路径并选择内置棚拍环境。自定义环境读取或预计算失败时使用棚拍环境，同一路径持续选中期间只尝试一次。
+
+在 `Scene settings` 中启用 `SSAO` 后，可调节 `SSAO radius`、`SSAO bias` 和 `SSAO intensity`。环境路径与 SSAO 设置随场景保存，可撤销和重做。连续拖动同一组参数会合并成一步撤销。
 
 聚光灯的 `Cast shadow` 随场景保存，按灯光列表顺序最多四盏有效聚光灯投射阴影。`Spot shadow size` 提供 `256`、`512`、`1024`、`2048` 四档分辨率，作为会话预览参数。
 

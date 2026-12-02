@@ -10,7 +10,7 @@ Render 是 IncubatorRuntime 中的 Function 层模块，负责把应用准备的
 - Windows、单窗口、主线程录制；上传和绘制使用同一图形队列。
 - GPU 内存采用 Vulkan 原生逐 Buffer/Image 分配；当前不引入 VMA 或自研显存池。
 
-设备最低要求包括 Vulkan loader/设备 API 1.3、GLFW 所需 Surface 实例扩展、设备扩展 `VK_KHR_swapchain`、`dynamicRendering` 与 `synchronization2` feature、图形/呈现队列，以及深度附件格式（`D32_SFLOAT` / `D16_UNORM`）和 HDR 离屏目标格式（`R16G16B16A16_SFLOAT`）。设备是否可用由这些能力共同决定，不能只检查 API 版本。`VK_KHR_get_surface_capabilities2`、`VK_EXT_surface_maintenance1` 与 `VK_EXT_swapchain_maintenance1` / `swapchainMaintenance1` 为可选能力：驱动支持时自动启用以使用呈现 Fence，不支持（如部分核显驱动）时优雅回退。
+设备最低要求包括 Vulkan loader/设备 API 1.3、GLFW 所需 Surface 实例扩展、设备扩展 `VK_KHR_swapchain`、`dynamicRendering` 与 `synchronization2` feature、图形/呈现队列、可采样的深度附件格式（`D32_SFLOAT` / `D16_UNORM`）和 HDR 离屏目标格式（`R16G16B16A16_SFLOAT`）。`VK_KHR_get_surface_capabilities2`、`VK_EXT_surface_maintenance1` 与 `VK_EXT_swapchain_maintenance1` / `swapchainMaintenance1` 为呈现 Fence 的可选能力。`fillModeNonSolid` 为线框预览的可选能力。
 
 调用方在初始化时选择验证模式 `Disabled`、`Optional` 或 `Required`，公共 Renderer 默认采用 `Disabled`。`Optional` 在缺少 Khronos Validation Layer 或 `VK_EXT_debug_utils` 时记录告警并继续；`Required` 缺少任一组件时初始化失败。
 
@@ -385,7 +385,7 @@ Scene 实体共享准备结果，`Scene::extractSceneFrame` 将实体整体变�
 
 `prepareIblResources` 可安装预计算结果或内置棚拍 Cubemap，并复用 `studio_brdf_lut.ktx`。
 替换时等待所有在途帧槽完成，更新帧槽描述符及最大粗糙度 LOD，再释放旧环境的保活引用。
-天空盒采样预过滤 Cubemap 的第 0 级，PBR 按粗糙度采样预过滤链。
+天空盒采样预过滤 Cubemap 的第 0 级，PBR 按粗糙度采样预过滤链。内置棚拍环境与自定义环境的选择及加载失败回退由 AppSession 处理。[Editor 环境操作](../app/editor.md#独立场景视口)
 
 ## 独立场景目标
 

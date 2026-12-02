@@ -1019,6 +1019,103 @@ namespace
         cleanValidation();
     }
 
+    TEST_F(EditorRenderWiringTest, CustomHdriShadowsAndPostprocessSurviveWireframeRoundTripUnderValidation)
+    {
+        copyShowcaseModels();
+        const auto bytes = makeHdrFixture({192, 0, 0, 128}, {192, 0, 0, 128});
+        {
+            std::ofstream out("assets/combined.hdr", std::ios::binary);
+            out.write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
+            ASSERT_TRUE(out.good());
+        }
+
+        {
+            Editor::EditorApp session(options(false, 1024, 768));
+            Editor::EditorScene editor;
+            Render::CapturedViewportImage filled;
+            int frame = 0;
+            session.run(
+                {[&](auto& app) {
+                     editor.initialize(app, "assets/scenes/shadows.json");
+                     ASSERT_FALSE(app.scene().entities().empty());
+                     editor.debugOptions() = {false, false, false, false, false};
+                     ASSERT_TRUE(editor.controller().setEnvironmentPath(app, "combined.hdr"));
+
+                     auto lighting = app.scene().lighting();
+                     Render::LocalLight spot;
+                     spot.type = Render::LocalLightType::Spot;
+                     spot.castShadow = true;
+                     lighting.localLights.push_back(spot);
+                     ASSERT_TRUE(editor.controller().setLighting(app, std::move(lighting)));
+
+                     auto display = app.scene().display();
+                     display.skyboxEnabled = true;
+                     display.ssaoEnabled = true;
+                     display.bloomEnabled = true;
+                     display.bloomThreshold = 0.5f;
+                     display.toneMapping = Render::ToneMappingMode::AcesFilmic;
+                     ASSERT_TRUE(editor.controller().setDisplay(app, display));
+                     app.iblEnabled() = true;
+                     app.fxaaEnabled() = true;
+                     auto& shadows = app.shadowSettings();
+                     shadows.enabled = true;
+                     shadows.cascadeCount = 3u;
+                     shadows.cascadeBlendRatio = 0.25f;
+                 },
+                 [&](auto& app, const auto&) {
+                     // 等待停靠布局及两个帧槽稳定，每次切换后让两个帧槽都提交新状态。
+                     if (++frame < 6 || frame % 2 != 0)
+                         return;
+                     const auto pixels = app.renderer().captureLastSceneViewport();
+                     if (!pixels)
+                     {
+                         ADD_FAILURE() << "Missing combined viewport capture at frame " << frame;
+                         app.requestExit();
+                         return;
+                     }
+                     const auto& extent = pixels->extent;
+                     EXPECT_EQ(extent, app.sceneExtent());
+                     EXPECT_GT(extent.width, 0u);
+                     EXPECT_GT(extent.height, 0u);
+                     EXPECT_EQ(pixels->rgba8.size(), static_cast<size_t>(extent.width) * extent.height * 4u);
+                     constexpr double filledTolerance = 0.01;
+                     if (frame == 6)
+                     {
+                         ASSERT_GE(pixels->rgba8.size(), 4u);
+                         EXPECT_GT(pixels->rgba8[0], 180u);
+                         EXPECT_EQ(pixels->rgba8[1], 0u);
+                         EXPECT_EQ(pixels->rgba8[2], 0u);
+                         filled = *pixels;
+                         app.wireframeEnabled() = true;
+                     }
+                     else
+                     {
+                         ASSERT_EQ(extent, filled.extent);
+                         ASSERT_EQ(pixels->rgba8.size(), filled.rgba8.size());
+                         // 允许填充帧有少量舍入差异，线框应使平均颜色变化明显大于该差异。
+                         size_t distance = 0;
+                         for (size_t i = 0; i < pixels->rgba8.size(); ++i)
+                             distance += std::abs(int(pixels->rgba8[i]) - int(filled.rgba8[i]));
+                         const double meanDifference = static_cast<double>(distance) / pixels->rgba8.size();
+                         if (frame == 8 && app.renderer().wireframeSupported())
+                             EXPECT_GT(meanDifference, 1.0);
+                         else
+                             EXPECT_LT(meanDifference, filledTolerance);
+                         app.wireframeEnabled() = false;
+                         if (frame == 10)
+                             app.requestExit();
+                     }
+                 },
+                 [&](auto& app) { editor.ui(app); },
+                 [&](auto& app) { editor.controller().cancelInteraction(app); },
+                 [&](auto& app, auto extent, const auto& input) { editor.input(app, extent, input); },
+                 [&](auto& app) { editor.layout(app); },
+                 [&](auto& app) { editor.controller().requestClose(app); }});
+            EXPECT_EQ(frame, 10);
+        }
+        cleanValidation();
+    }
+
     TEST_F(EditorRenderWiringTest, StudioIblViewCheckboxDefaultOffLazyLoadSameFrameOutputAndCleanDocumentUnderValidation)
     {
         copyShowcaseModels();

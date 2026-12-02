@@ -69,7 +69,8 @@ src/runtime/resource/
 ShaderLoader 复用共享的 `Loader::readSpirv` 二进制入口，不引入 Vulkan 依赖。ResourceManager 管理 ShaderResource 的 CPU 载荷；Renderer 在 `prepareSceneResources` 中复制字载荷，用于首次创建及交换链兼容 Pipeline 重建。ResourceManager 释放 CPU 对象不触发 Vulkan 资源销毁。
 
 TextureLoader 经 FileIO 完整读取并在内存解码 PNG/JPEG，TextureResource 拥有固定 sRGB RGBA8 像素。
-Radiance RGBE HDR 和受支持的浮点 KTX1 加载为线性 RGBA16F 的 FloatTextureResource。
+Radiance RGBE HDR 和受支持的浮点 KTX1 加载为线性 RGBA16F 的 `FloatTextureResource`。
+`.hdr` 支持 `-Y +X` 行序的原始 RGBE 和逐通道 RLE，输出单级 2D 纹理。每边最多 4096 像素，输入和解码后的像素载荷各限 64 MiB。解码拒绝损坏数据和非有限值，并将有限分量钳制到 `[0, 65504]`，alpha 固定为 1。[TextureLoader 支持范围](./loader/texture_loader.md#radiance-hdr-解码范围)
 应用将其借给 `Renderer::createTexture` 同步上传，调用成功后可 release 到零；GPU Texture 与在途资源由 Render
 独立持有。资产源构造时捕获绝对根，默认 cwd/assets，读取本身不依赖后续 cwd。
 
