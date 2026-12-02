@@ -5,6 +5,7 @@
 #include <vector>
 
 #include "runtime/core/error/error.h"
+#include "runtime/core/utils/utf8.h"
 #include "runtime/platform/fileio/fileio.h"
 
 namespace Incubator::Editor
@@ -124,7 +125,8 @@ namespace Incubator::Editor
         auto handle =
             fileIO.open(path, FileIO::OpenMode::Write | FileIO::OpenMode::Create | FileIO::OpenMode::Truncate);
         if (!handle)
-            throw Error::Exception(Error::Code::IO, fmt::format("Cannot open screenshot file '{}' for writing", path.string()));
+            throw Error::Exception(Error::Code::IO, fmt::format("Cannot open screenshot file '{}' for writing",
+                                                                Utils::Utf8::toUtf8String(path)));
         size_t written = 0;
         while (written < png.size())
         {

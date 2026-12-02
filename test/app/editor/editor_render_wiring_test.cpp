@@ -1450,7 +1450,8 @@ namespace
             Editor::EditorScene editor;
             int step = 0;
             bool done = false;
-            const fs::path pngPath = "editor-viewport-screenshot-test.png";
+            constexpr std::string_view pngName = "视口截图-🚀.png";
+            const auto pngPath = Utils::Utf8::toFsPath(pngName);
             fs::remove(pngPath);
 
             session.run(
@@ -1521,12 +1522,13 @@ namespace
                          {
                              ASSERT_TRUE(editor.exportScreenshot(app, pngPath)) << editor.controller().message();
                              ASSERT_TRUE(fs::exists(pngPath));
+                             EXPECT_FALSE(editor.controller().messageError());
+                             EXPECT_NE(editor.controller().message().find(pngName), std::string::npos);
                              auto io = FileIO::createPlatformFileIO();
                              Resource::AssetSource cwdSource(*io, fs::current_path());
                              Resource::TextureLoader loader(cwdSource);
                              const auto loaded = loader.load(
-                                 Resource::ResourceId::fromPath(Resource::ResourceType::TEXTURE, pngPath.string()),
-                                 pngPath.string());
+                                 Resource::ResourceId::fromPath(Resource::ResourceType::TEXTURE, pngName), pngName);
                              const auto* tex = dynamic_cast<const Resource::TextureResource*>(loaded.get());
                              ASSERT_NE(tex, nullptr);
                              EXPECT_EQ(tex->width(), app.sceneExtent().width);
@@ -1542,6 +1544,12 @@ namespace
                                  }
                              }
                              EXPECT_TRUE(hasVariance);
+
+                             const auto missingPath = "missing-screenshot-directory" / pngPath;
+                             EXPECT_FALSE(editor.exportScreenshot(app, missingPath));
+                             EXPECT_TRUE(editor.controller().messageError());
+                             EXPECT_NE(editor.controller().message().find(pngName), std::string::npos);
+                             EXPECT_TRUE(app.isOpen());
 
                              // 验证 Undo 连续恢复 Display 与局部光源并保持工作区可保存。
                              ASSERT_TRUE(editor.controller().undo(app));

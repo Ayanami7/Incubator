@@ -17,6 +17,7 @@
 #include "app/common/viewport.h"
 #include "editor_theme.h"
 #include "runtime/core/error/error.h"
+#include "runtime/core/utils/utf8.h"
 #include "runtime/model/prepared_model.h"
 #include "runtime/scene/scene_frame.h"
 #include "viewport_screenshot.h"
@@ -52,7 +53,8 @@ namespace Incubator::Editor
                 return false;
             }
             writeRgba8Png(app.fileIO(), path, captured->extent.width, captured->extent.height, captured->rgba8);
-            controller_.operations().setStatus(fmt::format("Exported viewport PNG to '{}'", path.filename().string()));
+            controller_.operations().setStatus(
+                fmt::format("Exported viewport PNG to '{}'", Utils::Utf8::toUtf8String(path.filename())));
             return true;
         }
         catch (const Error::Exception& e)

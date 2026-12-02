@@ -205,7 +205,7 @@ namespace Incubator::Editor
                 return;
             }
             hoveredGizmoAxis_ = gizmoDrag_.axis;
-            if (uiInput.select.down)
+            if (uiInput.select.down || uiInput.select.released)
             {
                 const auto updated = updateGizmoDrag(gizmoDrag_, camera, extent, region, cursorScreenPos,
                                                      snapSettings_, uiInput.keyCtrl);

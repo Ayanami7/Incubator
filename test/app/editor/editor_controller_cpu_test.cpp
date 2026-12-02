@@ -239,6 +239,7 @@ namespace
         dragInput.select = {true, false, false};
         controller.input(scene, clearColor, extent, region, {1280.0, 720.0}, dragInput);
         EXPECT_GT(scene.find(id)->transform.position().x, 0.2f);
+        const auto movedPosition = scene.find(id)->transform.position();
 
         App::UiInput releaseInput = dragInput;
         releaseInput.select = {false, false, true};
@@ -247,6 +248,16 @@ namespace
         EXPECT_TRUE(controller.canUndo());
         EXPECT_TRUE(controller.undo(scene, clearColor));
         EXPECT_FLOAT_EQ(scene.find(id)->transform.position().x, 0.0f);
+
+        // 光标移动与松键合在一个输入批次时，仍提交相同变换和一步撤销。
+        controller.input(scene, clearColor, extent, region, {1280.0, 720.0}, pressInput);
+        ASSERT_TRUE(controller.gizmoDragging());
+        controller.input(scene, clearColor, extent, region, {1280.0, 720.0}, releaseInput);
+        EXPECT_FALSE(controller.gizmoDragging());
+        EXPECT_EQ(scene.find(id)->transform.position(), movedPosition);
+        ASSERT_TRUE(controller.undo(scene, clearColor));
+        EXPECT_FLOAT_EQ(scene.find(id)->transform.position().x, 0.0f);
+        EXPECT_FALSE(controller.canUndo());
     }
 
     TEST(EditorControllerTest, MultiEntityGizmoDragsRootsOnceAndRollsBackOnFocusLoss)

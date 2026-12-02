@@ -355,6 +355,8 @@ namespace
                              ASSERT_TRUE(lock);
                              controller.resolveUnsavedSave(app);
                              EXPECT_TRUE(controller.messageError());
+                             EXPECT_EQ(controller.pendingAction(), Editor::PendingAction::Open);
+                             EXPECT_EQ(controller.fileAction(), Editor::FileAction::None);
                              EXPECT_EQ(controller.scenePath(), source);
                              ASSERT_NE(app.scene().find(active), nullptr);
                              EXPECT_EQ(app.scene().find(active)->name, "edit after discard");
@@ -364,15 +366,12 @@ namespace
                          EXPECT_EQ(Scene::encodeScene(Scene::readScene(app.fileIO(), source)),
                                    Scene::encodeScene(before));
 
-                         controller.requestOpen(app);
-                         controller.discardPendingAction(app);
-                         ASSERT_TRUE(rename("edit saved before opening"));
-                         chooseTarget();
                          controller.resolveUnsavedSave(app);
                          EXPECT_EQ(controller.scenePath(), target);
+                         EXPECT_EQ(controller.pendingAction(), Editor::PendingAction::None);
                          EXPECT_FALSE(controller.canUndo());
                          EXPECT_EQ(Scene::readScene(app.fileIO(), source).entities.front().name,
-                                   "edit saved before opening");
+                                   "edit after discard");
 
                          ASSERT_TRUE(controller.load(app, source));
                          active = app.scene().entities().front().id;
@@ -382,7 +381,7 @@ namespace
                          controller.discardPendingAction(app);
                          EXPECT_EQ(controller.scenePath(), target);
                          EXPECT_EQ(Scene::readScene(app.fileIO(), source).entities.front().name,
-                                   "edit saved before opening");
+                                   "edit after discard");
 
                          ASSERT_TRUE(controller.load(app, source));
                          active = app.scene().entities().front().id;

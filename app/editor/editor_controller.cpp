@@ -324,8 +324,9 @@ namespace Incubator::Editor
     {
         if (!operations_.currentFile().empty())
         {
-            if (save(scene, clearColor, fileIO))
-                executePendingAction(scene, clearColor);
+            if (!save(scene, clearColor, fileIO))
+                return false;
+            executePendingAction(scene, clearColor);
             cancelPendingAction();
             return exitRequested_;
         }
