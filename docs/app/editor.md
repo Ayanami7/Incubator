@@ -129,7 +129,10 @@ GLB 按单文件复制，模型及贴图从该文件内读取。
 普通变换仍可撤销和重做，文档脏状态沿用原修订号。连续编辑事务会阻止重载。
 若资源仍被 CPU 持有、文件读取失败或现有材质覆盖与新模型不兼容，Editor 会显示原因并保留当前模型与历史。
 
-保存包含所有实体（包括隐藏和无模型实体）、模型来源与准备配置、Camera、Lighting（方向主光与最多 16 盏 `localLights`）、Display（`toneMapping`、`exposureEv`、`skyboxEnabled`、`bloomEnabled`、`bloomThreshold`、`bloomIntensity`）和背景，并按实际用到的特性自动选择 `1.1`、`1.2` 或 `1.3` 格式写出。加载成功后替换场景、清除选择并同步相机控制器；失败时显示错误并保留原场景。保存覆盖文件，打开后的写入失败可能留下部分文件。
+保存包含所有实体（包括隐藏和无模型实体）、模型来源与准备配置、Camera、Lighting（方向主光与最多 16 盏 `localLights`）、
+Display（`toneMapping`、`exposureEv`、`skyboxEnabled`、`bloomEnabled`、`bloomThreshold`、`bloomIntensity`、HDRI 路径和 SSAO 设置）和背景。
+场景按实际使用的特性选择 `1.1` 至 `1.4` 格式写出。自定义 HDRI 路径非空、任一 SSAO 设置偏离默认值，或任一局部光的 `castShadow` 为 `true` 时，写出 `1.4`。
+加载成功后替换场景、清除选择并同步相机控制器；失败时显示错误并保留原场景。保存覆盖文件，打开后的写入失败可能留下部分文件。
 
 保存成功后当前文件关联更新为目标文件；待操作路径单独保存，编辑它不改变当前文件，取消或失败也不改变关联。
 多个场景使用不同文件路径分别保存，一次只打开一个 Scene。相对保存路径按 cwd 解析；
@@ -218,7 +221,7 @@ Camera 与实体状态提取场景并合成 UI。视口关闭、折叠或没有�
 
 `Properties → View` 中的 `FXAA`（`##fxaa`）经 `EditorApp::fxaaEnabled()`（由 `AppSession` 持有）控制独立视口的固定质量 LDR FXAA，默认关闭。颜色处理顺序为线性 HDR 主场景（含可选天空盒与 3D 调试辅助线）→ 可选 HDR Bloom → 显示 Pass（曝光、`Off` / `Reinhard` / `ACES Filmic` 色调映射与 sRGB 编码）→ 可选 FXAA → ImGui（界面、文字、选中框与 Gizmo）；开关在 UI 阶段切换，本帧布局、图像注册与提交继续共用 `SceneOutput` 内已记录的状态，改动从下一有效视口帧生效。首次在有效视口帧启用时，按需经 `ShaderResource` 路由加载并准备 `shaders/fxaa.frag.spv`（关闭状态及 Demo 不加载），随即释放 CPU 持有；切换不改变场景文件、脏状态或历史栈。
 
-`Properties → View → IBL`（`##ibl`）控制本会话的 PBR 环境光照预览。启用 IBL 或场景 `Skybox` 时，应用按需加载所选环境。先在 Assets 中进入 HDRI 所在目录，再到 `Properties → Scene settings` 的 `Environment (HDRI)` 选择 `.hdr` 文件。`Restore studio` 清空场景路径并选择内置棚拍环境。自定义环境读取或预计算失败时使用棚拍环境，同一路径持续选中期间只尝试一次。
+`Properties → View → IBL`（`##ibl`）控制本会话的 PBR 环境光照预览。启用 IBL 或场景 `Skybox` 时，应用按需加载所选环境。先在 Assets 中进入 HDRI 所在目录，再到 `Properties → Scene settings` 的 `Environment (HDRI)` 选择 `.hdr` 文件。`Restore studio` 清空场景路径并选择内置棚拍环境。自定义环境读取或预计算失败时使用棚拍环境，持续选中同一路径时只尝试一次。补齐或修复 HDRI 后，重新打开引用该路径的场景即可再次尝试加载。
 
 在 `Scene settings` 中启用 `SSAO` 后，可调节 `SSAO radius`、`SSAO bias` 和 `SSAO intensity`。环境路径与 SSAO 设置随场景保存，可撤销和重做。连续拖动同一组参数会合并成一步撤销。
 

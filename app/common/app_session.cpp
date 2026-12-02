@@ -138,6 +138,13 @@ namespace Incubator::App
         requireOpen();
         if (!scene)
             throw Error::Exception(Error::Code::CONFIG, name_ + " requires a Scene");
+
+        // 重开场景时允许失败的 HDRI 重试，并复用已加载的同路径环境。
+        const auto& environmentPath = scene->environmentPath();
+        if (requestedEnvironmentPath_ && *requestedEnvironmentPath_ == environmentPath &&
+            activeEnvironmentPath_ != environmentPath)
+            requestedEnvironmentPath_.reset();
+
         scene_ = std::move(scene);
         sceneChanged_ = true;
     }

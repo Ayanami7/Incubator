@@ -932,11 +932,12 @@ namespace
         cleanValidation();
     }
 
-    TEST_F(EditorRenderWiringTest, CustomHdriSwitchesSkyboxAndMissingEnvironmentFallsBackOnce)
+    TEST_F(EditorRenderWiringTest, CustomHdriSwitchesSkyboxAndRecoversMissingEnvironmentOnReopen)
     {
         copyShowcaseModels();
         constexpr std::string_view custom = "warm.hdr";
         constexpr std::string_view missing = "missing-environment.hdr";
+        constexpr std::string_view scenePath = "hdri-reopen.json";
         const auto bytes = makeHdrFixture({192, 0, 0, 128}, {192, 0, 0, 128});
         {
             std::ofstream out("assets/warm.hdr", std::ios::binary);
@@ -951,6 +952,7 @@ namespace
             Editor::EditorApp session(options(false, 1024, 768));
             Editor::EditorScene editor;
             std::vector<uint8_t> studio;
+            std::vector<uint8_t> warm;
             Render::FrameExtent studioExtent{};
             int frames = 0;
             int step = 0;
@@ -991,15 +993,27 @@ namespace
                          EXPECT_EQ(pixels->rgba8[1], 0u);
                          EXPECT_EQ(pixels->rgba8[2], 0u);
                          EXPECT_NE(pixels->rgba8, studio);
+                         warm = pixels->rgba8;
                          EXPECT_TRUE(editor.controller().setEnvironmentPath(app, missing));
+                         ASSERT_TRUE(editor.controller().save(app, scenePath));
                      }
-                     else
+                     else if (step <= 5)
                      {
                          EXPECT_EQ(pixels->extent, studioExtent);
                          EXPECT_EQ(pixels->rgba8, studio);
                          EXPECT_EQ(app.scene().environmentPath(), missing);
                          if (step == 5)
-                             app.requestExit();
+                         {
+                             ASSERT_TRUE(std::filesystem::copy_file("assets/warm.hdr", "assets/missing-environment.hdr"));
+                             ASSERT_TRUE(editor.controller().load(app, scenePath));
+                         }
+                     }
+                     else
+                     {
+                         EXPECT_EQ(app.scene().environmentPath(), missing);
+                         EXPECT_EQ(pixels->extent, studioExtent);
+                         EXPECT_EQ(pixels->rgba8, warm);
+                         app.requestExit();
                      }
                      ++step;
                  },
@@ -1008,7 +1022,7 @@ namespace
                  [&](auto& app, auto extent, const auto& input) { editor.input(app, extent, input); },
                  [&](auto& app) { editor.layout(app); },
                  [&](auto& app) { editor.controller().requestClose(app); }});
-            EXPECT_EQ(step, 6);
+            EXPECT_EQ(step, 7);
         }
         Log::Registry::removeSink(sink);
         const auto messages = logs.str();
