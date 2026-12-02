@@ -193,6 +193,69 @@ namespace
         expectCleanValidation();
     }
 
+    TEST_F(VulkanShadowTest, CascadeBlendInterpolatesVisibilityAndPreservesZeroRatioHardSwitch)
+    {
+        auto window = createWindow();
+        SceneAssets assets;
+        {
+            Renderer renderer(*window, RendererValidationMode::Required);
+            renderer.prepareSceneResources(*assets.vertex, *assets.fragment);
+            const auto shadow = Resource::ResourceManager::instance().hold<Resource::ShaderResource>(
+                Resource::ResourceType::SHADER, "shaders/shadow.vert.spv");
+            ASSERT_TRUE(shadow);
+            renderer.prepareShadowResources(*shadow.get<Resource::ShaderResource>());
+
+            const auto plane = createLitPlane(renderer);
+            MaterialDesc desc{renderer.createTexture(Resource::TextureResource({}, 1, 1, {255, 255, 255, 255}))};
+            desc.shading = ShadingMode::Lambert;
+            const auto material = renderer.createMaterial(desc);
+            const std::array receiver{DrawItem{plane, material, glm::mat4(1)}};
+            const std::array caster{DrawItem{plane, material, glm::translate(glm::mat4(1), {0, 0, 0.3f})}};
+            constexpr FrameExtent extent{64, 64};
+            constexpr size_t center = 32u * extent.width + 32u;
+            auto frame = controlledFrame(extent, receiver);
+            frame.lighting = {{0, 0, -1}, {1, 1, 1}, 1.0f, 0.0f};
+            frame.shadowDraws = caster;
+            ShadowSettings settings;
+            settings.enabled = true;
+            settings.resolution = 512u;
+            settings.maxDistance = 10.0f;
+            frame.shadow = makeShadowFrame(settings, frame.lighting.direction);
+            ASSERT_TRUE(frame.shadow);
+            auto layerOne = frame.shadow->viewProjection;
+            // 第一级联包含遮挡体，第二级联的光源近面裁掉遮挡体，两个级联均覆盖接收面。
+            layerOne[2][2] = -1.0f;
+            layerOne[3][2] = 0.2f;
+            const auto pixelAt = [&](float viewDepth) {
+                frame.camera.view[3][2] = -viewDepth;
+                return captureHdr(renderer, frame).at(center)[0];
+            };
+            const float blocked = pixelAt(3.0f);
+            const auto layerZero = frame.shadow->viewProjection;
+            frame.shadow->viewProjection = layerOne;
+            const float lit = pixelAt(3.0f);
+            ASSERT_LT(blocked, 0.05f);
+            ASSERT_GT(lit, 0.95f);
+
+            frame.shadow->viewProjection = layerZero;
+            frame.shadow->cascadeCount = 2;
+            frame.shadow->cascadeViewProjections[1] = layerOne;
+            frame.shadow->cascadeSplits = {4.0f, 10.0f, 0.0f, 0.0f};
+            EXPECT_FLOAT_EQ(pixelAt(3.0f), blocked);
+            EXPECT_FLOAT_EQ(pixelAt(4.0f), blocked);
+            EXPECT_FLOAT_EQ(pixelAt(4.01f), lit);
+
+            frame.shadow->cascadeBlendRatio = 0.5f;
+            EXPECT_FLOAT_EQ(pixelAt(1.5f), blocked);
+            EXPECT_FLOAT_EQ(pixelAt(2.0f), blocked);
+            EXPECT_NEAR(pixelAt(2.5f), std::lerp(blocked, lit, 0.25f), 0.005f);
+            EXPECT_NEAR(pixelAt(3.5f), std::lerp(blocked, lit, 0.75f), 0.005f);
+            EXPECT_FLOAT_EQ(pixelAt(4.0f), lit);
+            EXPECT_FLOAT_EQ(pixelAt(4.01f), lit);
+        }
+        expectCleanValidation();
+    }
+
     TEST_F(VulkanShadowTest, CascadedShadowMapsCloseSharpnessFarCoverageAlphaMaskAndResizeUnderValidation)
     {
         auto window = createWindow();

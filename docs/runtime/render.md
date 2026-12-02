@@ -424,3 +424,6 @@ ImGui 纹理标识，生成图像命令。Integration 按帧槽分别为原 LDR 
 `runtime/render/shadow.h` 提供消费者设置 `ShadowSettings`、值快照 `ShadowFrame`、自适应包围盒入口 `makeShadowFrameForBounds` 及多级联视锥入口 `makeCascadedShadowFrame(settings, direction, camera, nearPlane, farPlane, sceneBounds)`（上限 `MAX_SHADOW_CASCADES = 4`）。默认 `resolution = 1024`、`depthBias = 0.001`、`normalBias = 0.0f`、`cascadeCount = 1`、`fitToBounds = false` 以兼容既有基线；开启时支持 `[512, 4096]` 2 的幂次分辨率、纹素网格对齐防抖、1–4 级 PSSM 混合切分、`2D_ARRAY` 多层阴影渲染与 3×3 亚像素 Tent PCF 平滑过滤（结合 `worldNormal * normalBias` 采样与远距 90%–100% 淡出）。
 
 内部阴影采样器继续使用 nearest / ClampToEdge / 非比较模式，阴影图按 `VK_IMAGE_VIEW_TYPE_2D_ARRAY`（每级联一个 array layer）按帧槽隔离创建并在分辨率或级联数变化时于对应 Fence 完成后安全重建；片元基于视图空间负深度选择级联层，再通过 `texelFetch(..., ivec3(coord, int(layer)), 0)` 执行 3×3 Tent PCF，Lambert 与 PBR 直接光共用该可见度结果；关闭时绑定 1×1 全亮白图（`2D_ARRAY`）。
+
+`ShadowSettings::cascadeBlendRatio` 取有限值 `[0.0, 0.5]`。默认 `0.0` 保持原有硬切换。多级联启用混合时，下一级联的投影覆盖前一级联末端的过渡带。片元在带内按视图深度线性混合两级 PCF 可见度，再应用远距淡出。比例通过 `FrameData.shadowMeta.z` 传递。
+[CSM 级联混合原理](https://learn.microsoft.com/en-us/windows/win32/dxtecharts/cascaded-shadow-maps#blend-between-cascades)

@@ -20,6 +20,81 @@ namespace
     using namespace Incubator::Render;
     using namespace Incubator::Render::Vulkan;
 
+    TEST(RenderFrameInputTest, CascadeBlendRatioValidatesAndPacksIntoFrameUniform)
+    {
+        ShadowSettings settings;
+        EXPECT_FLOAT_EQ(settings.cascadeBlendRatio, 0.0f);
+        EXPECT_FLOAT_EQ(ShadowFrame{}.cascadeBlendRatio, 0.0f);
+        settings.enabled = true;
+        settings.cascadeCount = 2;
+        FrameInput input{{64, 64}, {glm::mat4(1), glm::orthoRH_ZO(-1.0f, 1.0f, -1.0f, 1.0f, 1.0f, 9.0f)}, {}};
+        const auto direction = input.lighting.direction;
+        const Math::Aabb bounds{{-1, -1, -4}, {1, 1, -1}};
+        const auto fixed = [&] { return makeShadowFrame(settings, direction); };
+        const auto fitted = [&] { return makeShadowFrameForBounds(settings, direction, bounds); };
+        const auto cascaded = [&] { return makeCascadedShadowFrame(settings, direction, input.camera, 1.0f, 9.0f); };
+        const auto expectConfig = [](const auto& call) {
+            try
+            {
+                (void)call();
+                ADD_FAILURE() << "Invalid cascade blend ratio accepted";
+            }
+            catch (const Error::Exception& error)
+            {
+                EXPECT_EQ(error.code(), Error::Code::CONFIG);
+            }
+        };
+        for (const float ratio : {0.0f, 0.2f, 0.5f})
+        {
+            settings.cascadeBlendRatio = ratio;
+            for (const auto& frame : {fixed(), fitted(), cascaded()})
+            {
+                ASSERT_TRUE(frame);
+                EXPECT_FLOAT_EQ(frame->cascadeBlendRatio, ratio);
+                input.shadow = frame;
+                EXPECT_FLOAT_EQ(makeFrameUniform(input).shadowMeta.z, ratio);
+            }
+        }
+        for (const float ratio : {-0.01f, 0.51f, std::numeric_limits<float>::quiet_NaN(),
+                                  std::numeric_limits<float>::infinity()})
+        {
+            settings.cascadeBlendRatio = ratio;
+            expectConfig(fixed);
+            expectConfig(fitted);
+            expectConfig(cascaded);
+            input.shadow->cascadeBlendRatio = ratio;
+            expectConfig([&] { return makeFrameUniform(input); });
+        }
+    }
+
+    TEST(RenderFrameInputTest, CascadeFitCoversPreviousTransitionBandWithUnchangedSplits)
+    {
+        ShadowSettings settings;
+        settings.enabled = true;
+        settings.cascadeCount = 2;
+        settings.cascadeSplitLambda = 0.0f;
+        const CameraMatrices camera{glm::mat4(1), glm::orthoRH_ZO(-1.0f, 1.0f, -1.0f, 1.0f, 1.0f, 9.0f)};
+        const glm::vec3 direction{1, 0, 0};
+        const auto hard = makeCascadedShadowFrame(settings, direction, camera, 1.0f, 9.0f);
+        settings.cascadeBlendRatio = 0.5f;
+        const auto blended = makeCascadedShadowFrame(settings, direction, camera, 1.0f, 9.0f);
+        ASSERT_TRUE(hard && blended);
+        EXPECT_EQ(hard->cascadeSplits, blended->cascadeSplits);
+        EXPECT_EQ(hard->cascadeViewProjections[0], blended->cascadeViewProjections[0]);
+
+        const float start = blended->cascadeSplits[0] * (1.0f - settings.cascadeBlendRatio);
+        EXPECT_GT(std::abs((hard->cascadeViewProjections[1] * glm::vec4(0, 0, -start, 1)).x), 1.0f);
+        for (float x : {-1.0f, 1.0f})
+            for (float y : {-1.0f, 1.0f})
+            {
+                const auto clip = blended->cascadeViewProjections[1] * glm::vec4(x, y, -start, 1);
+                EXPECT_LE(std::abs(clip.x), clip.w);
+                EXPECT_LE(std::abs(clip.y), clip.w);
+                EXPECT_GE(clip.z, 0.0f);
+                EXPECT_LE(clip.z, clip.w);
+            }
+    }
+
     TEST(RenderFrameInputTest, FrameUniformPacksOwnedLightingAndUnitPropagationDirection)
     {
         FrameInput input{{800, 600}, {glm::mat4(1), glm::mat4(2)}, {}};

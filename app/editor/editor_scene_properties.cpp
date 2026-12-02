@@ -306,6 +306,13 @@ namespace Incubator::Editor
             bool csmEnabled = shadows.cascadeCount > 1u;
             if (ImGui::Checkbox("##shadow-csm", &csmEnabled))
                 shadows.cascadeCount = csmEnabled ? 3u : 1u;
+            if (csmEnabled)
+            {
+                rowLabel("Cascade Blend");
+                ImGui::SetNextItemWidth(controlWidth);
+                ImGui::SliderFloat("##shadow-cascade-blend", &shadows.cascadeBlendRatio, 0.0f, 0.5f, "%.2f",
+                                   ImGuiSliderFlags_AlwaysClamp);
+            }
             rowLabel("Shadow size");
             ImGui::SetNextItemWidth(controlWidth);
             int resIdx = shadows.resolution >= 2048u ? 1 : 0;

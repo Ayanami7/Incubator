@@ -1193,6 +1193,7 @@ namespace
                              EXPECT_FALSE(editor.controller().isDirty());
                              app.shadowSettings().enabled = true;
                              app.shadowSettings().cascadeCount = 3u;
+                             app.shadowSettings().cascadeBlendRatio = 0.25f;
                              app.shadowSettings().resolution = 2048u;
                              app.shadowSettings().fitToBounds = true;
                              app.shadowSettings().normalBias = 0.02f;
@@ -1200,6 +1201,7 @@ namespace
                              editor.debugOptions().showSelectionBounds = true;
                              editor.debugOptions().showLightGizmos = true;
                              EXPECT_FALSE(editor.controller().isDirty());
+                             EXPECT_FALSE(editor.controller().canUndo());
 
                              const auto dbgLines =
                                  Editor::buildViewportDebugLines(app.scene(), editor.controller().selected(), editor.debugOptions());

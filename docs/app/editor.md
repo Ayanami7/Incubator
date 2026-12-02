@@ -141,7 +141,7 @@ GLB 按单文件复制，模型及贴图从该文件内读取。
 线性颜色 `(1,0.95,0.9)`、强度 1、环境系数 0.15；GPU 帧参数会归一化方向。
 Scene settings 折叠区提供以下几组设置：
 
-- 阴影预览：`Shadows`、`Depth bias`、`3-cascade CSM`（`##shadow-csm`）、`Shadow size`（`##shadow-res`：`1024` / `2048`）、`Fit scene bounds`（`##shadow-fit`）与 `Normal bias`（`##shadow-normal-bias`）；以上开关与参数仅本会话有效，不写入场景文件、不置脏也不进入 Undo 栈。
+- 阴影预览包括 `Shadows`、`Depth bias`、`3-cascade CSM`（`##shadow-csm`）、`Cascade Blend`、`Shadow size`（`##shadow-res`，`1024` / `2048`）、`Fit scene bounds`（`##shadow-fit`）与 `Normal bias`（`##shadow-normal-bias`）。开启多级联后可将 `Cascade Blend` 从默认值 `0.0` 调到最高 `0.5`，扩大级联交界的过渡带。以上控件均为会话预览设置，无场景保存、脏标记或 Undo 记录。
 - 方向主光与局部光源：提供方向光 Yaw/Pitch、Color (linear)、Intensity、Ambient，以及 `Local Lights (N / 16)` 面板（`Add Point`、`Add Spot`、单灯启用与移除、位置/颜色/强度/范围和聚光方向/内外锥角）；连续滑块通过 `Lighting` 面板事务折叠为单步 Undo，增删与启用切换立即入栈。
 - Display：提供 Tone mapping（`##display-tone-mapping`：`Off` / `Reinhard` / `ACES Filmic`）、Exposure (EV)（`##display-exposure-ev`：`[-8, +8]` EV）、Skybox（`##display-skybox`）与 Bloom（`##display-bloom`、`##display-bloom-threshold`、`##display-bloom-intensity`）；模式和开关切换立即记 1 步撤销历史，Exposure (EV) 在 `Off` / `Reinhard` / `ACES Filmic` 三种模式下均可调节（均先应用曝光再执行曲线与 sRGB 编码），连续拖动实时更新画面并在结束时折叠为单步历史。
 角度产生非零方向，颜色控件显示 `[0,1]` 线性 RGB，强度范围为 `[0,4]`，环境系数为 `[0,1]`。

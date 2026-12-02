@@ -16,7 +16,7 @@ layout(set = 0, binding = 0, std140) uniform FrameData
     mat4 cascadeViewProjections[4];
     vec4 cascadeSplits;
     vec4 shadowParams;
-    vec4 shadowMeta;
+    vec4 shadowMeta; // 最大阴影距离、分辨率、级联混合比例、保留。
     vec4 cameraPosition;
     vec4 iblParams;
     uvec4 localLightMeta;

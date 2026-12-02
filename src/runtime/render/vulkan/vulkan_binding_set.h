@@ -43,7 +43,7 @@ namespace Incubator
                 std::array<glm::mat4, MAX_SHADOW_CASCADES> cascadeViewProjections;  ///< 各级联光源矩阵。
                 glm::vec4 cascadeSplits;            ///< 各级联在相机视图空间中的正远深度阈值。
                 glm::vec4 shadowParams;             ///< x 为接收深度偏移，y 为阴影启用标记，z 为法线偏移，w 为级联数量。
-                glm::vec4 shadowMeta;               ///< x 为最大阴影距离，y 为阴影分辨率，其余保留为零。
+                glm::vec4 shadowMeta;               ///< x 为最大阴影距离，y 为阴影分辨率，z 为级联混合比例，w 保留为零。
                 glm::vec4 cameraPosition;           ///< 世界空间相机位置（xyz），由视图矩阵派生。
                 glm::vec4 iblParams;                ///< x 为 IBL 启用标记，y 为预过滤环境最大 mip 级，其余为零。
                 glm::uvec4 localLightMeta;          ///< x 为激活局部光源数量，其余保留为零。

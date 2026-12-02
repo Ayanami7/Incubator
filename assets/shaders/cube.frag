@@ -26,28 +26,8 @@ layout(location = 2) in vec3 worldPosition;
 layout(location = 3) in vec4 worldTangent;
 layout(location = 0) out vec4 fragmentColor;
 
-float shadowVisibility(vec3 geomNormal)
+float sampleCascadePcf(uint layer, vec3 samplePos)
 {
-    if (frame.shadowParams.y == 0.0)
-        return 1.0;
-
-    float viewDepth = -(frame.view * vec4(worldPosition, 1.0)).z;
-    float maxDist = frame.shadowMeta.x;
-    if (maxDist > 0.0 && viewDepth >= maxDist)
-        return 1.0;
-
-    uint cascadeCount = max(uint(frame.shadowParams.w + 0.5), 1u);
-    uint layer = cascadeCount - 1u;
-    for (uint i = 0u; i < cascadeCount; ++i)
-    {
-        if (viewDepth <= frame.cascadeSplits[i])
-        {
-            layer = i;
-            break;
-        }
-    }
-
-    vec3 samplePos = worldPosition + geomNormal * frame.shadowParams.z;
     vec4 clip = frame.cascadeViewProjections[layer] * vec4(samplePos, 1.0);
     if (clip.w <= 0.0)
         return 1.0;
@@ -77,7 +57,43 @@ float shadowVisibility(vec3 geomNormal)
             visibility += (receiverDepth <= stored ? 1.0 : 0.0) * (wx[dx + 1] * weightY);
         }
     }
-    visibility *= 0.25;
+    return visibility * 0.25;
+}
+
+float shadowVisibility(vec3 geomNormal)
+{
+    if (frame.shadowParams.y == 0.0)
+        return 1.0;
+
+    float viewDepth = -(frame.view * vec4(worldPosition, 1.0)).z;
+    float maxDist = frame.shadowMeta.x;
+    if (maxDist > 0.0 && viewDepth >= maxDist)
+        return 1.0;
+
+    uint cascadeCount = max(uint(frame.shadowParams.w + 0.5), 1u);
+    uint layer = cascadeCount - 1u;
+    for (uint i = 0u; i < cascadeCount; ++i)
+    {
+        if (viewDepth <= frame.cascadeSplits[i])
+        {
+            layer = i;
+            break;
+        }
+    }
+
+    vec3 samplePos = worldPosition + geomNormal * frame.shadowParams.z;
+    float visibility = sampleCascadePcf(layer, samplePos);
+    if (layer + 1u < cascadeCount && frame.shadowMeta.z > 0.0)
+    {
+        float prevSplit = layer == 0u ? 0.0 : frame.cascadeSplits[layer - 1u];
+        float currSplit = frame.cascadeSplits[layer];
+        float blendStart = mix(currSplit, prevSplit, frame.shadowMeta.z);
+        if (viewDepth > blendStart)
+        {
+            float t = clamp((viewDepth - blendStart) / max(currSplit - blendStart, 1e-4), 0.0, 1.0);
+            visibility = mix(visibility, sampleCascadePcf(layer + 1u, samplePos), t);
+        }
+    }
 
     if (maxDist > 0.0)
     {

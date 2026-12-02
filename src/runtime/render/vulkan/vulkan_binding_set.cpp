@@ -63,6 +63,8 @@ namespace Incubator
                                                "Shadow receiver normal bias must be finite and nonnegative");
                     if (!std::isfinite(shadow.maxDistance) || shadow.maxDistance <= 0)
                         throw Error::Exception(Error::Code::RENDER, "Shadow maxDistance must be finite and positive");
+                    if (!(shadow.cascadeBlendRatio >= 0.0f && shadow.cascadeBlendRatio <= 0.5f))
+                        throw Error::Exception(Error::Code::CONFIG, "Shadow cascadeBlendRatio must be finite in [0, 0.5]");
                     const auto checkFiniteMat = [](const glm::mat4& m) {
                         for (int column = 0; column < 4; ++column)
                             for (int row = 0; row < 4; ++row)
@@ -95,7 +97,8 @@ namespace Incubator
                     }
                     shadowParams =
                         glm::vec4(shadow.depthBias, 1.0f, shadow.normalBias, static_cast<float>(shadow.cascadeCount));
-                    shadowMeta = glm::vec4(shadow.maxDistance, static_cast<float>(shadow.resolution), 0.0f, 0.0f);
+                    shadowMeta = glm::vec4(shadow.maxDistance, static_cast<float>(shadow.resolution),
+                                           shadow.cascadeBlendRatio, 0.0f);
                 }
                 glm::vec4 cameraPosition(0.0f);
                 const glm::dmat3 linear(input.camera.view);

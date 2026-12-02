@@ -45,6 +45,8 @@ namespace Incubator::Render
                                        "Shadow cascadeSplitLambda must be finite in [0, 1]");
             if (!std::isfinite(settings.maxDistance) || settings.maxDistance <= 0.0f)
                 throw Error::Exception(Error::Code::CONFIG, "Shadow maxDistance must be finite and positive");
+            if (!(settings.cascadeBlendRatio >= 0.0f && settings.cascadeBlendRatio <= 0.5f))
+                throw Error::Exception(Error::Code::CONFIG, "Shadow cascadeBlendRatio must be finite in [0, 0.5]");
 
             const double length = std::hypot(double(direction.x), double(direction.y), double(direction.z));
             if (length == 0.0)
@@ -120,6 +122,7 @@ namespace Incubator::Render
             frame.resolution = settings.resolution;
             frame.cascadeCount = 1u;
             frame.maxDistance = settings.maxDistance;
+            frame.cascadeBlendRatio = settings.cascadeBlendRatio;
             frame.cascadeViewProjections[0] = firstMatrix;
             frame.cascadeSplits[0] = settings.maxDistance;
             return frame;
@@ -234,8 +237,10 @@ namespace Incubator::Render
         frame.resolution = settings.resolution;
         frame.cascadeCount = settings.cascadeCount;
         frame.maxDistance = settings.maxDistance;
+        frame.cascadeBlendRatio = settings.cascadeBlendRatio;
 
-        double prevSplit = nearClip;
+        double prevSplit = 0.0;
+        double fitNear = nearClip;
         for (uint32_t cascade = 0; cascade < settings.cascadeCount; ++cascade)
         {
             const double p = double(cascade + 1u) / double(settings.cascadeCount);
@@ -243,7 +248,7 @@ namespace Incubator::Render
             const double uniSplit = nearClip + (farClip - nearClip) * p;
             const double split = lambda * logSplit + (1.0 - lambda) * uniSplit;
 
-            const double t0 = std::clamp((prevSplit - nearClip) / depthSpan, 0.0, 1.0);
+            const double t0 = std::clamp((fitNear - nearClip) / depthSpan, 0.0, 1.0);
             const double t1 = std::clamp((split - nearClip) / depthSpan, 0.0, 1.0);
 
             std::array<glm::dvec3, 8> corners{};
@@ -284,6 +289,8 @@ namespace Incubator::Render
             frame.cascadeViewProjections[cascade] =
                 buildOrthoFromLightSpaceBox(lightBasis, snappedCx, snappedCy, radius, radius, minZ, maxZ);
             frame.cascadeSplits[cascade] = float(split);
+            // 下一级联从当前过渡带起点开始拟合，覆盖片元提前采样的区域。
+            fitNear = std::lerp(split, prevSplit, double(settings.cascadeBlendRatio));
             prevSplit = split;
         }
         frame.viewProjection = frame.cascadeViewProjections[0];

@@ -31,6 +31,7 @@ namespace Incubator::Render
         uint32_t cascadeCount = 1u;        ///< 级联层数，范围 [1, MAX_SHADOW_CASCADES]。
         float cascadeSplitLambda = 0.65f;  ///< 对数-线性切分混合因子，范围 [0, 1]。
         float maxDistance = 60.0f;         ///< 阴影最大有效视图距离（> 0）。
+        float cascadeBlendRatio = 0.0f;    ///< 每级联末端与下一级混合的区间比例，范围 [0, 0.5]。
     };
 
     /// @brief 本帧独立光源投影与接收偏移的值快照；存在时表示启用阴影。
@@ -48,6 +49,7 @@ namespace Incubator::Render
             glm::mat4(1), glm::mat4(1), glm::mat4(1), glm::mat4(1)};
         /// @brief 各级联在相机视图空间中的正远深度阈值（单调递增）；单级兼容模式默认覆盖 maxDistance。
         std::array<float, MAX_SHADOW_CASCADES> cascadeSplits{60.0f, 0.0f, 0.0f, 0.0f};
+        float cascadeBlendRatio = 0.0f;  ///< 准备级联覆盖范围与片元阴影混合使用的比例。
     };
 
     /// @brief 根据固定观察体与世界空间光线传播方向构造单级阴影帧参数。
