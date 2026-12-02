@@ -94,6 +94,7 @@ namespace Incubator::Editor
 
     void EditorScene::restoreLayout()
     {
+        propertiesOpen_ = true;
         workspace_.reset();
     }
 
@@ -112,7 +113,6 @@ namespace Incubator::Editor
         objects(app);
         assets(app);
         properties(app);
-        materialPanel(app);
         consolePanel();
         if (workspace_.consumeJustBuilt())
         {
@@ -346,8 +346,7 @@ namespace Incubator::Editor
             ImGui::MenuItem("Scene viewport", nullptr, &viewportOpen_);
             ImGui::MenuItem("Wireframe", nullptr, &app.wireframeEnabled(), app.renderer().wireframeSupported());
             ImGui::MenuItem("Shadow bounds", nullptr, &debugOptions_.showShadowBounds);
-            if (ImGui::MenuItem("Material", nullptr, &materialOpen_) && materialOpen_)
-                focusMaterialNextFrame_ = true;
+            ImGui::MenuItem("Properties", nullptr, &propertiesOpen_);
             ImGui::MenuItem("Console", nullptr, &consoleOpen_);
             if (ImGui::MenuItem("Restore default layout"))
                 restoreLayout();

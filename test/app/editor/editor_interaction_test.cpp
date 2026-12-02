@@ -205,7 +205,7 @@ f 1 4 5 6
         Scene::EntityId first, second;
         ImVec2 popupPoint{};
         int stage = 0, frames = 0;
-        bool issued = false, opened = false;
+        bool issued = false, opened = false, sceneTabEntered = false;
         session.run({[&](auto& app) {
                          editor.initialize(app);
                          EditorTest::setSharedEditorScene(app, editor, false);
@@ -219,6 +219,13 @@ f 1 4 5 6
                          if (++frames > 180) { ADD_FAILURE() << "视口点选与弹窗拦截超时 stage=" << stage; app.requestExit(); return; }
                          const auto& reg = app.viewportRegion();
                          if (frames < 5 || issued || reg.size.x <= 0 || reg.size.y <= 0) return;
+                         if (!sceneTabEntered)
+                         {
+                             auto* inspector = ImGui::FindWindowByName("Properties");
+                             sceneTabEntered = inspector && selectInspectorTab(*inspector, InspectorTab::Scene);
+                             if (!sceneTabEntered)
+                                 return;
+                         }
                          if (!found[0] || !found[1] || !found[2])
                          {
                              for (int y = 1; y < 20; ++y)
@@ -248,6 +255,11 @@ f 1 4 5 6
                      },
                      [&](auto& app) {
                          editor.ui(app);
+                         if (sceneTabEntered)
+                         {
+                             auto* inspector = ImGui::FindWindowByName("Properties");
+                             EXPECT_TRUE(inspector && inspectorTabVisible(*inspector, InspectorTab::Scene));
+                         }
                          if (stage >= 6)
                          {
                              if (!opened) { ImGui::OpenPopup("Selection blocker"); opened = true; }
@@ -518,7 +530,13 @@ f 1 4 5 6
              },
              [&](auto& app) {
                  if (stage == 2)
-                     activateWindowButton("Properties", "Duplicate");
+                 {
+                     auto* inspector = ImGui::FindWindowByName("Properties");
+                     ASSERT_NE(inspector, nullptr);
+                     auto& ctx = *ImGui::GetCurrentContext();
+                     ctx.NavActivateId = ctx.NavActivateDownId =
+                         inspectorItemId(*inspector, InspectorTab::Object, "Duplicate");
+                 }
                  editor.ui(app);
                  if (stage == 2)
                  {

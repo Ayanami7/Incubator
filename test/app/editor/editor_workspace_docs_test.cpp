@@ -569,6 +569,105 @@ namespace
         cleanValidation();
     }
 
+    TEST_F(EditorWorkspaceDocsTest, InspectorTabSwitchCommitsObjectAndSceneEdits)
+    {
+        copyShowcaseModels();
+        Editor::EditorApp session(options(false, 1280, 720));
+        Editor::EditorScene editor;
+        Scene::EntityId selected;
+        Scene::EntityId other;
+        Scene::Transform originalTransform;
+        Render::DisplaySettings originalDisplay;
+        int step = 0;
+        int frame = 0;
+        auto* handle = static_cast<GLFWwindow*>(session.window().getNativeHandle());
+        auto hooks = hookWindowCallbacks(handle);
+        session.run({[&](auto& app) {
+                         editor.initialize(app, "assets/scenes/shadows.json");
+                         selected = app.scene().entities().front().id;
+                         other = app.scene().entities()[1].id;
+                         editor.controller().select(app, selected);
+                         originalTransform = app.scene().find(selected)->transform;
+                         originalDisplay = app.scene().display();
+                     },
+                     [&](auto& app, const auto&) {
+                         if (++frame > 40)
+                         {
+                             ADD_FAILURE() << "检查器切页超时 step=" << step;
+                             app.requestExit();
+                             return;
+                         }
+                         auto* inspector = ImGui::FindWindowByName("Properties");
+                         if (!inspector || frame < 5)
+                             return;
+                         hooks.focus(handle, GLFW_TRUE);
+                         auto& controller = editor.controller();
+                         auto& operations = controller.operations();
+                         if (step == 0 && inspectorTabVisible(*inspector, InspectorTab::Object))
+                         {
+                             EXPECT_EQ(ImGui::FindWindowByName("Material"), nullptr);
+                             ASSERT_TRUE(controller.beginPanelTransaction(app, Editor::PanelTransactionKind::Entity));
+                             auto edited = originalTransform;
+                             for (float offset : {0.125f, 0.25f})
+                             {
+                                 edited.setPosition(originalTransform.position() + glm::vec3(offset, 0.0f, 0.0f));
+                                 ASSERT_TRUE(operations.setTransform(app.scene(), app.clearColor(), edited));
+                             }
+                             EXPECT_FALSE(controller.canUndo());
+                             EXPECT_FALSE(selectInspectorTab(*inspector, InspectorTab::Scene));
+                             ++step;
+                         }
+                         else if (step == 1 && inspectorTabVisible(*inspector, InspectorTab::Scene))
+                         {
+                             EXPECT_EQ(controller.activePanelTransaction(), Editor::PanelTransactionKind::None);
+                             EXPECT_TRUE(controller.isDirty());
+                             ASSERT_TRUE(controller.beginPanelTransaction(app, Editor::PanelTransactionKind::Display));
+                             auto edited = originalDisplay;
+                             for (float ev : {0.5f, 1.0f})
+                             {
+                                 edited.exposureEv = ev;
+                                 ASSERT_TRUE(operations.setDisplay(app.scene(), app.clearColor(), edited));
+                             }
+                             EXPECT_FALSE(selectInspectorTab(*inspector, InspectorTab::Object));
+                             ++step;
+                         }
+                         else if (step == 2 && inspectorTabVisible(*inspector, InspectorTab::Object))
+                         {
+                             EXPECT_EQ(controller.activePanelTransaction(), Editor::PanelTransactionKind::None);
+                             EXPECT_FLOAT_EQ(app.scene().display().exposureEv, 1.0f);
+                             ASSERT_TRUE(controller.undo(app));
+                             EXPECT_EQ(app.scene().display(), originalDisplay);
+                             EXPECT_NE(app.scene().find(selected)->transform.position(), originalTransform.position());
+                             ASSERT_TRUE(controller.undo(app));
+                             EXPECT_EQ(app.scene().find(selected)->transform.position(), originalTransform.position());
+                             EXPECT_FALSE(controller.isDirty());
+                             ASSERT_TRUE(controller.redo(app));
+                             ASSERT_TRUE(controller.redo(app));
+                             EXPECT_FLOAT_EQ(app.scene().display().exposureEv, 1.0f);
+                             ASSERT_TRUE(controller.beginPanelTransaction(app, Editor::PanelTransactionKind::Entity));
+                             ASSERT_TRUE(operations.setTransform(app.scene(), app.clearColor(), originalTransform));
+                             operations.selectMany(std::array{selected, other}, selected);
+                             ++step;
+                         }
+                         else if (step == 3)
+                         {
+                             EXPECT_TRUE(inspectorTabVisible(*inspector, InspectorTab::Object));
+                             EXPECT_EQ(controller.selectedEntities().size(), 2u);
+                             EXPECT_EQ(controller.activePanelTransaction(), Editor::PanelTransactionKind::None);
+                             ASSERT_TRUE(controller.undo(app));
+                             EXPECT_NE(app.scene().find(selected)->transform.position(), originalTransform.position());
+                             ++step;
+                             app.requestExit();
+                         }
+                     },
+                     [&](auto& app) { editor.ui(app); },
+                     [&](auto& app) { editor.controller().cancelInteraction(app); },
+                     [&](auto& app, auto extent, const auto& input) { editor.input(app, extent, input); },
+                     [&](auto& app) { editor.layout(app); }});
+        EXPECT_EQ(step, 4);
+        cleanValidation();
+    }
+
     TEST_F(EditorWorkspaceDocsTest, WorkspacePersistsDockingResetAndStartupCustomScene)
     {
         copyShowcaseModels();
@@ -937,17 +1036,17 @@ namespace
                          case 2:
                              EXPECT_EQ(editor.controller().gizmoMode(), Editor::GizmoMode::Scale);
                              // 验证 Properties 分项重置按钮（R##reset-pos/rot/scale）。
-                             ImGui::ActivateItemByID(propsWin->GetID("R##reset-pos"));
+                             ImGui::ActivateItemByID(inspectorItemId(*propsWin, InspectorTab::Object, "R##reset-pos"));
                              ++step;
                              break;
                          case 3:
                              EXPECT_EQ(app.scene().find(firstId)->transform.position(), glm::vec3(0.0f));
-                             ImGui::ActivateItemByID(propsWin->GetID("R##reset-rot"));
+                             ImGui::ActivateItemByID(inspectorItemId(*propsWin, InspectorTab::Object, "R##reset-rot"));
                              ++step;
                              break;
                          case 4:
                              EXPECT_NEAR(std::abs(app.scene().find(firstId)->transform.rotation().w), 1.0f, 1e-4f);
-                             ImGui::ActivateItemByID(propsWin->GetID("R##reset-scale"));
+                             ImGui::ActivateItemByID(inspectorItemId(*propsWin, InspectorTab::Object, "R##reset-scale"));
                              ++step;
                              break;
                          case 5:
@@ -1139,7 +1238,7 @@ namespace
                          return;
                      }
                      auto* assetsWin = ImGui::FindWindowByName("Assets");
-                     auto* matWin = ImGui::FindWindowByName("Material");
+                     auto* matWin = ImGui::FindWindowByName("Properties");
                      if (frame < 5 || !assetsWin || !matWin || !app.sceneOutput().valid())
                          return;
 
@@ -1174,8 +1273,8 @@ namespace
                                        Render::MaterialParameterMode::FixedValue, 0.1f}));
                              checkMaterialExtensions(*app.scene().find(id), 0.50f);
 
-                             // 打开 Material 面板展示源扩展摘要，不破坏槽位切换与控件 ID。
-                             ImGui::SetWindowFocus("Material");
+                             // 在对象页展示材质源扩展摘要，不破坏槽位切换与控件 ID。
+                             ImGui::SetWindowFocus("Properties");
                              ++step;
                              break;
                          }
@@ -1183,8 +1282,8 @@ namespace
                          {
                              if (matWin->Hidden)
                                  return;
-                             EXPECT_NE(matWin->GetID("##mat-slot"), 0u);
-                             EXPECT_NE(matWin->GetID("##mat-color"), 0u);
+                             EXPECT_NE(inspectorItemId(*matWin, InspectorTab::Object, "##mat-slot"), 0u);
+                             EXPECT_NE(inspectorItemId(*matWin, InspectorTab::Object, "##mat-color"), 0u);
 
                              const std::string scenePath = "glb-extended-v12.json";
                              ASSERT_TRUE(editor.controller().save(app, scenePath));

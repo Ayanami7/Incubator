@@ -35,7 +35,6 @@ namespace Incubator::Editor
                 ImGui::DockBuilderDockWindow("Assets", left);
                 ImGui::DockBuilderDockWindow("Console", left);
                 ImGui::DockBuilderDockWindow("Properties", right);
-                ImGui::DockBuilderDockWindow("Material", right);
                 ImGui::DockBuilderDockWindow("Scene", center);
                 ImGui::DockBuilderFinish(id);
                 reset_ = false;

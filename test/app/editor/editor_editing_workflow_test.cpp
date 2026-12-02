@@ -19,8 +19,7 @@ namespace
             Editor::EditorScene editor; WindowHooks hooks{}; Scene::EntityId targetId;
             std::string initialName; glm::vec3 initialPos{}; Render::Lighting initialLighting{}; std::array<float, 4> initialClearColor{};
             int phase = 0, totalFrames = 0; float scanY = 0.0f; double foundX = 0.0, foundY = 0.0;
-            const auto itemId = [](ImGuiWindow* w, const char* idStr, const char* child) -> ImGuiID { return ImHashStr(child, 0, idStr ? w->GetID(idStr) : w->ID); };
-            const auto zeroSubId = [](ImGuiWindow* w, const char* parent) -> ImGuiID { const int z = 0; return ImHashStr("", 0, ImHashData(&z, sizeof(z), w->GetID(parent))); };
+            const auto zeroSubId = [](ImGuiWindow* w, const char* parent) -> ImGuiID { const int z = 0; return ImHashStr("", 0, ImHashData(&z, sizeof(z), inspectorItemId(*w, InspectorTab::Object, parent))); };
             const auto scanItem = [&](GLFWwindow* h, ImGuiWindow* props, ImGuiID target, int nextPhase) {
                 if (ImGui::GetHoveredID() == target) { foundX = ImGui::GetIO().MousePos.x; foundY = ImGui::GetIO().MousePos.y; scanY = float(foundY); phase = nextPhase; return; }
                 const float minY = props->InnerRect.Min.y + 8.0f, maxY = props->InnerRect.Max.y - 8.0f;
@@ -55,7 +54,7 @@ namespace
                      const std::string idStr = std::to_string(targetId.value());
                      switch (phase)
                      {
-                         case 0: ImGui::ActivateItemByID(itemId(props, idStr.c_str(), "##entity-name")); ++phase; break;
+                         case 0: ImGui::ActivateItemByID(inspectorItemId(*props, InspectorTab::Object, "##entity-name", idStr.c_str())); ++phase; break;
                          case 1: ImGui::GetIO().AddInputCharactersUTF8("_AB"); ++phase; break;
                          case 2: case 5: ImGui::GetIO().AddKeyEvent(ImGuiKey_Enter, true); ++phase; break;
                          case 3: case 6: ImGui::GetIO().AddKeyEvent(ImGuiKey_Enter, false); ++phase; break;
@@ -63,7 +62,7 @@ namespace
                              EXPECT_TRUE(editor.controller().canUndo() && app.scene().find(targetId)->name != initialName);
                              ASSERT_TRUE(editor.controller().undo(app));
                              EXPECT_EQ(app.scene().find(targetId)->name, initialName);
-                             ImGui::ActivateItemByID(itemId(props, idStr.c_str(), "##entity-name")); ++phase; break;
+                             ImGui::ActivateItemByID(inspectorItemId(*props, InspectorTab::Object, "##entity-name", idStr.c_str())); ++phase; break;
                          case 7: EXPECT_FALSE(editor.controller().canUndo()); scanItem(h, props, zeroSubId(props, "##position"), 8); break;
                          case 8: hooks.mouse(h, 0, GLFW_PRESS, 0); ++phase; break;
                          case 9: hooks.cursor(h, foundX + 30.0, foundY); ++phase; break;
@@ -74,7 +73,9 @@ namespace
                              ASSERT_TRUE(editor.controller().undo(app));
                              EXPECT_TRUE(app.scene().find(targetId)->transform.position() == initialPos && !editor.controller().canUndo());
                              ++phase; break;
-                         case 13: scanItem(h, props, itemId(props, "##background", "##ColorButton"), 14); break;
+                         case 13:
+                             if (!selectInspectorTab(*props, InspectorTab::Scene)) break;
+                             scanItem(h, props, inspectorItemId(*props, InspectorTab::Scene, "##ColorButton", "##background"), 14); break;
                          case 14: case 24: hooks.mouse(h, 0, GLFW_PRESS, 0); ++phase; break;
                          case 15: case 25: hooks.mouse(h, 0, GLFW_RELEASE, 0); ++phase; break;
                          case 16: case 26:
@@ -93,11 +94,11 @@ namespace
                          case 22:
                              ASSERT_NE(app.clearColor(), initialClearColor); ASSERT_TRUE(editor.controller().undo(app));
                              EXPECT_TRUE(app.clearColor() == initialClearColor && !editor.controller().canUndo()); ++phase; break;
-                         case 23: scanItem(h, props, itemId(props, "##lightColor", "##ColorButton"), 24); break;
+                         case 23: scanItem(h, props, inspectorItemId(*props, InspectorTab::Scene, "##ColorButton", "##lightColor"), 24); break;
                          case 32:
                              ASSERT_NE(app.scene().lighting().color, initialLighting.color); ASSERT_TRUE(editor.controller().undo(app));
                              EXPECT_TRUE(app.scene().lighting().color == initialLighting.color && !editor.controller().canUndo()); ++phase; break;
-                         case 33: scanItem(h, props, props->GetID("##intensity"), 34); break;
+                         case 33: scanItem(h, props, inspectorItemId(*props, InspectorTab::Scene, "##intensity"), 34); break;
                          case 34: hooks.mouse(h, 0, GLFW_PRESS, 0); ++phase; break;
                          case 35: hooks.cursor(h, double(props->WorkRect.Min.x + 120.0f), foundY); EXPECT_FALSE(editor.controller().canUndo()); ++phase; break;
                          case 36: EXPECT_NE(app.scene().lighting().intensity, initialLighting.intensity); EXPECT_FALSE(editor.controller().canUndo()); hooks.focus(h, GLFW_FALSE); ++phase; break;
@@ -131,7 +132,8 @@ namespace
                      if (++totalFrames > 160) { ADD_FAILURE() << "PendingProperty guard timeout step=" << step; app.requestExit(); return; }
                      auto* props = ImGui::FindWindowByName("Properties");
                      if (!props) return;
-                     const ImGuiID nameId = ImHashStr("##entity-name", 0, props->GetID(std::to_string(targetId.value()).c_str()));
+                     const ImGuiID nameId = inspectorItemId(*props, InspectorTab::Object, "##entity-name",
+                                                            std::to_string(targetId.value()).c_str());
                      auto* h = static_cast<GLFWwindow*>(app.window().getNativeHandle());
                      switch (step)
                      {
@@ -217,7 +219,8 @@ namespace
                  auto* bar = ImGui::FindWindowByName("##MainMenuBar");
                  auto* props = ImGui::FindWindowByName("Properties");
                  if (!bar || !props) return;
-                 const ImGuiID nameId = ImHashStr("##entity-name", 0, props->GetID(std::to_string(targetId.value()).c_str()));
+                 const ImGuiID nameId = inspectorItemId(*props, InspectorTab::Object, "##entity-name",
+                                                            std::to_string(targetId.value()).c_str());
                  switch (step)
                  {
                      case 0: ImGui::ActivateItemByID(menuId(bar, "View")); ++step; break;
@@ -398,7 +401,7 @@ namespace
             int frame = 0, step = 0, rotateVertexCount = 0, translateVertexCount = 0;
             bool done = false, triggerEmptyDragThisFrame = false;
             glm::vec2 xMidScreen{};
-            ImGuiID pendingNavActivateId = 0, pendingItemActivateId = 0;
+            ImGuiID pendingItemActivateId = 0;
             float emptyInitialAvgX = 0.0f;
 
             constexpr ImU32 kBox = IM_COL32(255, 200, 64, 255), kX = IM_COL32(230, 70, 70, 255),
@@ -457,7 +460,6 @@ namespace
                      }
                  },
                  [&](auto& app) {
-                     if (pendingNavActivateId) { auto& ctx = *ImGui::GetCurrentContext(); ctx.NavActivateId = ctx.NavActivateDownId = pendingNavActivateId; pendingNavActivateId = 0; }
                      editor.ui(app);
                      if (done) return;
                      const auto ex = app.sceneExtent(); const auto& reg = app.viewportRegion();
@@ -486,19 +488,24 @@ namespace
                              editor.input(app, ex, makeViewportInput(reg, xMidScreen + glm::vec2(70, 0), false, false, false, true));
                              editor.input(app, ex, makeViewportInput(reg, {reg.origin.x + 5, reg.origin.y + 5}, false, false, false, false));
                              EXPECT_FALSE(editor.controller().gizmoDragging()); ++step; break;
-                         case 3: EXPECT_TRUE(s.x > 0 && s.hi == 0); pendingNavActivateId = ImGui::FindWindowByName("Properties")->GetID("Rotate (E)"); ++step; break;
+                         case 3:
+                             EXPECT_TRUE(s.x > 0 && s.hi == 0);
+                             ImGui::ActivateItemByID(ImGui::FindWindowByName("##toolbar")->GetID("Rotate (E)"));
+                             ++step; break;
                          case 4:
                              EXPECT_EQ(editor.controller().gizmoMode(), Editor::GizmoMode::Rotate);
                              rotateVertexCount = s.x + s.y + s.z;
                              EXPECT_GT(rotateVertexCount, translateVertexCount);
-                             pendingNavActivateId = ImGui::FindWindowByName("Properties")->GetID("Scale (R)"); ++step; break;
+                             ImGui::ActivateItemByID(ImGui::FindWindowByName("##toolbar")->GetID("Scale (R)"));
+                             ++step; break;
                          case 5: EXPECT_EQ(editor.controller().gizmoMode(), Editor::GizmoMode::Scale); io.AddKeyEvent(ImGuiKey_W, true); ++step; break;
                          case 6: EXPECT_EQ(editor.controller().gizmoMode(), Editor::GizmoMode::Translate); io.AddKeyEvent(ImGuiKey_W, false); io.AddKeyEvent(ImGuiKey_R, true); ++step; break;
                          case 7: EXPECT_EQ(editor.controller().gizmoMode(), Editor::GizmoMode::Scale); io.AddKeyEvent(ImGuiKey_R, false); io.AddKeyEvent(ImGuiMod_Ctrl, true); io.AddKeyEvent(ImGuiKey_W, true); ++step; break;
                          case 8:
                              EXPECT_EQ(editor.controller().gizmoMode(), Editor::GizmoMode::Scale);
                              io.AddKeyEvent(ImGuiKey_W, false); io.AddKeyEvent(ImGuiMod_Ctrl, false);
-                             pendingItemActivateId = ImHashStr("##entity-name", 0, ImGui::FindWindowByName("Properties")->GetID(std::to_string(modeledId.value()).c_str()));
+                             pendingItemActivateId = inspectorItemId(*ImGui::FindWindowByName("Properties"), InspectorTab::Object,
+                                                                    "##entity-name", std::to_string(modeledId.value()).c_str());
                              ++step; break;
                          case 9: io.AddKeyEvent(ImGuiKey_W, true); io.AddInputCharacter('w'); ++step; break;
                          case 10: EXPECT_TRUE(io.WantTextInput && editor.controller().gizmoMode() == Editor::GizmoMode::Scale); io.AddKeyEvent(ImGuiKey_W, false); io.AddKeyEvent(ImGuiKey_Enter, true); ++step; break;

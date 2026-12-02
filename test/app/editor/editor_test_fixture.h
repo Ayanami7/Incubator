@@ -301,6 +301,38 @@ namespace Incubator::Test
         std::ostringstream renderLog_;
     };
 
+    enum class InspectorTab { Object, Scene };
+
+    inline ImGuiID inspectorTabId(ImGuiWindow& panel, InspectorTab tab)
+    {
+        return ImHashStr(tab == InspectorTab::Object ? "Object" : "Scene", 0, panel.GetID("##inspector-tabs"));
+    }
+
+    inline ImGuiID inspectorItemId(ImGuiWindow& panel, InspectorTab tab, const char* label,
+                                   const char* scope = nullptr)
+    {
+        const auto tabId = inspectorTabId(panel, tab);
+        return ImHashStr(label, 0, scope ? ImHashStr(scope, 0, tabId) : tabId);
+    }
+
+    inline bool inspectorTabVisible(ImGuiWindow& panel, InspectorTab tab)
+    {
+        const auto* bar = ImGui::GetCurrentContext()->TabBars.GetByKey(panel.GetID("##inspector-tabs"));
+        return bar && bar->VisibleTabId == inspectorTabId(panel, tab);
+    }
+
+    inline bool selectInspectorTab(ImGuiWindow& panel, InspectorTab tab)
+    {
+        auto* bar = ImGui::GetCurrentContext()->TabBars.GetByKey(panel.GetID("##inspector-tabs"));
+        if (!bar)
+            return false;
+        const auto id = inspectorTabId(panel, tab);
+        if (bar->VisibleTabId == id)
+            return true;
+        bar->NextSelectedTabId = id;
+        return false;
+    }
+
     inline ImGuiID assetRowAction(ImGuiWindow& panel, std::string_view path, const char* action)
     {
         const auto row = ImHashStr(path.data(), path.size(), panel.GetID("##assets"));

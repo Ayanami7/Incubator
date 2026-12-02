@@ -78,7 +78,9 @@ namespace Incubator::Editor
 
         void properties(Editor::EditorApp& app);
 
-        void materialPanel(Editor::EditorApp& app);
+        void objectProperties(Editor::EditorApp& app);
+        void sceneProperties(Editor::EditorApp& app);
+        void materialSection(Editor::EditorApp& app, const Scene::Entity& entity, float labelWidth, float controlWidth);
 
         bool selectionSummary(Editor::EditorApp& app);
 
@@ -93,14 +95,16 @@ namespace Incubator::Editor
         Workspace workspace_;
         std::unordered_set<uint64_t> collapsedEntities_;
         bool viewportOpen_ = true;
-        bool materialOpen_ = true;
+        bool propertiesOpen_ = true;
         bool consoleOpen_ = true;
         bool consoleAutoScroll_ = true;
         Log::Level consoleMinLevel_ = Log::Level::INFO;
         uint64_t lastConsoleSequence_ = 0;
         std::array<char, 128> consoleFilter_{};
-        bool focusMaterialNextFrame_ = false;
+        enum class InspectorPage { None, Object, Scene };
+        InspectorPage inspectorPage_ = InspectorPage::None;
         size_t selectedMaterialSlot_ = 0;
+        Scene::EntityId lastObjectEntity_;
         Scene::EntityId lastMaterialEntity_;
         Scene::EntityId rotationDraftEntity_;
         glm::quat rotationDraftQuat_{1.0f, 0.0f, 0.0f, 0.0f};

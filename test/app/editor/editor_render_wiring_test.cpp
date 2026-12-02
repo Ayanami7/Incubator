@@ -283,7 +283,7 @@ namespace
                      {
                          case 0:
                              // 实际激活 Properties 面板中的 ##entity-shading 下拉框。
-                             ImGui::ActivateItemByID(propWin->GetID("##entity-shading"));
+                             ImGui::ActivateItemByID(inspectorItemId(*propWin, InspectorTab::Object, "##entity-shading"));
                              ++step;
                              break;
                          case 1:
@@ -305,7 +305,7 @@ namespace
                              ++step;
                              break;
                          case 3:
-                             ImGui::ActivateItemByID(propWin->GetID("##entity-shading"));
+                             ImGui::ActivateItemByID(inspectorItemId(*propWin, InspectorTab::Object, "##entity-shading"));
                              ++step;
                              break;
                          case 4:
@@ -389,7 +389,7 @@ namespace
         {
             Editor::EditorApp session(options(false, 1280, 800));
             Editor::EditorScene editor;
-            int step = 0, frame = 0;
+            int step = -1, frame = 0;
             bool done = false;
             WindowCapture::Image offShot{}, reinhardShot{};
             auto* handle = static_cast<GLFWwindow*>(session.window().getNativeHandle());
@@ -463,14 +463,20 @@ namespace
                      auto* propWin = ImGui::FindWindowByName("Properties");
                      if (frame < 5 || !propWin || !app.sceneOutput().valid())
                          return;
+                     if (!selectInspectorTab(*propWin, InspectorTab::Scene))
+                         return;
                      hooks.focus(handle, GLFW_TRUE);
 
                      switch (step)
                      {
+                         case -1:
+                             // 等场景页提交一帧后再读取该页的滚动范围。
+                             ++step;
+                             break;
                          case 0:
                              // 将色调映射与曝光滚入视区，保留面板末尾的 HDRI 和 SSAO 设置所占空间。
-                             propWin->Scroll.y =
-                                 std::max(0.0f, propWin->ScrollMax.y - 6.0f * ImGui::GetFrameHeightWithSpacing());
+                             ImGui::SetScrollY(propWin,
+                                 std::max(0.0f, propWin->ScrollMax.y - 10.0f * ImGui::GetFrameHeightWithSpacing()));
                              ++step;
                              break;
                          case 1: {
@@ -483,7 +489,7 @@ namespace
                                      reinhardShot = {int(extent.width), int(extent.height), std::move(pixels)};
                                  });
                              WindowCapture::save(reinhardShot, "review/hdr-reinhard.ppm");
-                             ImGui::ActivateItemByID(propWin->GetID("##display-tone-mapping"));
+                             ImGui::ActivateItemByID(inspectorItemId(*propWin, InspectorTab::Scene, "##display-tone-mapping"));
                              ++step;
                              break;
                          }
@@ -491,7 +497,7 @@ namespace
                              if (!ImGui::GetCurrentContext()->OpenPopupStack.empty())
                              {
                                  auto* popup = ImGui::GetCurrentContext()->OpenPopupStack.back().Window;
-                                 if (popup)
+                                 if (popup && !popup->Hidden)
                                  {
                                      ImGui::ActivateItemByID(ImHashStr("Off", 0, popup->GetID(int(0))));
                                      ++step;
@@ -526,7 +532,7 @@ namespace
                              break;
                          }
                          case 5:
-                             scanSlider(propWin, propWin->GetID("##display-exposure-ev"), 6);
+                             scanSlider(propWin, inspectorItemId(*propWin, InspectorTab::Scene, "##display-exposure-ev"), 6);
                              break;
                          case 6:
                              // 在 Reinhard 下通过实际 ImGui SliderFloat 连续拖动曝光，验证仅记 1 步撤销历史。
@@ -619,6 +625,8 @@ namespace
                      auto* propsWin = ImGui::FindWindowByName("Properties");
                      if (frame < 5 || !propsWin || !app.sceneOutput().valid())
                          return;
+                     if (!selectInspectorTab(*propsWin, InspectorTab::Scene))
+                         return;
 
                      switch (step)
                      {
@@ -636,8 +644,8 @@ namespace
                                          device, image, 0, {baseExtent.width, baseExtent.height});
                                  });
                              ASSERT_FALSE(offPixels.empty());
-                             propsWin->Scroll.y = propsWin->ScrollMax.y;
-                             ImGui::ActivateItemByID(propsWin->GetID("##fxaa"));
+                             ImGui::SetScrollY(propsWin, propsWin->ScrollMax.y);
+                             ImGui::ActivateItemByID(inspectorItemId(*propsWin, InspectorTab::Scene, "##fxaa"));
                              ++step;
                              break;
                          }
@@ -699,7 +707,7 @@ namespace
                                      });
                                  EXPECT_EQ(resizedPixels.size(),
                                            size_t(resizedExtent.width) * resizedExtent.height * 4u);
-                                 ImGui::ActivateItemByID(propsWin->GetID("##fxaa"));
+                                 ImGui::ActivateItemByID(inspectorItemId(*propsWin, InspectorTab::Scene, "##fxaa"));
                                  ++step;
                              }
                              else if (++resizeWaitFrames > 40)
@@ -877,6 +885,8 @@ namespace
                      auto* propsWin = ImGui::FindWindowByName("Properties");
                      if (frame < 6 || !propsWin || !app.sceneOutput().valid())
                          return;
+                     if (!selectInspectorTab(*propsWin, InspectorTab::Scene))
+                         return;
 
                      const auto stats = app.viewportStats();
                      switch (step)
@@ -892,8 +902,8 @@ namespace
                                      EXPECT_GE(*stats.gpuTimeMs, 0.0);
                                  }
                                  expectedSceneDraws = stats.sceneDrawCount;
-                                 propsWin->Scroll.y = propsWin->ScrollMax.y;
-                                 ImGui::ActivateItemByID(propsWin->GetID("##shadows"));
+                                 ImGui::SetScrollY(propsWin, 0.0f);
+                                 ImGui::ActivateItemByID(inspectorItemId(*propsWin, InspectorTab::Scene, "##shadows"));
                                  waitCounter = 0;
                                  ++step;
                              }
@@ -904,8 +914,8 @@ namespace
                              {
                                  EXPECT_EQ(stats.sceneDrawCount, expectedSceneDraws);
                                  EXPECT_EQ(stats.shadowDrawCount, expectedSceneDraws);
-                                 propsWin->Scroll.y = propsWin->ScrollMax.y;
-                                 ImGui::ActivateItemByID(propsWin->GetID("##shadows"));
+                                 ImGui::SetScrollY(propsWin, 0.0f);
+                                 ImGui::ActivateItemByID(inspectorItemId(*propsWin, InspectorTab::Scene, "##shadows"));
                                  waitCounter = 0;
                                  ++step;
                              }
@@ -1162,6 +1172,8 @@ namespace
                      auto* propsWin = ImGui::FindWindowByName("Properties");
                      if (frame < 5 || !propsWin || !app.sceneOutput().valid())
                          return;
+                     if (!selectInspectorTab(*propsWin, InspectorTab::Scene))
+                         return;
 
                      switch (step)
                      {
@@ -1177,8 +1189,8 @@ namespace
                                          device, image, 0, {baseExtent.width, baseExtent.height});
                                  });
                              ASSERT_FALSE(offPixels.empty());
-                             propsWin->Scroll.y = propsWin->ScrollMax.y;
-                             ImGui::ActivateItemByID(propsWin->GetID("##ibl"));
+                             ImGui::SetScrollY(propsWin, propsWin->ScrollMax.y);
+                             ImGui::ActivateItemByID(inspectorItemId(*propsWin, InspectorTab::Scene, "##ibl"));
                              waitFrames = 0;
                              ++step;
                              break;
@@ -1204,8 +1216,8 @@ namespace
                              EXPECT_FALSE(editor.controller().canUndo());
 
                              // 关闭开关后须恢复关闭时的 PBR 像素基线且不产生脏状态或 Undo。
-                             propsWin->Scroll.y = propsWin->ScrollMax.y;
-                             ImGui::ActivateItemByID(propsWin->GetID("##ibl"));
+                             ImGui::SetScrollY(propsWin, propsWin->ScrollMax.y);
+                             ImGui::ActivateItemByID(inspectorItemId(*propsWin, InspectorTab::Scene, "##ibl"));
                              waitFrames = 0;
                              ++step;
                              break;
@@ -1268,15 +1280,15 @@ namespace
                          app.requestExit();
                          return;
                      }
-                     auto* matWin = ImGui::FindWindowByName("Material");
+                     auto* matWin = ImGui::FindWindowByName("Properties");
                      if (frame < 6 || !matWin || !app.sceneOutput().valid())
                          return;
 
                      switch (step)
                      {
                          case 0:
-                             // 确保 Material 面板聚焦在前，等 1 帧提交控件后再操作。
-                             ImGui::SetWindowFocus("Material");
+                             // 在对象检查器中显示材质区块，再操作槽位控件。
+                             ImGui::SetWindowFocus("Properties");
                              if (matWin->Hidden)
                                  return;
                              extent = app.sceneOutput().extent();
@@ -1285,9 +1297,10 @@ namespace
                                      initialPixels = TextureGpuReview::captureMip(d, img, 0, {extent.width, extent.height});
                                  });
                              ASSERT_FALSE(initialPixels.empty());
+                             ImGui::SetScrollY(matWin, matWin->ScrollMax.y);
                              // 验证源槽位选择器存在并切到 Fixed value 金属度模式。
-                             EXPECT_NE(matWin->GetID("##mat-slot"), 0u);
-                             ImGui::ActivateItemByID(matWin->GetID("##mat-metallic-mode"));
+                             EXPECT_NE(inspectorItemId(*matWin, InspectorTab::Object, "##mat-slot"), 0u);
+                             ImGui::ActivateItemByID(inspectorItemId(*matWin, InspectorTab::Object, "##mat-metallic-mode"));
                              ++step;
                              break;
                          case 1:
@@ -1381,10 +1394,12 @@ namespace
                              EXPECT_EQ(reopenedPixels, savedPixels);
 
                              // 点击 Reset slot 按钮重置覆盖并验证恢复源材质（随后保存写回 minorVersion: 1）。
-                             ImGui::SetWindowFocus("Material");
+                             ImGui::SetWindowFocus("Properties");
                              if (matWin->Hidden)
                                  return;
-                             ImGui::ActivateItemByID(matWin->GetID("Reset slot##mat-reset-slot"));
+                             ImGui::SetScrollY(matWin, matWin->ScrollMax.y);
+                             ImGui::ActivateItemByID(inspectorItemId(*matWin, InspectorTab::Object,
+                                                                    "Reset slot##mat-reset-slot"));
                              waitFrames = 0;
                              ++step;
                              break;
@@ -1464,24 +1479,26 @@ namespace
                      auto* propsWin = ImGui::FindWindowByName("Properties");
                      if (!propsWin || app.sceneExtent().width == 0u || app.sceneExtent().height == 0u)
                          return;
+                     if (!selectInspectorTab(*propsWin, InspectorTab::Scene))
+                         return;
                      switch (step)
                      {
                          case 0:
                          {
                              // 确认新面板控件 ID 存在，且切换本地阴影与辅助线开关不标脏文档。
-                             EXPECT_NE(propsWin->GetID("##shadow-csm"), 0u);
-                             EXPECT_NE(propsWin->GetID("##shadow-res"), 0u);
-                             EXPECT_NE(propsWin->GetID("##shadow-fit"), 0u);
-                             EXPECT_NE(propsWin->GetID("##shadow-normal-bias"), 0u);
-                             EXPECT_NE(propsWin->GetID("##display-skybox"), 0u);
-                             EXPECT_NE(propsWin->GetID("##display-bloom"), 0u);
-                             EXPECT_NE(propsWin->GetID("##display-bloom-threshold"), 0u);
-                             EXPECT_NE(propsWin->GetID("##display-bloom-intensity"), 0u);
-                             EXPECT_NE(propsWin->GetID("##debug-grid"), 0u);
-                             EXPECT_NE(propsWin->GetID("##debug-selection-bounds"), 0u);
-                             EXPECT_NE(propsWin->GetID("##debug-light-gizmos"), 0u);
-                             EXPECT_NE(propsWin->GetID("##local-light-add-point"), 0u);
-                             EXPECT_NE(propsWin->GetID("##local-light-add-spot"), 0u);
+                             EXPECT_NE(inspectorItemId(*propsWin, InspectorTab::Scene, "##shadow-csm"), 0u);
+                             EXPECT_NE(inspectorItemId(*propsWin, InspectorTab::Scene, "##shadow-res"), 0u);
+                             EXPECT_NE(inspectorItemId(*propsWin, InspectorTab::Scene, "##shadow-fit"), 0u);
+                             EXPECT_NE(inspectorItemId(*propsWin, InspectorTab::Scene, "##shadow-normal-bias"), 0u);
+                             EXPECT_NE(inspectorItemId(*propsWin, InspectorTab::Scene, "##display-skybox"), 0u);
+                             EXPECT_NE(inspectorItemId(*propsWin, InspectorTab::Scene, "##display-bloom"), 0u);
+                             EXPECT_NE(inspectorItemId(*propsWin, InspectorTab::Scene, "##display-bloom-threshold"), 0u);
+                             EXPECT_NE(inspectorItemId(*propsWin, InspectorTab::Scene, "##display-bloom-intensity"), 0u);
+                             EXPECT_NE(inspectorItemId(*propsWin, InspectorTab::Scene, "##debug-grid"), 0u);
+                             EXPECT_NE(inspectorItemId(*propsWin, InspectorTab::Scene, "##debug-selection-bounds"), 0u);
+                             EXPECT_NE(inspectorItemId(*propsWin, InspectorTab::Scene, "##debug-light-gizmos"), 0u);
+                             EXPECT_NE(inspectorItemId(*propsWin, InspectorTab::Scene, "##local-light-add-point"), 0u);
+                             EXPECT_NE(inspectorItemId(*propsWin, InspectorTab::Scene, "##local-light-add-spot"), 0u);
 
                              EXPECT_FALSE(editor.controller().isDirty());
                              app.shadowSettings().enabled = true;
