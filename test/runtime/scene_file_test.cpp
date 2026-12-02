@@ -154,7 +154,7 @@ namespace
         std::string data;
         size_t pos = 0;
         size_t chunk = 3;
-        bool zero = false, failRead = false, failWrite = false, failFlush = false;
+        bool zero = false, failRead = false, failWrite = false, failFlush = false, stopAfterChunk = false;
         int opens = 0;
     };
     class Handle final : public Fio::FileHandle
@@ -180,7 +180,7 @@ namespace
         {
             if (s.failWrite)
                 throw Error::Exception(Error::Code::IO, "write failure");
-            if (s.zero)
+            if (s.zero || (s.stopAfterChunk && !s.data.empty()))
                 return 0;
             auto n = std::min(in.size(), s.chunk);
             s.data.append(reinterpret_cast<const char*>(in.data()), n);
@@ -212,6 +212,8 @@ namespace
     {
     public:
         State state;
+        std::optional<State> temporary;
+        bool failReplace = false;
         bool exists(const std::filesystem::path&) override
         {
             return false;
@@ -220,9 +222,28 @@ namespace
         {
             return 0;
         }
-        bool remove(const std::filesystem::path&) override
+        bool remove(const std::filesystem::path& path) override
         {
-            return false;
+            EXPECT_EQ(path, "save.tmp");
+            return std::exchange(temporary, std::nullopt).has_value();
+        }
+        std::pair<std::filesystem::path, std::unique_ptr<Fio::FileHandle>> createTemporarySibling(
+            const std::filesystem::path&) override
+        {
+            EXPECT_FALSE(temporary.has_value());
+            ++state.opens;
+            temporary = state;
+            temporary->data.clear();
+            return {"save.tmp", std::make_unique<Handle>(*temporary)};
+        }
+        void replaceFile(const std::filesystem::path& source, const std::filesystem::path& target) override
+        {
+            EXPECT_EQ(source, "save.tmp");
+            EXPECT_EQ(target, Utils::Utf8::toFsPath("场景.json"));
+            if (failReplace)
+                throw Error::Exception(Error::Code::IO, "replace failure");
+            state.data = std::move(temporary->data);
+            temporary.reset();
         }
         std::vector<Fio::DirectoryEntry> listDirectory(const std::filesystem::path&) override
         {
@@ -259,16 +280,23 @@ namespace
         EXPECT_THROW(Scene::readScene(io, "场景.json"), Error::Exception);
         EXPECT_THROW(Scene::writeScene(io, "场景.json", d), Error::Exception);
         io.state.zero = false;
-        io.state.data = Scene::encodeScene(d);
+        const auto original = io.state.data;
         io.state.failRead = true;
         EXPECT_THROW(Scene::readScene(io, "场景.json"), Error::Exception);
         io.state.failRead = false;
         io.state.failWrite = true;
         EXPECT_THROW(Scene::writeScene(io, "场景.json", d), Error::Exception);
         io.state.failWrite = false;
-        io.state.failFlush = true;
-        EXPECT_THROW(Scene::writeScene(io, "场景.json", d), Error::Exception);
-        io.state.failFlush = false;
+        Scene::SceneDescription replacement;
+        for (bool* failure : {&io.state.stopAfterChunk, &io.state.failFlush, &io.failReplace})
+        {
+            *failure = true;
+            EXPECT_THROW(Scene::writeScene(io, "场景.json", replacement), Error::Exception);
+            *failure = false;
+            EXPECT_FALSE(io.temporary.has_value());
+            EXPECT_EQ(io.state.data, original);
+            compare(d, Scene::readScene(io, "场景.json"));
+        }
         auto invalid = d;
         invalid.lighting.direction = {0, 0, 0};
         const auto opens = io.state.opens;

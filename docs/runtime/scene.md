@@ -158,7 +158,7 @@ SceneFrame 是自有值，保存 `extent`、`Render::CameraMatrices camera`、`v
 - 按存活实体创建顺序遍历，跳过隐藏及无模型实体；默认以当前实体 Transform 变换模型整体边界，
   只排除世界 AABB 完全位于视锥外的实体，再按 `PreparedModel::draws()` 与 `drawMaterialSlots()` 展开绘制项并应用该实体对应材质槽的覆盖材质（未覆盖或非 PBR 槽位继续复用模型源材质）。
   每个模型沿用其缓存的节点/部分顺序；最终矩阵为 `entity.transform.matrix() * cachedDraw.model`，源根只包含一次。
-  输出的主绘制列表严格按 `Opaque → Mask → Blend` 分组，其中 `Blend` 段按各绘制项变换后的世界空间包围盒中心（不可用时退化为绘制项世界平移位置）到相机位置的距离**从远到近**执行 `std::stable_sort`。
+  输出的主绘制列表按 `Opaque → Mask → Blend` 分组。`Blend` 段将每个绘制项的世界包围盒中心（不可用时采用世界平移位置）变换到视图空间，按深度从远到近稳定排序。等深度保持原顺序，相交几何仍以绘制项为单位进行混合。
 - 每次返回新列表；空 Scene、全部隐藏、全部被裁剪、无模型或无可绘制部分时返回有效的空 draws，仍可清屏和显示 UI。
 - 两个结果可并存，默认复制/移动同时处理各自的值和 vector。Scene 更新、clear、下一次提取及 Scene 销毁
   不回写旧结果；快照不持有 Scene、Entity 或 PreparedModel 指针，绘制项只保存 GPU 引用和矩阵值。

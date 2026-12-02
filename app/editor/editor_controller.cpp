@@ -217,14 +217,9 @@ namespace Incubator::Editor
     {
         if (path.empty())
             return;
-        if (!settleForDirtyCheck(app.scene(), app.clearColor()))
-        {
+        cancelFileAction();
+        if (!deferOpen(app.scene(), app.clearColor(), std::string(path)))
             load(app, path);
-            return;
-        }
-        operationPath(path);
-        pendingAction_ = PendingAction::Open;
-        pendingSaveAs_ = false;
     }
 
     void EditorController::beginSaveAs() noexcept
@@ -235,11 +230,13 @@ namespace Incubator::Editor
     void EditorController::beginOpen() noexcept
     {
         fileAction_ = FileAction::Open;
+        discardedOpenRevision_.reset();
     }
 
     void EditorController::cancelFileAction() noexcept
     {
         fileAction_ = FileAction::None;
+        discardedOpenRevision_.reset();
     }
 
     bool EditorController::consumeSaveRequested() noexcept
@@ -257,8 +254,10 @@ namespace Incubator::Editor
             beginOpen();
             return false;
         }
+        cancelFileAction();
         pendingAction_ = PendingAction::Open;
         pendingSaveAs_ = false;
+        pendingOpenPath_.reset();
         return true;
     }
 
@@ -331,36 +330,49 @@ namespace Incubator::Editor
             return exitRequested_;
         }
         pendingSaveAs_ = true;
+        if (pendingOpenPath_)
+            operationPath("");
         beginSaveAs();
         return false;
     }
 
     bool EditorController::resolveUnsavedSave(EditorApp& app)
     {
+        const bool resumeOpen = pendingAction_ == PendingAction::Open && pendingOpenPath_.has_value();
         if (resolveUnsavedSave(app.scene(), app.clearColor(), &app.fileIO()))
         {
             clearExitRequested();
             app.requestExit();
             return true;
         }
+        if (resumeOpen && fileAction_ == FileAction::Open)
+            confirmFileAction(app);
         return false;
     }
 
     bool EditorController::discardPendingAction(Scene::Scene& scene, std::array<float, 4>& clearColor)
     {
+        const bool discardingForOpen = pendingAction_ == PendingAction::Open;
+        if (discardingForOpen)
+            settleForDirtyCheck(scene, clearColor);
         executePendingAction(scene, clearColor);
+        if (discardingForOpen)
+            discardedOpenRevision_ = operations_.currentRevision();
         cancelPendingAction();
         return exitRequested_;
     }
 
     bool EditorController::discardPendingAction(EditorApp& app)
     {
+        const bool resumeOpen = pendingAction_ == PendingAction::Open && pendingOpenPath_.has_value();
         if (discardPendingAction(app.scene(), app.clearColor()))
         {
             clearExitRequested();
             app.requestExit();
             return true;
         }
+        if (resumeOpen && fileAction_ == FileAction::Open)
+            confirmFileAction(app);
         return false;
     }
 
@@ -368,6 +380,7 @@ namespace Incubator::Editor
     {
         pendingAction_ = PendingAction::None;
         pendingSaveAs_ = false;
+        pendingOpenPath_.reset();
     }
 
     void EditorController::operationPath(std::string_view path)
@@ -378,21 +391,20 @@ namespace Incubator::Editor
     bool EditorController::confirmFileAction(std::unique_ptr<Scene::Scene>& scene, std::array<float, 4>& clearColor,
                                              FileIO::FileIO* fileIO)
     {
-        const std::string path(scenePath_.data());
-        const bool wasSaveAs = fileAction_ == FileAction::SaveAs;
-        const bool success = fileAction_ == FileAction::Open
-                                 ? load(scene, clearColor, fileIO, path)
-                                 : (fileAction_ == FileAction::SaveAs && scene ? save(*scene, clearColor, fileIO, path)
-                                                                               : false);
-        if (success)
-            fileAction_ = FileAction::None;
-        if (wasSaveAs && pendingSaveAs_)
+        if (!scene)
+            return false;
+        if (fileAction_ == FileAction::Open)
         {
-            if (success && scene)
-                executePendingAction(*scene, clearColor);
-            cancelPendingAction();
+            const std::string path(scenePath_.data());
+            if (deferOpen(*scene, clearColor, path) || !load(scene, clearColor, fileIO, path))
+                return false;
+            cancelFileAction();
+            return true;
         }
-        return success;
+        const bool resumeOpen = pendingSaveAs_ && pendingAction_ == PendingAction::Open && pendingOpenPath_.has_value();
+        if (!confirmFileAction(*scene, clearColor, fileIO))
+            return false;
+        return !resumeOpen || confirmFileAction(scene, clearColor, fileIO);
     }
 
     bool EditorController::confirmFileAction(Scene::Scene& scene, std::array<float, 4>& clearColor,
@@ -403,7 +415,7 @@ namespace Incubator::Editor
         const std::string path(scenePath_.data());
         const bool success = save(scene, clearColor, fileIO, path);
         if (success)
-            fileAction_ = FileAction::None;
+            cancelFileAction();
         if (pendingSaveAs_)
         {
             if (success)
@@ -415,25 +427,23 @@ namespace Incubator::Editor
 
     bool EditorController::confirmFileAction(EditorApp& app)
     {
-        const std::string path(scenePath_.data());
-        const bool wasSaveAs = fileAction_ == FileAction::SaveAs;
-        const bool success = fileAction_ == FileAction::Open     ? load(app, path)
-                             : fileAction_ == FileAction::SaveAs ? save(app, path)
-                                                                 : false;
-        if (success)
-            fileAction_ = FileAction::None;
-        if (wasSaveAs && pendingSaveAs_)
+        if (fileAction_ == FileAction::Open)
         {
-            if (success)
-                executePendingAction(app.scene(), app.clearColor());
-            cancelPendingAction();
-            if (exitRequested_)
-            {
-                clearExitRequested();
-                app.requestExit();
-            }
+            const std::string path(scenePath_.data());
+            if (deferOpen(app.scene(), app.clearColor(), path) || !load(app, path))
+                return false;
+            cancelFileAction();
+            return true;
         }
-        return success;
+        const bool resumeOpen = pendingSaveAs_ && pendingAction_ == PendingAction::Open && pendingOpenPath_.has_value();
+        if (!confirmFileAction(app.scene(), app.clearColor(), &app.fileIO()))
+            return false;
+        if (exitRequested_)
+        {
+            clearExitRequested();
+            app.requestExit();
+        }
+        return !resumeOpen || confirmFileAction(app);
     }
 
     bool EditorController::undo(Scene::Scene& scene, std::array<float, 4>& clearColor)
@@ -731,6 +741,8 @@ namespace Incubator::Editor
         {
             case PendingAction::Open:
                 beginOpen();
+                if (pendingOpenPath_)
+                    operationPath(*pendingOpenPath_);
                 break;
             case PendingAction::Clear:
                 clear(scene, clearColor);
@@ -753,6 +765,17 @@ namespace Incubator::Editor
             operations_.commitTransaction(scene, clearColor);
         }
         return operations_.isDirty();
+    }
+
+    bool EditorController::deferOpen(Scene::Scene& scene, std::array<float, 4>& clearColor, const std::string& path)
+    {
+        if (!settleForDirtyCheck(scene, clearColor) || discardedOpenRevision_ == operations_.currentRevision())
+            return false;
+        cancelFileAction();
+        pendingAction_ = PendingAction::Open;
+        pendingSaveAs_ = false;
+        pendingOpenPath_ = path;
+        return true;
     }
 
     std::vector<char> EditorController::pathBuffer(std::string_view path)

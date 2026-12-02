@@ -12,12 +12,24 @@
 #include "runtime/core/path/path.h"
 #include "runtime/core/utils/utf8.h"
 
+#include <atomic>
 #include <string>
 
 namespace Incubator
 {
     namespace FileIO
     {
+        std::pair<std::filesystem::path, std::unique_ptr<FileHandle>> FileIO::createTemporarySibling(
+            const std::filesystem::path&)
+        {
+            throw Error::Exception(Error::Code::IO, "Temporary sibling creation is unavailable");
+        }
+
+        void FileIO::replaceFile(const std::filesystem::path&, const std::filesystem::path&)
+        {
+            throw Error::Exception(Error::Code::IO, "File replacement is unavailable");
+        }
+
         std::optional<DirectoryEntry> FileIO::inspect(const std::filesystem::path& path)
         {
             const auto name = Path::toLowerASCII(Utils::Utf8::toUtf8String(path.filename()));
@@ -353,6 +365,35 @@ namespace Incubator
                     }
 
                     return std::make_unique<Win32FileHandle>(h);
+                }
+
+                std::pair<std::filesystem::path, std::unique_ptr<FileHandle>> createTemporarySibling(
+                    const std::filesystem::path& target) override
+                {
+                    static std::atomic_uint64_t nextId{0};
+                    const auto prefix = L".incubator-save-" + std::to_wstring(GetCurrentProcessId()) + L"-";
+                    for (;;)
+                    {
+                        auto path = target.parent_path() / (prefix + std::to_wstring(nextId++) + L".tmp");
+                        auto file = std::make_unique<Win32FileHandle>(INVALID_HANDLE_VALUE);
+                        const HANDLE handle = CreateFileW(path.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_NEW,
+                                                          FILE_ATTRIBUTE_NORMAL, nullptr);
+                        if (handle != INVALID_HANDLE_VALUE)
+                        {
+                            *file = Win32FileHandle(handle);
+                            return {std::move(path), std::move(file)};
+                        }
+                        const DWORD error = GetLastError();
+                        if (error != ERROR_FILE_EXISTS && error != ERROR_ALREADY_EXISTS)
+                            throw Error::Exception(Error::Code::IO, formatWin32Error(error, "Cannot create temporary file"));
+                    }
+                }
+
+                void replaceFile(const std::filesystem::path& source, const std::filesystem::path& target) override
+                {
+                    if (!MoveFileExW(source.c_str(), target.c_str(), MOVEFILE_REPLACE_EXISTING))
+                        throw Error::Exception(Error::Code::IO,
+                                               formatWin32Error(GetLastError(), "Cannot replace target file"));
                 }
 
                 std::vector<DirectoryEntry> listDirectory(const std::filesystem::path& path) override

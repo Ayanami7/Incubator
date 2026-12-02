@@ -4,6 +4,7 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "runtime/platform/fileio/file_handle.h"
@@ -73,6 +74,15 @@ namespace Incubator
                 OpenMode mode,
                 ShareMode share = ShareMode::Exclusive
             ) = 0;
+
+            /// @brief 在目标所在目录独占创建临时文件，返回路径和写入句柄。
+            /// @throws Error::Exception 无法创建时抛 IO。
+            virtual std::pair<std::filesystem::path, std::unique_ptr<FileHandle>> createTemporarySibling(
+                const std::filesystem::path& target);
+
+            /// @brief 将同目录内已关闭的源文件移动到目标路径，可替换现有文件。
+            /// @throws Error::Exception 发生错误时抛 IO。
+            virtual void replaceFile(const std::filesystem::path& source, const std::filesystem::path& target);
 
             /// @brief 枚举直接子项，不递归；空目录返回空列表，访问失败抛 IO。
             virtual std::vector<DirectoryEntry> listDirectory(const std::filesystem::path& path) = 0;

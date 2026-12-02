@@ -74,7 +74,7 @@ Avocado 的基色 PNG 在 GPU 上生成完整 mip 链；Teapot 的共享 1×1 �
 | Assets：Add | 对 OBJ/glTF/GLB 候选文件按需准备，成功后加入场景并选中 |
 | Assets：Reload | 从磁盘重新读取指定模型及所需贴图，同步更新已缓存变体、场景实体和 Undo/Redo 快照，并使关联缩略图失效 |
 | Assets：Clear unused models | 移出没有外部模型持有的缓存项并清空缩略图缓存；历史引用与在途 GPU 资源按各自的持有期回收 |
-| File：Save / Save As / Open / Recent Scenes | Save（`Ctrl+S`）写当前文件（无关联时转 Save As）；Recent Scenes 记录最近 8 个打开或保存的场景路径（持久化至独立 `incubator-editor-recent.txt`）；Open 和 Save As 弹窗内置可视化 `.json` 场景文件浏览器（自动扫描 `assets/scenes` 及当前关联目录），同时支持手动输入路径；成功后清除脏标记并清空历史栈 |
+| File：Save / Save As / Open / Recent Scenes | Save（`Ctrl+S`）写当前文件（无关联时转 Save As）。Recent Scenes 将最近 8 个打开或保存的场景路径写入 `incubator-editor-recent.txt`。Open 和 Save As 可浏览 `assets/scenes` 及当前关联目录中的 `.json` 文件，也支持手动输入路径。保存成功时清除脏标记，打开成功时同时重置历史栈 |
 | File：Export Screenshot... | 弹出系统保存对话框并调用 `Renderer::captureLastSceneViewport` 将最近完成的离屏场景图像（含 HDR/阴影/后处理，不含 ImGui 界面）保存为 PNG |
 | 未保存修改确认 | 文档处于脏状态（状态栏显示 `*`）时触发 `Open`、`Clear scene`、`Exit` 或窗口关闭按钮将弹出确认弹窗，支持 `Save`（无关联时衔接 `Save As` 成功再继续，取消则中止原操作）、`Discard` 与 `Cancel` |
 | Edit：Undo / Redo / Duplicate / Delete | 撤销/重做最近编辑动作（上限 64 步，回退至已保存修订号自动清除脏标记）；支持窗口级 `Ctrl+Z` / `Ctrl+Y` / `Ctrl+Shift+Z`、`Ctrl+S` 保存、`Ctrl+D` 复制、`Delete` 删除及 `W/E/R/X` Gizmo 切换（文本输入、弹窗及活动事务期间自动屏蔽） |
@@ -132,7 +132,9 @@ GLB 按单文件复制，模型及贴图从该文件内读取。
 保存包含所有实体（包括隐藏和无模型实体）、模型来源与准备配置、Camera、Lighting（方向主光与最多 16 盏 `localLights`）、
 Display（`toneMapping`、`exposureEv`、`skyboxEnabled`、`bloomEnabled`、`bloomThreshold`、`bloomIntensity`、HDRI 路径和 SSAO 设置）和背景。
 场景按实际使用的特性选择 `1.1` 至 `1.4` 格式写出。自定义 HDRI 路径非空、任一 SSAO 设置偏离默认值，或任一局部光的 `castShadow` 为 `true` 时，写出 `1.4`。
-加载成功后替换场景、清除选择并同步相机控制器；失败时显示错误并保留原场景。保存覆盖文件，打开后的写入失败可能留下部分文件。
+确认打开时会先结算连续编辑并重新检查未保存修改。若此时需要确认，`Save` 成功或 `Discard` 后继续打开已选目标。保存失败或 `Cancel` 时保留当前场景和编辑历史。选择目标前的 `Discard` 仅适用于当时的文档修订，之后再编辑会重新提示。
+
+加载成功后替换场景、清除选择并同步相机控制器。保存先写入并刷新、关闭同目录临时文件，再替换目标。写入、刷新或替换失败时保留原场景文件并显示错误。
 
 保存成功后当前文件关联更新为目标文件；待操作路径单独保存，编辑它不改变当前文件，取消或失败也不改变关联。
 多个场景使用不同文件路径分别保存，一次只打开一个 Scene。相对保存路径按 cwd 解析；

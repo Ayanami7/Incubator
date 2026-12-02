@@ -42,12 +42,12 @@ namespace Incubator::Scene
         auto shadow = Render::makeShadowFrame(shadows, scene.lighting().direction);
         const bool collectShadowDraws = shadow.has_value() || Render::hasActiveSpotShadow(scene.lighting());
         const Frustum frustum(camera);
-        const glm::dvec3 cameraPosition(scene.camera().position());
+        const glm::dmat4 view(camera.view);
 
         struct BlendDraw
         {
             Render::DrawItem item;
-            double distanceSq = 0.0;
+            double depth = 0.0;
         };
         std::vector<Render::DrawItem> opaqueDraws;
         std::vector<Render::DrawItem> maskDraws;
@@ -150,9 +150,8 @@ namespace Incubator::Scene
                         break;
                     case Render::AlphaMode::Blend:
                     {
-                        const glm::dvec3 delta = drawWorldCenter(model, i, transform, draw) - cameraPosition;
-                        const double distanceSq = glm::dot(delta, delta);
-                        blendDraws.push_back({std::move(draw), std::isfinite(distanceSq) ? distanceSq : 0.0});
+                        const double depth = -(view * glm::dvec4(drawWorldCenter(model, i, transform, draw), 1.0)).z;
+                        blendDraws.push_back({std::move(draw), std::isfinite(depth) ? depth : 0.0});
                         break;
                     }
                     case Render::AlphaMode::Opaque:
@@ -177,9 +176,9 @@ namespace Incubator::Scene
             }
         }
 
-        // 半透明绘制项按世界中心到相机的距离从远到近稳定排序，保持不透明与镂空段顺序在前。
+        // 半透明绘制项按视图空间深度从远到近稳定排序。
         std::stable_sort(blendDraws.begin(), blendDraws.end(), [](const BlendDraw& a, const BlendDraw& b) {
-            return a.distanceSq > b.distanceSq;
+            return a.depth > b.depth;
         });
 
         std::vector<Render::DrawItem> draws;

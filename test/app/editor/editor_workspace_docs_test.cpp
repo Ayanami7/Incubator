@@ -304,6 +304,118 @@ namespace
         cleanValidation();
     }
 
+    TEST_F(EditorWorkspaceDocsTest, ConfirmOpenRechecksDocumentRevisionAndResumesSelectedTarget)
+    {
+        copyShowcaseModels();
+        constexpr auto source = "edited-scene.json";
+        constexpr auto target = "assets/scenes/shadows.json";
+        Editor::EditorScene editor;
+        Editor::EditorApp session(options());
+        bool done = false;
+        session.run({[&](auto& app) {
+                         app.requestExit();
+                         editor.initialize(app, "assets/scenes/mixed.json");
+                         auto& controller = editor.controller();
+                         ASSERT_TRUE(controller.save(app, source));
+                         ASSERT_FALSE(app.scene().entities().empty());
+                         auto active = app.scene().entities().front().id;
+                         const auto chooseTarget = [&]() {
+                             controller.operationPath(target);
+                             EXPECT_FALSE(controller.confirmFileAction(app));
+                             EXPECT_EQ(controller.pendingAction(), Editor::PendingAction::Open);
+                             EXPECT_EQ(controller.fileAction(), Editor::FileAction::None);
+                             EXPECT_EQ(controller.scenePath(), source);
+                             EXPECT_TRUE(controller.isDirty());
+                         };
+                         const auto rename = [&](std::string name) {
+                             controller.select(active);
+                             return controller.operations().rename(app.scene(), app.clearColor(), std::move(name));
+                         };
+
+                         controller.requestOpen(app);
+                         EXPECT_EQ(controller.fileAction(), Editor::FileAction::Open);
+                         controller.select(active);
+                         ASSERT_TRUE(controller.beginPanelTransaction(app, Editor::PanelTransactionKind::Entity));
+                         ASSERT_TRUE(controller.operations().rename(app.scene(), app.clearColor(), "first edit"));
+                         EXPECT_FALSE(controller.isDirty());
+                         chooseTarget();
+                         controller.cancelPendingAction();
+                         ASSERT_NE(app.scene().find(active), nullptr);
+                         EXPECT_EQ(app.scene().find(active)->name, "first edit");
+                         EXPECT_TRUE(controller.canUndo());
+
+                         controller.requestOpen(app);
+                         controller.discardPendingAction(app);
+                         ASSERT_EQ(controller.fileAction(), Editor::FileAction::Open);
+                         ASSERT_TRUE(rename("edit after discard"));
+                         chooseTarget();
+                         const auto before = Scene::readScene(app.fileIO(), source);
+                         {
+                             auto lock = app.fileIO().open(source, FileIO::OpenMode::Read);
+                             ASSERT_TRUE(lock);
+                             controller.resolveUnsavedSave(app);
+                             EXPECT_TRUE(controller.messageError());
+                             EXPECT_EQ(controller.scenePath(), source);
+                             ASSERT_NE(app.scene().find(active), nullptr);
+                             EXPECT_EQ(app.scene().find(active)->name, "edit after discard");
+                             EXPECT_TRUE(controller.isDirty());
+                             EXPECT_TRUE(controller.canUndo());
+                         }
+                         EXPECT_EQ(Scene::encodeScene(Scene::readScene(app.fileIO(), source)),
+                                   Scene::encodeScene(before));
+
+                         controller.requestOpen(app);
+                         controller.discardPendingAction(app);
+                         ASSERT_TRUE(rename("edit saved before opening"));
+                         chooseTarget();
+                         controller.resolveUnsavedSave(app);
+                         EXPECT_EQ(controller.scenePath(), target);
+                         EXPECT_FALSE(controller.canUndo());
+                         EXPECT_EQ(Scene::readScene(app.fileIO(), source).entities.front().name,
+                                   "edit saved before opening");
+
+                         ASSERT_TRUE(controller.load(app, source));
+                         active = app.scene().entities().front().id;
+                         controller.requestOpen(app);
+                         ASSERT_TRUE(rename("discard this edit"));
+                         chooseTarget();
+                         controller.discardPendingAction(app);
+                         EXPECT_EQ(controller.scenePath(), target);
+                         EXPECT_EQ(Scene::readScene(app.fileIO(), source).entities.front().name,
+                                   "edit saved before opening");
+
+                         ASSERT_TRUE(controller.load(app, source));
+                         active = app.scene().entities().front().id;
+                         ASSERT_TRUE(rename("edit before opening recent"));
+                         controller.requestOpen(app);
+                         controller.discardPendingAction(app);
+                         controller.requestOpenRecent(app, target);
+                         EXPECT_EQ(controller.pendingAction(), Editor::PendingAction::Open);
+                         EXPECT_EQ(controller.scenePath(), source);
+                         controller.discardPendingAction(app);
+                         EXPECT_EQ(controller.scenePath(), target);
+
+                         Editor::EditorController untitled;
+                         untitled.initialize(app, "");
+                         untitled.requestOpen(app);
+                         untitled.select(app.scene().entities().front().id);
+                         ASSERT_TRUE(untitled.operations().rename(app.scene(), app.clearColor(), "save as first"));
+                         untitled.operationPath(target);
+                         EXPECT_FALSE(untitled.confirmFileAction(app));
+                         untitled.resolveUnsavedSave(app);
+                         ASSERT_EQ(untitled.fileAction(), Editor::FileAction::SaveAs);
+                         EXPECT_EQ(untitled.pathBufferData().front(), '\0');
+                         untitled.operationPath("saved-before-opening.json");
+                         ASSERT_TRUE(untitled.confirmFileAction(app));
+                         EXPECT_EQ(untitled.scenePath(), target);
+                         EXPECT_EQ(Scene::readScene(app.fileIO(), "saved-before-opening.json").entities.front().name,
+                                   "save as first");
+                         done = true;
+                     }});
+        EXPECT_TRUE(done);
+        cleanValidation();
+    }
+
     TEST_F(EditorWorkspaceDocsTest, HistoryStackFramesAndShadowCastersProtectCollectUnusedUntilLoad)
     {
         copyShowcaseModels();

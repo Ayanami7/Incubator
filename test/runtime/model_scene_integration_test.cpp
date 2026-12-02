@@ -933,7 +933,7 @@ namespace
             scene.createEntity(blendRed, Scene::Transform({0.0f, 0.0f, 2.0f}), true, "Near");
             scene.createEntity(mixed, Scene::Transform({0.0f, 0.0f, 0.0f}), true, "Mixed");
             scene.createEntity(blendBlue, Scene::Transform({0.0f, 0.0f, -2.0f}), true, "Far");
-            // 相机位于 (0,0,5)，以下两个实体距相机平方距离完全相同，应保持稳定插入顺序：TieRed 在 TieBlue 之前。
+            // 三个实体的视图深度相同，按 Near、TieRed、TieBlue 的插入顺序绘制。
             scene.createEntity(blendRed, Scene::Transform({1.0f, 0.0f, 2.0f}), true, "TieRed");
             scene.createEntity(blendBlue, Scene::Transform({-1.0f, 0.0f, 2.0f}), true, "TieBlue");
 
@@ -954,25 +954,26 @@ namespace
 
             EXPECT_EQ(matAlpha(frame->draws[0]), Render::AlphaMode::Opaque);
             EXPECT_EQ(matAlpha(frame->draws[1]), Render::AlphaMode::Mask);
-            // Blend 段从远到近：Far(-2, d^2=49) -> MixedBlend(0, d^2=25) -> TieRed(±1,2, d^2=10) -> TieBlue -> Near(2, d^2=9)
+            // Blend 段按视图深度排列，Far 和 MixedBlend 后面是深度相同的三个绘制项。
             EXPECT_EQ(matAlpha(frame->draws[2]), Render::AlphaMode::Blend);
             EXPECT_EQ(matColor(frame->draws[2]), (std::array{0.0f, 0.0f, 1.0f}));
             EXPECT_EQ(frame->draws[2].model[3][2], -2.0f);
             EXPECT_EQ(matAlpha(frame->draws[3]), Render::AlphaMode::Blend);
             EXPECT_EQ(matColor(frame->draws[3]), (std::array{0.1f, 0.9f, 0.1f}));
             EXPECT_EQ(matColor(frame->draws[4]), (std::array{1.0f, 0.0f, 0.0f}));
-            EXPECT_EQ(frame->draws[4].model[3][0], 1.0f);
-            EXPECT_EQ(matColor(frame->draws[5]), (std::array{0.0f, 0.0f, 1.0f}));
-            EXPECT_EQ(frame->draws[5].model[3][0], -1.0f);
-            EXPECT_EQ(matColor(frame->draws[6]), (std::array{1.0f, 0.0f, 0.0f}));
-            EXPECT_EQ(frame->draws[6].model[3][2], 2.0f);
+            EXPECT_EQ(frame->draws[4].model[3][0], 0.0f);
+            EXPECT_EQ(frame->draws[4].model[3][2], 2.0f);
+            EXPECT_EQ(matColor(frame->draws[5]), (std::array{1.0f, 0.0f, 0.0f}));
+            EXPECT_EQ(frame->draws[5].model[3][0], 1.0f);
+            EXPECT_EQ(matColor(frame->draws[6]), (std::array{0.0f, 0.0f, 1.0f}));
+            EXPECT_EQ(frame->draws[6].model[3][0], -1.0f);
             EXPECT_EQ(matAlpha(frame->shadowDraws[0]), Render::AlphaMode::Mask);
             EXPECT_EQ(matAlpha(frame->shadowDraws[1]), Render::AlphaMode::Opaque);
 
-            // 双层重叠半透明物体：验证相机翻转前后按远到近排序与 HDR 混合像素同步反转。
+            // 两平面在深度上分离且投影重叠。偏置让近蓝中心的直线距离大于远红。
             Scene::Scene layered;
-            layered.createEntity(blendRed, Scene::Transform({0.0f, 0.0f, -1.0f}), true, "RedBack");
-            layered.createEntity(blendBlue, Scene::Transform({0.0f, 0.0f, 1.0f}), true, "BlueFront");
+            layered.createEntity(blendRed, Scene::Transform({0.0f, 0.0f, -0.04f}), true, "RedBack");
+            layered.createEntity(blendBlue, Scene::Transform({0.9f, 0.0f, 0.04f}), true, "BlueFront");
 
             constexpr FrameExtent extent{64, 64};
             constexpr size_t center = (extent.height / 2) * extent.width + extent.width / 2;

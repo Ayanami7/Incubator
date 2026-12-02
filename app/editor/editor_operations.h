@@ -128,6 +128,8 @@ namespace Incubator::Editor
         {
             return !savedRevision_.has_value() || currentRevision_ != *savedRevision_;
         }
+        /// @brief 返回当前文档的编辑修订号。
+        uint64_t currentRevision() const noexcept { return currentRevision_; }
         size_t cachedModels() const
         {
             return cache_->size();

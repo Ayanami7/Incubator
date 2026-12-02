@@ -635,18 +635,28 @@ namespace Incubator::Scene
         const auto native = filePath(path);
         try
         {
-            auto f = io.open(native, FileIO::OpenMode::Write | FileIO::OpenMode::Create | FileIO::OpenMode::Truncate);
-            if (!f)
-                fail("file", "cannot open");
-            size_t pos = 0;
-            while (pos < data.size())
+            auto [temporary, file] = io.createTemporarySibling(native);
+            try
             {
-                auto n = f->write(std::span(reinterpret_cast<const uint8_t*>(data.data() + pos), data.size() - pos));
-                if (!n)
-                    fail("file", "short write");
-                pos += n;
+                size_t pos = 0;
+                while (pos < data.size())
+                {
+                    auto n = file->write(
+                        std::span(reinterpret_cast<const uint8_t*>(data.data() + pos), data.size() - pos));
+                    if (!n)
+                        fail("file", "short write");
+                    pos += n;
+                }
+                file->flush();
+                file->close();
+                io.replaceFile(temporary, native);
             }
-            f->flush();
+            catch (...)
+            {
+                file.reset();
+                io.remove(temporary);
+                throw;
+            }
         }
         catch (const Error::Exception& e)
         {

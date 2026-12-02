@@ -484,6 +484,7 @@ namespace Incubator::Editor
         };
 
         void executePendingAction(Scene::Scene& scene, std::array<float, 4>& clearColor);
+        bool deferOpen(Scene::Scene& scene, std::array<float, 4>& clearColor, const std::string& path);
         void cancelGizmoDrag(Scene::Scene& scene, std::array<float, 4>& clearColor);
         bool settleForDirtyCheck(Scene::Scene& scene, std::array<float, 4>& clearColor);
         void updateViewportSelection(const Scene::Scene& scene, Render::FrameExtent extent,
@@ -497,6 +498,8 @@ namespace Incubator::Editor
 
         FileAction fileAction_ = FileAction::None;
         PendingAction pendingAction_ = PendingAction::None;
+        std::optional<std::string> pendingOpenPath_;
+        std::optional<uint64_t> discardedOpenRevision_;
         bool pendingSaveAs_ = false;
         bool exitRequested_ = false;
         EditorOperations operations_;

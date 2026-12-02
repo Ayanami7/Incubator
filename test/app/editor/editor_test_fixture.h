@@ -99,6 +99,10 @@ namespace Incubator::Test
         bool remove(const fs::path& p) override { return native_->remove(p); }
         std::unique_ptr<NativeIO::FileHandle> open(const fs::path& p, NativeIO::OpenMode m, NativeIO::ShareMode s) override
         { ++state_->opens; return native_->open(p, m, s); }
+        std::pair<fs::path, std::unique_ptr<NativeIO::FileHandle>> createTemporarySibling(const fs::path& p) override
+        { ++state_->opens; return native_->createTemporarySibling(p); }
+        void replaceFile(const fs::path& source, const fs::path& target) override
+        { native_->replaceFile(source, target); }
         std::vector<NativeIO::DirectoryEntry> listDirectory(const fs::path& p) override { return native_->listDirectory(p); }
         bool directoryExists(const fs::path& p) override { return native_->directoryExists(p); }
         bool createDirectory(const fs::path& p) override { return native_->createDirectory(p); }
