@@ -24,12 +24,15 @@ namespace Incubator::Editor
     {
         if (!assetsOpen_)
             return;
+        if (revealLocatedAsset_)
+            ImGui::SetNextWindowFocus();
         ImGui::SetNextWindowSize({ImGui::GetFontSize() * 22, ImGui::GetFontSize() * 22}, ImGuiCond_FirstUseEver);
         if (!ImGui::Begin("Assets", &assetsOpen_) || !assetsOpen_)
         {
             ImGui::End();
             return;
         }
+        const bool revealLocated = std::exchange(revealLocatedAsset_, false);
         app.thumbnails().beginFrame();
         // 可点击路径面包屑导航栏
         std::string breadcrumbTarget;
@@ -80,10 +83,12 @@ namespace Incubator::Editor
         const bool hasParent = !controller_.assetDirectory().empty();
         const float viewWidth = ImGui::CalcTextSize("List").x + ImGui::CalcTextSize("Grid").x +
                                 2.0f * (ImGui::GetFrameHeight() + style.ItemInnerSpacing.x);
-        const float toolbarWidth = buttonWidth("Import...") + buttonWidth("Refresh") + buttonWidth("More...") +
-                                   viewWidth + 4.0f * style.ItemSpacing.x +
-                                   (hasParent ? buttonWidth("Up") + style.ItemSpacing.x : 0.0f);
-        const bool showAllTools = ImGui::GetContentRegionAvail().x >= toolbarWidth;
+        const float primaryWidth = buttonWidth("Import...") + buttonWidth("Refresh") + buttonWidth("More...") +
+                                   2.0f * style.ItemSpacing.x;
+        const float available = ImGui::GetContentRegionAvail().x;
+        const bool showRefresh = available >= primaryWidth;
+        const bool showAllTools = available >= primaryWidth + viewWidth + 2.0f * style.ItemSpacing.x +
+                                                (hasParent ? buttonWidth("Up") + style.ItemSpacing.x : 0.0f);
         if (hasParent && showAllTools)
         {
             if (ImGui::SmallButton("Up"))
@@ -107,11 +112,14 @@ namespace Incubator::Editor
             app.thumbnails().clear();
             controller_.browseDirectory(controller_.assetDirectory());
         };
-        if (showAllTools)
+        if (showRefresh)
         {
             ImGui::SameLine();
             if (ImGui::SmallButton("Refresh"))
                 refresh();
+        }
+        if (showAllTools)
+        {
             ImGui::SameLine();
             if (ImGui::RadioButton("List", !assetsGrid_))
                 assetsGrid_ = false;
@@ -126,7 +134,7 @@ namespace Incubator::Editor
         {
             if (!showAllTools)
             {
-                if (ImGui::MenuItem("Refresh"))
+                if (!showRefresh && ImGui::MenuItem("Refresh"))
                     refresh();
                 if (ImGui::MenuItem("List", nullptr, !assetsGrid_))
                     assetsGrid_ = false;
@@ -223,7 +231,7 @@ namespace Incubator::Editor
             ImGui::TextUnformatted(entry.name.c_str());
             if (focused && assetsGrid_)
                 ImGui::PopStyleColor();
-            if (focused && revealImported)
+            if (focused && (revealImported || revealLocated))
                 ImGui::SetScrollHereY();
             if (ImGui::IsItemHovered())
                 ImGui::SetTooltip("%s\n%s", entry.path.c_str(), kind);
@@ -618,11 +626,13 @@ namespace Incubator::Editor
                 finishMaterialEdit();
                 lastMaterialEntity_ = {};
                 ImGui::Spacing();
+                ImGui::PushTextWrapPos();
                 ImGui::TextColored(
                     EditorTheme::mutedTextColor(),
                     slot.sourceDesc.shading == Render::ShadingMode::Unlit
                         ? "Source Unlit material preserves imported appearance and cannot be overridden."
                         : "Switch entity shading to PBR to edit PBR material parameters.");
+                ImGui::PopTextWrapPos();
             }
             else
             {

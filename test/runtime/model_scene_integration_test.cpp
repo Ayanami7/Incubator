@@ -325,6 +325,7 @@ namespace
 
     TEST_F(ModelSceneIntegrationTest, IndependentSceneTargetsFollowFrameSlotsAndExpireAfterResize)
     {
+        Log::Registry::get("render").setLevel(Log::Level::TRACE);
         auto native = window();
         SceneOutput retained;
         {
@@ -369,9 +370,9 @@ namespace
             }
         }
         EXPECT_FALSE(retained.valid());
-        EXPECT_EQ(occurrences(messages_.str(), "Scene target created:"), 2u);
-        EXPECT_EQ(occurrences(messages_.str(), "Scene target resized:"), 2u);
-        EXPECT_NE(messages_.str().find("192x128 -> 256x128, color format"), std::string::npos);
+        const auto messages = messages_.str();
+        EXPECT_EQ(occurrences(messages, "debug|Scene target created:"), 2u);
+        EXPECT_EQ(occurrences(messages, "Scene target "), 2u);
         cleanValidation();
     }
 

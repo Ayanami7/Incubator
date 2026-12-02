@@ -8,6 +8,7 @@
 #include "editor_app.h"
 #include "runtime/core/error/error.h"
 #include "runtime/core/log/logger.h"
+#include "runtime/core/path/path.h"
 #include "runtime/core/utils/utf8.h"
 #include "runtime/platform/fileio/fileio.h"
 #include "runtime/resource/asset_importer.h"
@@ -47,6 +48,68 @@ namespace Incubator::Editor
     {
         const auto slash = assetDirectory_.find_last_of('/');
         return browseDirectory(slash == std::string::npos ? std::string{} : assetDirectory_.substr(0, slash));
+    }
+
+    bool EditorController::canLocateAsset(const Resource::AssetSource& source, std::string_view path) const
+    {
+        if (path.empty())
+            return false;
+        try
+        {
+            return source.exists(path);
+        }
+        catch (const Error::Exception&)
+        {
+            return false;
+        }
+    }
+
+    bool EditorController::locateAsset(const Resource::AssetSource& source, std::string_view path)
+    {
+        if (!canLocateAsset(source, path))
+            return false;
+        auto key = Resource::canonicalizeResourceKey(path);
+        const auto slash = key.find_last_of('/');
+        const std::string_view directory = slash == std::string::npos ? std::string_view{}
+                                                                    : std::string_view(key).substr(0, slash);
+        if (!browseDirectory(directory, &source))
+            return false;
+        focusedAssetPath_ = std::move(key);
+        return true;
+    }
+
+    const std::vector<std::string>& EditorController::hdriAssets(const Resource::AssetSource& source)
+    {
+        if (!hdriAssets_)
+            refreshHdriAssets(source);
+        return *hdriAssets_;
+    }
+
+    void EditorController::refreshHdriAssets(const Resource::AssetSource& source)
+    {
+        std::vector<std::string> paths;
+        std::vector<std::string> directories(1);
+        while (!directories.empty())
+        {
+            auto directory = std::move(directories.back());
+            directories.pop_back();
+            try
+            {
+                for (auto& entry : source.listDirectory(directory))
+                {
+                    if (entry.kind == Resource::AssetKind::Directory)
+                        directories.push_back(std::move(entry.path));
+                    else if (Path::hasExtension(entry.path, "hdr"))
+                        paths.push_back(std::move(entry.path));
+                }
+            }
+            catch (const Error::Exception& error)
+            {
+                Log::Registry::get("editor").warn("Cannot scan HDRI directory '{}': {}", directory, error.message());
+            }
+        }
+        std::ranges::sort(paths);
+        hdriAssets_ = std::move(paths);
     }
 
     std::optional<std::string> EditorController::importExternalModel(Resource::AssetSource& assetSource,

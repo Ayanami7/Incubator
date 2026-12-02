@@ -303,7 +303,7 @@ namespace Incubator::Render
         if (!slot || slot->target->color().extent().width != extent.width ||
             slot->target->color().extent().height != extent.height)
         {
-            const auto oldExtent = slot ? slot->target->color().extent() : VkExtent2D{};
+            const bool firstCreation = !slot;
             auto next = std::make_shared<SceneOutput::Impl>();
             next->owner = &device_;
             next->target = std::make_unique<Vulkan::VulkanSceneTarget>(
@@ -311,11 +311,11 @@ namespace Incubator::Render
                 VK_FORMAT_R16G16B16A16_SFLOAT, true);
             imguiRenderer_->releaseSceneImage(frameIndex);
             slot = std::move(next);
-            Log::Registry::get("render").debug(
-                "Scene target {}: slot {}, {}x{} -> {}x{}, color format {}, depth format {}",
-                oldExtent.width ? "resized" : "created", frameIndex, oldExtent.width, oldExtent.height,
-                extent.width, extent.height, static_cast<int>(slot->target->color().format()),
-                static_cast<int>(depthFormat_));
+            if (firstCreation)
+                Log::Registry::get("render").debug(
+                    "Scene target created: slot {}, {}x{}, color format {}, depth format {}",
+                    frameIndex, extent.width, extent.height, static_cast<int>(slot->target->color().format()),
+                    static_cast<int>(depthFormat_));
         }
         if (fxaa)
             slot->target->ensureFxaaTarget();

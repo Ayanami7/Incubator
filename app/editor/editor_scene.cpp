@@ -409,10 +409,18 @@ namespace Incubator::Editor
 
     void EditorScene::viewportToolbar(Editor::EditorApp& app)
     {
+        struct ModeButton
+        {
+            const char* label;
+            const char* fullButton;
+            const char* compactButton;
+            GizmoMode mode;
+        };
         constexpr std::array modes{
-            std::pair{"Translate (W)", GizmoMode::Translate},
-            std::pair{"Rotate (E)", GizmoMode::Rotate},
-            std::pair{"Scale (R)", GizmoMode::Scale},
+            ModeButton{"Translate (W)", "Translate (W)###viewport-translate", "Move###viewport-translate",
+                       GizmoMode::Translate},
+            ModeButton{"Rotate (E)", "Rotate (E)###viewport-rotate", "Rotate###viewport-rotate", GizmoMode::Rotate},
+            ModeButton{"Scale (R)", "Scale (R)###viewport-scale", "Scale###viewport-scale", GizmoMode::Scale},
         };
         const bool isLocal = controller_.gizmoSpace() == GizmoSpace::Local;
         const char* spaceLabel = isLocal ? "Local (X)###gizmo-space" : "World (X)###gizmo-space";
@@ -428,9 +436,15 @@ namespace Incubator::Editor
         };
         const float available = ImGui::GetContentRegionAvail().x;
         const float gap = style.ItemSpacing.x;
-        float modeWidth = 0.0f;
-        for (const auto& [label, mode] : modes)
-            modeWidth += buttonWidth(label) + gap;
+        float fullModeWidth = 0.0f;
+        float compactModeWidth = 0.0f;
+        for (const auto& mode : modes)
+        {
+            fullModeWidth += buttonWidth(mode.fullButton) + gap;
+            compactModeWidth += buttonWidth(mode.compactButton) + gap;
+        }
+        const bool compactModes = available < fullModeWidth + buttonWidth(displayLabel);
+        const float modeWidth = compactModes ? compactModeWidth : fullModeWidth;
         const auto spaceWidth = buttonWidth(spaceLabel) + gap;
         const auto snapWidth = buttonWidth(snapLabel) + gap;
         const auto stepsWidth = buttonWidth(stepsLabel) + gap;
@@ -452,16 +466,18 @@ namespace Incubator::Editor
 
         if (showModes)
         {
-            for (const auto& [label, mode] : modes)
+            for (const auto& button : modes)
             {
-                const bool active = controller_.gizmoMode() == mode;
+                const bool active = controller_.gizmoMode() == button.mode;
                 if (active)
                 {
                     ImGui::PushStyleColor(ImGuiCol_Button, EditorTheme::accentColor());
                     ImGui::PushStyleColor(ImGuiCol_ButtonHovered, EditorTheme::accentColor());
                 }
-                if (ImGui::Button(label))
-                    controller_.setGizmoMode(mode);
+                if (ImGui::Button(compactModes ? button.compactButton : button.fullButton))
+                    controller_.setGizmoMode(button.mode);
+                if (compactModes && ImGui::IsItemHovered())
+                    ImGui::SetTooltip("%s", button.label);
                 if (active)
                     ImGui::PopStyleColor(2);
                 ImGui::SameLine();
@@ -515,9 +531,9 @@ namespace Incubator::Editor
         {
             if (!showModes)
             {
-                for (const auto& [label, mode] : modes)
-                    if (ImGui::MenuItem(label, nullptr, controller_.gizmoMode() == mode))
-                        controller_.setGizmoMode(mode);
+                for (const auto& button : modes)
+                    if (ImGui::MenuItem(button.label, nullptr, controller_.gizmoMode() == button.mode))
+                        controller_.setGizmoMode(button.mode);
             }
             if (!showSpace && ImGui::MenuItem(spaceLabel))
                 controller_.toggleGizmoSpace();

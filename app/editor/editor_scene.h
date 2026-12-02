@@ -100,6 +100,7 @@ namespace Incubator::Editor
         bool objectsOpen_ = true;
         bool propertiesOpen_ = true;
         bool assetsOpen_ = true;
+        bool revealLocatedAsset_ = false;
         bool consoleOpen_ = true;
         bool consoleAutoScroll_ = true;
         Log::Level consoleMinLevel_ = Log::Level::INFO;

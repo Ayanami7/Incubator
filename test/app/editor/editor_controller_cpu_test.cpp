@@ -23,6 +23,7 @@
 #include <type_traits>
 #include <vector>
 
+#include "support/hdr_fixture.h"
 #include "app/common/viewport_input.h"
 #include "app/editor/selection_overlay.h"
 #include "runtime/core/error/error.h"
@@ -616,6 +617,52 @@ namespace
         EXPECT_TRUE(controller.assetDirectory().empty());
         EXPECT_TRUE(controller.assetError().empty());
         EXPECT_FALSE(controller.assetEntries().empty());
+
+        ASSERT_TRUE(controller.locateAsset(source, "BROWSER\\empty\\..\\Sample.OBJ"));
+        EXPECT_EQ(controller.assetDirectory(), "browser");
+        EXPECT_EQ(controller.focusedAssetPath(), "browser/sample.obj");
+        for (const char* invalid : {"", "browser/missing.obj", "/browser/sample.obj", "../outside.obj", "C:sample.obj"})
+        {
+            EXPECT_FALSE(controller.canLocateAsset(source, invalid));
+            EXPECT_FALSE(controller.locateAsset(source, invalid));
+            EXPECT_EQ(controller.focusedAssetPath(), "browser/sample.obj");
+        }
+        std::ofstream(tempRoot / "assets" / "Root.OBJ");
+        ASSERT_TRUE(controller.locateAsset(source, "ROOT.OBJ"));
+        EXPECT_TRUE(controller.assetDirectory().empty());
+        EXPECT_EQ(controller.focusedAssetPath(), "root.obj");
+    }
+
+    TEST(EditorControllerTest, HdriEnumerationIsRecursiveSortedAndRefreshedExplicitly)
+    {
+        const auto root = fs::temp_directory_path() / "incubator_editor_hdri_picker_test";
+        struct Cleanup
+        {
+            fs::path root;
+            ~Cleanup()
+            {
+                std::error_code error;
+                fs::remove_all(root, error);
+            }
+        } cleanup{root};
+        fs::create_directories(root / "Skies" / "Night");
+        auto io = FileIO::createPlatformFileIO();
+        Resource::AssetSource source(*io, root);
+        Editor::EditorController controller;
+        EXPECT_TRUE(controller.hdriAssets(source).empty());
+        const auto bytes = Incubator::Test::makeHdrFixture({192, 0, 0, 128}, {0, 0, 192, 128});
+        for (const auto* file : {"Skies/Night/Stars.HDR", "Day.hdr"})
+        {
+            std::ofstream stream(root / file, std::ios::binary);
+            stream.write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
+            ASSERT_TRUE(stream.good());
+        }
+        EXPECT_TRUE(controller.hdriAssets(source).empty());
+        controller.refreshHdriAssets(source);
+        EXPECT_EQ(controller.hdriAssets(source), (std::vector<std::string>{"day.hdr", "skies/night/stars.hdr"}));
+        EXPECT_TRUE(controller.assetDirectory().empty());
+        EXPECT_TRUE(controller.assetEntries().empty());
+        EXPECT_FALSE(controller.isDirty());
     }
 
     TEST(EditorControllerTest, ImportRefreshesAndLocatesModelWithoutChangingDocument)

@@ -15,7 +15,6 @@
 
 #include "app/common/lighting_controls.h"
 #include "editor_theme.h"
-#include "runtime/core/path/path.h"
 #include "runtime/model/prepared_model.h"
 
 namespace Incubator::Editor
@@ -175,6 +174,22 @@ namespace Incubator::Editor
             rows.label("Visible");
             if (ImGui::Checkbox("##visible", &visible))
                 operations.setVisible(app.scene(), app.clearColor(), visible);
+            const std::string_view modelPath = entity->model ? std::string_view(entity->model->source().path())
+                                                            : std::string_view{};
+            rows.label("Model source");
+            ImGui::PushTextWrapPos();
+            if (modelPath.empty())
+                ImGui::TextDisabled("None");
+            else
+                ImGui::TextUnformatted(modelPath.data(), modelPath.data() + modelPath.size());
+            ImGui::PopTextWrapPos();
+            ImGui::BeginDisabled(!controller_.canLocateAsset(app.assetSource(), modelPath));
+            if (ImGui::SmallButton("Locate in Assets") && controller_.locateAsset(app.assetSource(), modelPath))
+            {
+                assetsOpen_ = true;
+                revealLocatedAsset_ = true;
+            }
+            ImGui::EndDisabled();
             if (entity->model)
             {
                 int shadingIndex = 1;
@@ -190,10 +205,6 @@ namespace Incubator::Editor
                         shadingIndex = 2;
                         break;
                 }
-                rows.label("Model source");
-                ImGui::PushTextWrapPos();
-                ImGui::TextUnformatted(entity->model->source().path().c_str());
-                ImGui::PopTextWrapPos();
                 rows.label("Shading");
                 ImGui::SetNextItemWidth(rows.controlWidth);
                 if (ImGui::Combo("##entity-shading", &shadingIndex, "Unlit\0Lambert\0PBR\0"))
@@ -553,23 +564,18 @@ namespace Incubator::Editor
         rows.label("IBL");
         ImGui::Checkbox("##ibl", &app.iblEnabled());
         const auto& environment = app.scene().environmentPath();
-        rows.label("Environment (HDRI)");
-        ImGui::SetNextItemWidth(rows.controlWidth);
+        ImGui::TextUnformatted("Environment (HDRI)");
+        ImGui::SetNextItemWidth(-1.0f);
         if (ImGui::BeginCombo("##display-environment", environment.empty() ? "Studio" : environment.c_str()))
         {
-            bool foundHdr = false;
-            for (const auto& entry : controller_.assetEntries())
-            {
-                if (entry.kind == Resource::AssetKind::Directory || !Path::hasExtension(entry.path, "hdr"))
-                    continue;
-                foundHdr = true;
-                ImGui::PushID(entry.path.c_str());
-                if (ImGui::Selectable(entry.name.c_str(), entry.path == environment))
-                    controller_.setEnvironmentPath(app, entry.path);
-                ImGui::PopID();
-            }
-            if (!foundHdr)
-                ImGui::TextDisabled("No HDRI in the current asset directory.");
+            if (ImGui::SmallButton("Refresh HDRI"))
+                controller_.refreshHdriAssets(app.assetSource());
+            const auto& paths = controller_.hdriAssets(app.assetSource());
+            for (const auto& path : paths)
+                if (ImGui::Selectable(path.c_str(), path == environment))
+                    controller_.setEnvironmentPath(app, path);
+            if (paths.empty())
+                ImGui::TextDisabled("No .hdr files in the asset source.");
             ImGui::EndCombo();
         }
         ImGui::BeginDisabled(environment.empty());

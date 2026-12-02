@@ -415,7 +415,7 @@ namespace
                 const float availW = props->WorkRect.GetWidth();
                 const float fontSz = ImGui::GetFontSize();
                 const float labelW = std::clamp(availW * 0.34f, fontSz * 5.5f, fontSz * 8.0f);
-                hooks.cursor(handle, double(props->WorkRect.Min.x + labelW + 24.0f), double(scanY));
+                hooks.cursor(handle, double(props->WorkRect.Min.x + (availW + labelW) * 0.5f), double(scanY));
             };
 
             session.run(
@@ -541,11 +541,11 @@ namespace
                              ++step;
                              break;
                          case 7:
-                             hooks.cursor(handle, foundX + 30.0, foundY);
+                             hooks.cursor(handle, foundX + (propWin->WorkRect.Max.x - foundX) * 0.3, foundY);
                              ++step;
                              break;
                          case 8:
-                             hooks.cursor(handle, foundX + 60.0, foundY);
+                             hooks.cursor(handle, foundX + (propWin->WorkRect.Max.x - foundX) * 0.6, foundY);
                              ++step;
                              break;
                          case 9:
@@ -946,15 +946,11 @@ namespace
     TEST_F(EditorRenderWiringTest, CustomHdriSwitchesSkyboxAndRecoversMissingEnvironmentOnReopen)
     {
         copyShowcaseModels();
-        constexpr std::string_view custom = "warm.hdr";
+        constexpr std::string_view custom = "environments/studio/warm.hdr";
         constexpr std::string_view missing = "missing-environment.hdr";
         constexpr std::string_view scenePath = "hdri-reopen.json";
         const auto bytes = makeHdrFixture({192, 0, 0, 128}, {192, 0, 0, 128});
-        {
-            std::ofstream out("assets/warm.hdr", std::ios::binary);
-            out.write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
-            ASSERT_TRUE(out.good());
-        }
+        const auto customPath = fs::path("assets") / custom;
         std::ostringstream logs;
         auto sink = std::make_shared<spdlog::sinks::ostream_sink_mt>(logs);
         sink->set_pattern("%n|%l|%v");
@@ -967,9 +963,11 @@ namespace
             Render::FrameExtent studioExtent{};
             int frames = 0;
             int step = 0;
+            int pickerStep = 0;
             session.run(
                 {[&](auto& app) {
                      editor.initialize(app, "assets/scenes/mixed.json");
+                     ASSERT_TRUE(editor.controller().browseDirectory("models/avocado"));
                      app.scene().clear();
                      editor.debugOptions() = {false, false, false, false, false};
                      auto display = app.scene().display();
@@ -979,9 +977,9 @@ namespace
                      EXPECT_FALSE(app.iblEnabled());
                  },
                  [&](auto& app, const auto&) {
-                     if (++frames > 50)
+                     if (++frames > 75)
                      {
-                         ADD_FAILURE() << "HDRI transition timed out at step " << step;
+                         ADD_FAILURE() << "HDRI transition timed out at step " << step << ", picker " << pickerStep;
                          app.requestExit();
                          return;
                      }
@@ -993,18 +991,74 @@ namespace
                          return;
                      if (step == 0)
                      {
-                         studio = pixels->rgba8;
-                         studioExtent = pixels->extent;
-                         EXPECT_TRUE(editor.controller().setEnvironmentPath(app, custom));
+                         auto* inspector = ImGui::FindWindowByName("Properties");
+                         ASSERT_NE(inspector, nullptr);
+                         if (!selectInspectorTab(*inspector, InspectorTab::Scene))
+                             return;
+                         if (pickerStep == 0)
+                         {
+                             studio = pixels->rgba8;
+                             studioExtent = pixels->extent;
+                             ++pickerStep;
+                             return;
+                         }
+                         if (pickerStep == 1)
+                         {
+                             ImGui::SetScrollY(inspector, inspector->ScrollMax.y);
+                             ImGui::ActivateItemByID(
+                                 inspectorItemId(*inspector, InspectorTab::Scene, "##display-environment"));
+                             ++pickerStep;
+                             return;
+                         }
+                         if (pickerStep < 4)
+                         {
+                             const auto& popups = ImGui::GetCurrentContext()->OpenPopupStack;
+                             auto* popup = popups.empty() ? nullptr : popups.back().Window;
+                             if (!popup || popup->Hidden)
+                                 return;
+                             if (pickerStep == 2)
+                             {
+                                 EXPECT_TRUE(editor.controller().hdriAssets(app.assetSource()).empty());
+                                 fs::create_directories(customPath.parent_path());
+                                 std::ofstream out(customPath, std::ios::binary);
+                                 out.write(reinterpret_cast<const char*>(bytes.data()),
+                                           static_cast<std::streamsize>(bytes.size()));
+                                 ASSERT_TRUE(out.good());
+                                 ImGui::ActivateItemByID(popup->GetID("Refresh HDRI"));
+                             }
+                             else
+                             {
+                                 EXPECT_EQ(editor.controller().hdriAssets(app.assetSource()),
+                                           (std::vector<std::string>{std::string(custom)}));
+                                 ImGui::ActivateItemByID(popup->GetID(custom.data()));
+                             }
+                             ++pickerStep;
+                             return;
+                         }
+                         ASSERT_EQ(app.scene().environmentPath(), custom);
+                         EXPECT_EQ(editor.controller().assetDirectory(), "models/avocado");
+                         ++step;
+                         return;
                      }
                      else if (step == 1)
                      {
-                         ASSERT_FALSE(pixels->rgba8.empty());
-                         EXPECT_GT(pixels->rgba8[0], 215u);
-                         EXPECT_EQ(pixels->rgba8[1], 0u);
-                         EXPECT_EQ(pixels->rgba8[2], 0u);
-                         EXPECT_NE(pixels->rgba8, studio);
-                         warm = pixels->rgba8;
+                         if (pickerStep == 4)
+                         {
+                             ASSERT_GE(pixels->rgba8.size(), 4u);
+                             EXPECT_GT(pixels->rgba8[0], 215u);
+                             EXPECT_EQ(pixels->rgba8[1], 0u);
+                             EXPECT_EQ(pixels->rgba8[2], 0u);
+                             EXPECT_NE(pixels->rgba8, studio);
+                             warm = pixels->rgba8;
+                             auto* inspector = ImGui::FindWindowByName("Properties");
+                             ASSERT_NE(inspector, nullptr);
+                             ImGui::SetScrollY(inspector, inspector->ScrollMax.y);
+                             ImGui::ActivateItemByID(inspectorItemId(*inspector, InspectorTab::Scene, "Restore studio"));
+                             ++pickerStep;
+                             return;
+                         }
+                         EXPECT_TRUE(app.scene().environmentPath().empty());
+                         EXPECT_EQ(pixels->rgba8, studio);
                          EXPECT_TRUE(editor.controller().setEnvironmentPath(app, missing));
                          ASSERT_TRUE(editor.controller().save(app, scenePath));
                      }
@@ -1015,7 +1069,7 @@ namespace
                          EXPECT_EQ(app.scene().environmentPath(), missing);
                          if (step == 5)
                          {
-                             ASSERT_TRUE(std::filesystem::copy_file("assets/warm.hdr", "assets/missing-environment.hdr"));
+                             ASSERT_TRUE(fs::copy_file(customPath, "assets/missing-environment.hdr"));
                              ASSERT_TRUE(editor.controller().load(app, scenePath));
                          }
                      }

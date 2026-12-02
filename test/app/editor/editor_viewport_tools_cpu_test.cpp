@@ -41,24 +41,21 @@ namespace
     using namespace Incubator;
     namespace fs = std::filesystem;
 
-    TEST(EditorWorkspaceTest, DefaultsKeepCentralSpaceAndCapSidebarsOnWideDisplays)
+    TEST(EditorWorkspaceTest, DefaultsExpandPanelsFromPreviousSizesAndPreserveRoomOnSmallWindows)
     {
-        const auto small = Editor::defaultWorkspaceSplit(640.0f, 480.0f);
-        const auto invalid = Editor::defaultWorkspaceSplit(0.0f, -1.0f);
-        EXPECT_FLOAT_EQ(invalid.left, small.left);
-        EXPECT_FLOAT_EQ(invalid.right, small.right);
-        EXPECT_FLOAT_EQ(invalid.bottom, small.bottom);
-        EXPECT_GE((1.0f - small.left) * (1.0f - small.right), 0.4f);
-        EXPECT_GE(1.0f - small.bottom, 0.65f);
-
-        for (const auto size : {ImVec2{1280, 720}, ImVec2{1920, 1080}, ImVec2{2560, 1440}, ImVec2{3840, 2160}})
-        {
-            const auto split = Editor::defaultWorkspaceSplit(size.x, size.y);
-            const float left = size.x * split.left;
-            EXPECT_NEAR(left, std::clamp(size.x * 0.20f, 240.0f, 320.0f), 0.01f);
-            EXPECT_NEAR((size.x - left) * split.right, std::clamp(size.x * 0.26f, 300.0f, 380.0f), 0.01f);
-            EXPECT_NEAR(size.y * split.bottom, std::clamp(size.y * 0.24f, 180.0f, 260.0f), 0.01f);
-        }
+        constexpr auto wide = Editor::defaultWorkspaceSplit(3840.0f, 2160.0f);
+        const float wideLeft = 3840.0f * wide.left;
+        EXPECT_NEAR(wideLeft, 320.0f * 1.4f, 0.01f);
+        EXPECT_NEAR((3840.0f - wideLeft) * wide.right, 380.0f * 1.4f, 0.01f);
+        EXPECT_NEAR(2160.0f * wide.bottom, 260.0f * 1.4f, 0.01f);
+        constexpr auto standard = Editor::defaultWorkspaceSplit(1280.0f, 720.0f);
+        const float standardLeft = 1280.0f * standard.left;
+        EXPECT_NEAR(standardLeft, 256.0f * 1.4f, 0.01f);
+        EXPECT_NEAR((1280.0f - standardLeft) * standard.right, 332.8f * 1.4f, 0.01f);
+        EXPECT_NEAR(720.0f * standard.bottom, 180.0f * 1.4f, 0.01f);
+        constexpr auto small = Editor::defaultWorkspaceSplit(640.0f, 480.0f);
+        EXPECT_NEAR((1.0f - small.left) * (1.0f - small.right), 0.30f, 0.001f);
+        EXPECT_GE(1.0f - small.bottom, 0.58f);
     }
 
     Editor::AssetThumbnailImage thumbnail(uint64_t id, std::vector<std::string> dependencies = {})

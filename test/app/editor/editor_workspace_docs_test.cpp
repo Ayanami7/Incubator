@@ -569,7 +569,7 @@ namespace
         cleanValidation();
     }
 
-    TEST_F(EditorWorkspaceDocsTest, InspectorTabSwitchCommitsObjectAndSceneEdits)
+    TEST_F(EditorWorkspaceDocsTest, InspectorTabSwitchCommitsEditsAcrossViewportToolbarAndUndo)
     {
         copyShowcaseModels();
         Editor::EditorApp session(options(false, 1280, 720));
@@ -621,6 +621,7 @@ namespace
                          {
                              EXPECT_EQ(controller.activePanelTransaction(), Editor::PanelTransactionKind::None);
                              EXPECT_TRUE(controller.isDirty());
+                             ImGui::ActivateItemByID(ImGui::FindWindowByName("Scene")->GetID("###viewport-rotate"));
                              ASSERT_TRUE(controller.beginPanelTransaction(app, Editor::PanelTransactionKind::Display));
                              auto edited = originalDisplay;
                              for (float ev : {0.5f, 1.0f})
@@ -634,6 +635,7 @@ namespace
                          else if (step == 2 && inspectorTabVisible(*inspector, InspectorTab::Object))
                          {
                              EXPECT_EQ(controller.activePanelTransaction(), Editor::PanelTransactionKind::None);
+                             EXPECT_EQ(controller.gizmoMode(), Editor::GizmoMode::Rotate);
                              EXPECT_FLOAT_EQ(app.scene().display().exposureEv, 1.0f);
                              ASSERT_TRUE(controller.undo(app));
                              EXPECT_EQ(app.scene().display(), originalDisplay);
@@ -703,9 +705,9 @@ namespace
                                  EXPECT_NEAR(left->Size.x, workSize.x * split.left, 4.0f);
                                  EXPECT_NEAR(right->Size.x, (workSize.x - left->Size.x) * split.right, 4.0f);
                                  EXPECT_NEAR(bottom->Size.y, workSize.y * split.bottom, 4.0f);
-                                 const float minHeightRatio = pass ? 0.30f : 0.48f;
+                                 const float minHeightRatio = pass ? 0.24f : 0.39f;
                                  EXPECT_TRUE(app.viewportRegion().size.y > size.y * minHeightRatio &&
-                                             app.viewportRegion().size.x > size.x * 0.4f);
+                                             app.viewportRegion().size.x > size.x * 0.32f);
                              }
                              if (frame == 3)
                              {
@@ -768,6 +770,53 @@ namespace
         cleanValidation();
     }
 
+    TEST_F(EditorWorkspaceDocsTest, DetachingPanelsSizesFloatingWindowsOnceAndKeepsGroupedTabs)
+    {
+        copyShowcaseModels();
+        Editor::EditorApp session(options(false, 1920, 1080));
+        Editor::EditorScene editor;
+        int frame = 0;
+        session.run({[&](auto& app) { editor.initialize(app); },
+                     [&](auto& app, const auto&) { if (++frame == 14) app.requestExit(); },
+                     [&](auto& app) {
+                         editor.ui(app);
+                         auto* objects = ImGui::FindWindowByName("Objects");
+                         auto* assets = ImGui::FindWindowByName("Assets");
+                         auto* console = ImGui::FindWindowByName("Console");
+                         if (frame == 5)
+                         {
+                             ASSERT_TRUE(objects && objects->DockNode && assets && assets->DockNode && console);
+                             ASSERT_EQ(assets->DockNode, console->DockNode);
+                             ImGui::DockContextQueueUndockWindow(ImGui::GetCurrentContext(), objects);
+                             ImGui::DockContextQueueUndockNode(ImGui::GetCurrentContext(), assets->DockNode);
+                         }
+                         if (frame == 8)
+                         {
+                             EXPECT_EQ(objects->DockId, 0u);
+                             EXPECT_NEAR(objects->SizeFull.x / objects->SizeFull.y, 19.0f / 20.0f, 0.02f);
+                             ASSERT_TRUE(assets->DockNode && assets->DockNode->HostWindow);
+                             EXPECT_EQ(assets->DockNode, console->DockNode);
+                             EXPECT_TRUE(assets->DockNode->IsFloatingNode());
+                             EXPECT_NEAR(assets->DockNode->Size.x / assets->DockNode->Size.y, 32.0f / 23.0f, 0.03f);
+                             ImGui::SetWindowSize(objects, {410.0f, 330.0f});
+                         }
+                         if (frame == 11)
+                         {
+                             EXPECT_FLOAT_EQ(objects->SizeFull.x, 410.0f);
+                             EXPECT_FLOAT_EQ(objects->SizeFull.y, 330.0f);
+                             editor.restoreLayout();
+                         }
+                         if (frame == 13)
+                         {
+                             EXPECT_NE(objects->DockId, 0u);
+                             EXPECT_NE(assets->DockId, 0u);
+                             EXPECT_EQ(assets->DockId, console->DockId);
+                         }
+                     }, {}, {}, [&](auto& app) { editor.layout(app); }});
+        EXPECT_EQ(frame, 14);
+        cleanValidation();
+    }
+
     TEST_F(EditorWorkspaceDocsTest, NarrowDockedViewportFitsToolbarAndKeepsDisplayActionsReachable)
     {
         copyShowcaseModels();
@@ -802,7 +851,7 @@ namespace
                          {
                              auto* properties = ImGui::FindWindowByName("Properties")->DockNode;
                              ASSERT_NE(properties, nullptr);
-                             EXPECT_GT(scene->Size.x, 500.0f);
+                             EXPECT_GT(scene->Size.x, 430.0f);
                              // 将右栏的参照宽度增至拖动分隔条后的位置，观察停靠树重新分配中央剩余宽度。
                              properties->SizeRef.x += scene->Size.x - 220.0f;
                              narrowed = true;
@@ -846,6 +895,84 @@ namespace
                      [&](auto& app, auto extent, const auto& input) { editor.input(app, extent, input); },
                      [&](auto& app) { editor.layout(app); }});
         EXPECT_TRUE(verified);
+        cleanValidation();
+    }
+
+    TEST_F(EditorWorkspaceDocsTest, LocateSourceReopensAssetsAndScrollsOnlyOnce)
+    {
+        copyShowcaseModels();
+        for (int i = 10; i < 42; ++i)
+            std::ofstream(fs::path("assets/models/avocado/gltf") / (std::to_string(i) + "-fixture.txt"));
+        Editor::EditorApp session(options(false, 1280, 720));
+        Editor::EditorScene editor;
+        std::string sourcePath;
+        int step = 0;
+        int frame = 0;
+        session.run({[&](auto& app) {
+                         editor.initialize(app, "assets/scenes/mixed.json");
+                         const auto& target = app.scene().entities().front();
+                         sourcePath = target.model->source().path();
+                         editor.controller().select(app, target.id);
+                         EXPECT_TRUE(editor.controller().browseDirectory("models/utah_teapot"));
+                     },
+                     [&](auto& app, const auto&) {
+                         if (++frame > 55)
+                         {
+                             ADD_FAILURE() << "定位源资产测试超时 step=" << step;
+                             app.requestExit();
+                             return;
+                         }
+                         auto* assets = ImGui::FindWindowByName("Assets");
+                         auto* props = ImGui::FindWindowByName("Properties");
+                         if (frame < 5 || !assets || !props)
+                             return;
+                         const auto& popups = ImGui::GetCurrentContext()->OpenPopupStack;
+                         if (step == 0)
+                         {
+                             auto* bar = ImGui::FindWindowByName("##MainMenuBar");
+                             ImGui::ActivateItemByID(ImHashStr("", 0, ImHashStr("View", 0, bar->GetID("##MenuBar"))));
+                             ++step;
+                         }
+                         else if (step == 1)
+                         {
+                             auto* popup = popups.empty() ? nullptr : popups.back().Window;
+                             if (!popup || popup->Hidden)
+                                 return;
+                             ImGui::ActivateItemByID(ImHashStr("", 0, popup->GetID("Assets")));
+                             ++step;
+                         }
+                         else if (step == 2)
+                         {
+                             EXPECT_FALSE(assets->Active);
+                             ImGui::ActivateItemByID(inspectorItemId(*props, InspectorTab::Object, "Locate in Assets"));
+                             ++step;
+                         }
+                         else
+                         {
+                             auto* table = ImGui::TableFindByID(assets->GetID("##assets"));
+                             if (!assets->Active || assets->Hidden || !table || !table->InnerWindow)
+                                 return;
+                             EXPECT_EQ(editor.controller().focusedAssetPath(), sourcePath);
+                             EXPECT_EQ(editor.controller().assetDirectory(), "models/avocado/gltf");
+                             if (step == 3)
+                             {
+                                 if (table->InnerWindow->Scroll.y <= 0.0f)
+                                     return;
+                                 EXPECT_EQ(assets->DockNode->VisibleWindow, assets);
+                                 ImGui::SetScrollY(table->InnerWindow, 0.0f);
+                                 ++step;
+                             }
+                             else
+                             {
+                                 EXPECT_FLOAT_EQ(table->InnerWindow->Scroll.y, 0.0f);
+                                 EXPECT_FALSE(editor.controller().isDirty());
+                                 ++step;
+                                 app.requestExit();
+                             }
+                         }
+                     },
+                     [&](auto& app) { editor.ui(app); }, {}, {}, [&](auto& app) { editor.layout(app); }});
+        EXPECT_EQ(step, 5);
         cleanValidation();
     }
 
@@ -1182,12 +1309,12 @@ namespace
                      {
                          case 0:
                              // 点击视口工具条的旋转按钮。
-                             ImGui::ActivateItemByID(viewportWin->GetID("Rotate (E)"));
+                             ImGui::ActivateItemByID(viewportWin->GetID("###viewport-rotate"));
                              ++step;
                              break;
                          case 1:
                              EXPECT_EQ(editor.controller().gizmoMode(), Editor::GizmoMode::Rotate);
-                             ImGui::ActivateItemByID(viewportWin->GetID("Scale (R)"));
+                             ImGui::ActivateItemByID(viewportWin->GetID("###viewport-scale"));
                              ++step;
                              break;
                          case 2:

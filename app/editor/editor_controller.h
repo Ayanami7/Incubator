@@ -131,6 +131,14 @@ namespace Incubator::Editor
 
         /// @brief 列出虚拟目录；失败显示独立错误，不将访问失败当作空目录。
         bool browseDirectory(std::string_view path = {});
+        /// @brief 查询当前资产源中是否存在可定位的文件。
+        bool canLocateAsset(const Resource::AssetSource& source, std::string_view path) const;
+        /// @brief 浏览源文件的父目录并高亮其规范化虚拟路径。
+        bool locateAsset(const Resource::AssetSource& source, std::string_view path);
+        /// @brief 首次请求时枚举资产源的 HDRI，后续复用结果。
+        const std::vector<std::string>& hdriAssets(const Resource::AssetSource& source);
+        /// @brief 重新枚举并排序资产源内的 HDRI 虚拟路径。
+        void refreshHdriAssets(const Resource::AssetSource& source);
         /// @brief 返回当前虚拟目录；空字符串表示资产根。
         const std::string& assetDirectory() const noexcept
         {
@@ -507,6 +515,7 @@ namespace Incubator::Editor
         std::string assetDirectory_;
         std::string focusedAssetPath_;
         std::vector<Resource::AssetEntry> assetEntries_;
+        std::optional<std::vector<std::string>> hdriAssets_;
         std::string assetError_;
         bool useObj_ = false;
         bool saveRequested_ = false;

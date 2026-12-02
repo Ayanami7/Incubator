@@ -58,22 +58,23 @@ Avocado 的基色 PNG 在 GPU 上生成完整 mip 链；Teapot 的共享 1×1 �
 | 控件 | 行为 |
 |---|---|
 | 实体树列表、大纲搜索与内联可见性 | 在 `Objects` 中按同级创建顺序以树形缩进展示名称与 `EntityId`（空名显示“Unnamed”，重名以 `(#id)` 区分）；顶部提供按名称或 `#id` 过滤的大纲搜索框（子节点命中时自动保留祖先链路并展开）；有子级时显示折叠/展开按钮，左侧 `##vis` 复选框按实体 ID 独立切换显示/隐藏而不抢占当前选中项，点击列表项选中；隐藏父级不隐藏子级 |
-| Objects 多选 | 单击替换选择，`Ctrl+点击` 切换该项的选中状态，`Shift+点击` 在当前可见的大纲行中从锚点连续选到点击项。顶部显示选中数量，`Properties` 和 `Material` 显示主选中及选择摘要，提供选择与批量操作按钮 |
+| Objects 多选 | 单击替换选择，`Ctrl+点击` 切换该项的选中状态，`Shift+点击` 在当前可见的大纲行中从锚点连续选到点击项。顶部显示选中数量，`Properties → Object` 显示主选中及选择摘要，提供选择与批量操作按钮 |
 | 视口点选与框选 | 左键点击模型表面进行精确拾取，从图像空白处拖过阈值进入矩形框选。按下时的 `Shift` 追加、`Ctrl` 反选，无修饰键时替换选择。框选松开后应用，点击空白清空或保留选择取决于是否按修饰键 |
 | 挂接 / 解除挂接 | 通过 `Objects → More...` 的 `Parent selected to... (keep local)` 与 `Unparent selected (keep local)` 挂接或解除挂接（保留局部变换），自动过滤自身与后代以防止循环；成功变更各记 1 步 Undo/Redo，无变化或非法操作不入栈 |
-| 顶部快捷主工具栏 | 位于主菜单栏下方，提供 `Open...` / `Save`（固定 ID `###toolbar-save`） / `Save As...`、`Undo` / `Redo`、`Translate (W)` / `Rotate (E)` / `Scale (R)`、`World / Local (X)` 坐标系切换、`Focus (F)` / `Reset View` 与 `Shadows` 快捷开关 |
+| 顶部快捷主工具栏 | 位于主菜单栏下方，提供 `Open...`、`Save`（固定 ID `###toolbar-save`）、`Save As...`、`Undo` 和 `Redo` |
+| Scene 视口工具条 | 在图像上方提供 `Translate (W)`、`Rotate (E)`、`Scale (R)`、`World / Local (X)`、吸附、聚焦、重置相机和 `Display` 菜单。视口缩窄时，聚焦与重置、步长、吸附和坐标系依次折入菜单。空间进一步缩小时，Gizmo 模式也可从菜单切换 |
 | 选中轮廓描边、包围盒与 Gizmo 叠加显示 | 对所有选中的可见模型渲染 `R8_UNORM` 轮廓掩码、屏幕空间描边及世界 AABB 黄色辅助线。单选时，Transform Gizmo 锚定实体世界位置，支持无模型的可见实体。X/Y/Z 轴为红/绿/蓝色，Rotate 外环为浅灰色，悬停或拖拽时高亮加粗 |
 | 视口拖拽旋转与完整 Gizmo（含子实体） | 根实体与可逆父级下的子实体均支持 `Translate`、`Rotate`（X/Y/Z 单轴环、屏幕空间 `View` 外环、以及球内直接左键拖拽的自由 `Trackball` 轨球）与 `Scale`；`Translate` / `Rotate` 支持 `World` / `Local` 坐标系切换（`X` 键），`Scale` 始终沿实体局部轴；父级世界矩阵奇异时隐藏 Gizmo 并停用手势；单次拖拽折叠为 1 步 Undo，失焦自动回滚 |
 | 多选 Gizmo | 以有效顶层选中实体的世界位置质心为锚点。`World` 使用世界轴，`Local` 使用主选中的世界旋转轴。选中的后代随父级变换，整次拖拽记为 1 步 Undo |
-| Snap / Steps... | 在顶部工具栏开关吸附，使用 `Steps...` 选择平移、旋转和缩放的预设步长或输入自定义值。拖拽时按住 `Ctrl` 临时反转开关 |
+| Snap / Steps... | 在 Scene 视口上沿开关吸附，使用 `Steps...` 选择平移、旋转和缩放的预设步长或输入自定义值。拖拽时按住 `Ctrl` 临时反转开关 |
 | Name | 编辑选中实体名称，允许重名和空名；连续输入在确认/失焦后折叠为单步历史；名称不影响实体身份或模型缓存 |
 | Objects：New model / Create object | 选择 Avocado 或 Teapot，在画面中央按该模型的创建预设添加共享实体，并选中 |
-| Assets：面包屑导航 / Up / Refresh | 点击面包屑直接跳转，使用 `Up` 返回上级，使用 `Refresh` 重新列出当前目录并清除缩略图缓存 |
+| Assets：面包屑导航 / Up / Refresh | 点击面包屑直接跳转，使用 `Up` 返回上级，使用 `Refresh` 重新列出当前目录并清除缩略图缓存。面板变窄时可从面包屑回到上级，列表/网格切换和放不下的 `Refresh` 可在 `More...` 找到 |
 | Assets：List / Grid | 在列表和 64×64 缩略图网格间切换。支持预览 PNG/JPEG 和 OBJ/glTF/GLB，类型标签在两种视图中均可查看 |
 | Assets：Import... | 从 Windows 文件选择框选取外部 OBJ、glTF 或 GLB，复制主文件与所需依赖并定位到导入项 |
 | Assets：Add | 对 OBJ/glTF/GLB 候选文件按需准备，成功后加入场景并选中 |
 | Assets：Reload | 从磁盘重新读取指定模型及所需贴图，同步更新已缓存变体、场景实体和 Undo/Redo 快照，并使关联缩略图失效 |
-| Assets：Clear unused models | 移出没有外部模型持有的缓存项并清空缩略图缓存；历史引用与在途 GPU 资源按各自的持有期回收 |
+| Assets → More... → Clear unused models | 移出没有外部模型持有的缓存项并清空缩略图缓存；历史引用与在途 GPU 资源按各自的持有期回收 |
 | File：Save / Save As / Open / Recent Scenes | Save（`Ctrl+S`）写当前文件（无关联时转 Save As）。Recent Scenes 将最近 8 个打开或保存的场景路径写入 `incubator-editor-recent.txt`。Open 和 Save As 可浏览 `assets/scenes` 及当前关联目录中的 `.json` 文件，也支持手动输入路径。保存成功时清除脏标记，打开成功时同时重置历史栈 |
 | File：Export Screenshot... | 弹出系统保存对话框并调用 `Renderer::captureLastSceneViewport` 将最近完成的离屏场景图像（含 HDR/阴影/后处理，不含 ImGui 界面）保存为 PNG |
 | 未保存修改确认 | 文档处于脏状态（状态栏显示 `*`）时触发 `Open`、`Clear scene`、`Exit` 或窗口关闭按钮将弹出确认弹窗，支持 `Save`（无关联时衔接 `Save As` 成功再继续，取消则中止原操作）、`Discard` 与 `Cancel` |
@@ -81,18 +82,18 @@ Avocado 的基色 PNG 在 GPU 上生成完整 mip 链；Teapot 的共享 1×1 �
 | Visible | 显示/隐藏当前实体，保留其变换 |
 | Shading | 为带模型的选中实体切换模型准备着色模式（`Unlit` / `Lambert` / `PBR`，控件 `##entity-shading`）；先结算 Gizmo 与面板事务，通过 `ModelManager` 解析并复用缓存，纳入单步 Undo/Redo（资产自带 `unlit` 材质仍按 Unlit 渲染）；准备失败保留原模型与历史 |
 | Position / Rotation / Scale | 双列对齐布局（含 X/Y/Z 轴色标），独立编辑实体的真实 TRS 与右侧 `R##reset-pos/rot/scale` 分项重置按钮；三项均采用连续 `DragFloat3`（Rotation 维护欧拉角草稿再转四元数，避免反解跳变）；连续拖动合并为单步 Undo |
-| View → Console 面板 | 可停靠内嵌日志面板（默认停靠左侧标签组，可自由拖拽停靠），通过 `Log::Registry::addSink` 实时捕获全部模块日志（512 条环形缓冲），支持按最低级别与关键字过滤、自动滚底及清空，会话关闭时自动卸载 sink |
+| View → Console 面板 | 可停靠内嵌日志面板（默认与底栏的 Assets 共用标签组），通过 `Log::Registry::addSink` 实时捕获全部模块日志（512 条环形缓冲），支持按最低级别与关键字过滤、自动滚底及清空，会话关闭时自动卸载 sink |
 | Duplicate | 复制选中集合并选中全部副本，保持变换、可见性和共享模型。父级也被复制时，子级副本挂接到父级副本。名称追加“ 副本”，空名使用“未命名 副本” |
 | Delete selected | 从叶节点向上删除选中实体。存在未删除子级的实体会保留，状态栏报告删除和保留情况。一次撤销恢复原 `EntityId` 和父子关系 |
 | Show selected / Hide selected | 统一显示或隐藏所有选中实体，实际改变可见性时记为 1 步 Undo |
 | Objects → More → Clear scene | 清空实体及选中状态，保留 Camera、背景和 UI（进入历史栈，撤销可完整恢复） |
 | 场景右键拖动 / 中键拖动 / 滚轮 | 轨道旋转 / 平移 / 缩放；UI 上开始的手势不操作相机，场景手势跨面板保持归属 |
-| F / Focus selected | 聚焦选中模型的世界包围体。多选时合并可见选中实体的边界，无模型实体按世界位置计入。聚焦保留相机朝向、FOV 和实体变换 |
+| F / Focus (F) | 聚焦选中模型的世界包围体。多选时合并可见选中实体的边界，无模型实体按世界位置计入。聚焦保留相机朝向、FOV 和实体变换 |
 | Reset view | 恢复位置 `(0,0,6)`、默认朝向和投影的相机，不重建实体或改变选择 |
-| View：FXAA | 控制独立视口 LDR FXAA 预览开关（控件 `##fxaa`，默认关闭）；仅本会话有效，切换在下一个有效视口帧生效，不产生脏状态或 Undo 记录 |
-| Properties → View → IBL | PBR 环境光照预览开关（`##ibl`），默认关闭，使用当前场景选择的环境，属于会话状态 |
-| View → Material 面板 | 可停靠材质检查器，跟随选中实体并按源模型材质槽选择；只读展示当前槽位源材质的 `Alpha`（`Opaque` / `Mask (cutoff)` / `Blend (baseAlpha)`）、`Double-sided` 与 `Emissive` 状态，支持编辑 PBR 材质的基色染色、粗糙度与金属度（各自独立支持 `Texture x Factor` 与 `Fixed value` 模式）及单槽/全部重置；连续拖动折叠为 1 步 Undo，源 Unlit 保持导入行为，更换模型自动清理覆盖，随场景 JSON 1.2 保存并在打开时重建 GPU 引用（覆盖完整继承源材质透明度、双面和自发光属性） |
-| View：性能统计 | 显示 `CPU frame`（主循环 `FrameTime::delta`，毫秒）、`GPU viewport`（最近完成视口帧 GPU 总耗时，毫秒）、`Scene draws`（主场景绘制项数）与 `Shadow draws`（阴影绘制项数，关闭时为 0）；首帧等待完成样本显示 `--`，队列不支持时间戳时 GPU 耗时显示 `Unavailable` |
+| Properties → Scene → FXAA | 控制独立视口 LDR FXAA 预览开关（控件 `##fxaa`，默认关闭）；仅本会话有效，切换在下一个有效视口帧生效，不产生脏状态或 Undo 记录 |
+| Properties → Scene → IBL | PBR 环境光照预览开关（`##ibl`），默认关闭，使用当前场景选择的环境，属于会话状态 |
+| Properties → Object → Material | 跟随选中实体并按源模型材质槽选择；只读展示当前槽位源材质的 `Alpha`（`Opaque` / `Mask (cutoff)` / `Blend (baseAlpha)`）、`Double-sided` 与 `Emissive` 状态，支持编辑 PBR 材质的基色染色、粗糙度与金属度（各自独立支持 `Texture x Factor` 与 `Fixed value` 模式）及单槽/全部重置；连续拖动折叠为 1 步 Undo，源 Unlit 保持导入行为，更换模型自动清理覆盖，随场景 JSON 1.2 保存并在打开时重建 GPU 引用（覆盖完整继承源材质透明度、双面和自发光属性） |
+| Scene 视口 → Display：性能统计 | 显示 `CPU frame`（主循环 `FrameTime::delta`，毫秒）、`GPU viewport`（最近完成视口帧 GPU 总耗时，毫秒）、`Scene draws`（主场景绘制项数）与 `Shadow draws`（阴影绘制项数，关闭时为 0）；首帧等待完成样本显示 `--`，队列不支持时间戳时 GPU 耗时显示 `Unavailable` |
 | Background | 修改背景颜色（调色盘或面板改动合并为单步 Undo） |
 | Shadows / CSM / Depth & Normal bias | 开关阴影预览与 3 级 CSM，切换分辨率（`1024`/`2048`）、场景包围盒自适应与深度/法线偏移；仅本会话有效，不写入场景文件，不置脏也不进入 Undo 栈 |
 | Local Lights | 增删、开关与编辑最多 16 盏局部光源（`Point` / `Spot`）；滑块改动折叠为单步 Undo，增删与开关立即入栈，随 `1.3` 场景保存 |
@@ -144,7 +145,7 @@ Display（`toneMapping`、`exposureEv`、`skyboxEnabled`、`bloomEnabled`、`blo
 两种正式模型显式使用 Lambert 漫反射预览，继续采用 FullChain 和线性 min/mag/mip；
 源 Unlit 材质始终不受光。默认阴影场景的传播方向为 `(-0.6,-1,-0.4)`、
 线性颜色 `(1,0.95,0.9)`、强度 1、环境系数 0.15；GPU 帧参数会归一化方向。
-Scene settings 折叠区提供以下几组设置：
+`Properties → Scene` 按组提供阴影、灯光和显示设置。
 
 - 阴影预览包括 `Shadows`、`Depth bias`、`3-cascade CSM`（`##shadow-csm`）、`Cascade Blend`、`Shadow size`（`##shadow-res`，`1024` / `2048`）、`Fit scene bounds`（`##shadow-fit`）与 `Normal bias`（`##shadow-normal-bias`）。开启多级联后可将 `Cascade Blend` 从默认值 `0.0` 调到最高 `0.5`，扩大级联交界的过渡带。以上控件均为会话预览设置，无场景保存、脏标记或 Undo 记录。
 - 方向主光与局部光源：提供方向光 Yaw/Pitch、Color (linear)、Intensity、Ambient，以及 `Local Lights (N / 16)` 面板（`Add Point`、`Add Spot`、单灯启用与移除、位置/颜色/强度/范围和聚光方向/内外锥角）；连续滑块通过 `Lighting` 面板事务折叠为单步 Undo，增删与启用切换立即入栈。
@@ -215,29 +216,35 @@ Editor 关闭前保持 Loader 和 FileIO 存活，允许初次准备后继续加
 
 生产 Editor 的 Scene 窗口显示独立场景图像。每轮先建立视口布局，再处理输入和编辑，最后使用当前
 Camera 与实体状态提取场景并合成 UI。视口关闭、折叠或没有正区域时只提交其他 UI，不生成无效投影。
-回调消费者可使用新增的 `Callbacks::layout` 与 `EditorApp::sceneViewport`；未提供布局回调的消费者继续直接绘制。
+布局回调通过 `EditorApp::sceneViewport` 先绘制视口工具条，再用剩余内容区显示图像。点选、框选与 Gizmo 投影使用同一图像区域。未提供布局回调的消费者继续直接绘制。
 
 目标尺寸为内容逻辑尺寸乘以各轴 framebuffer/窗口比例，统一向下取整，正尺寸至少为一个像素；
 场景分配、Camera 投影与裁剪使用相同结果。Windows content scale 不再额外参与此换算。
 视口输入按当帧图像区域判断归属，工作区布局独立于场景内容。
 
-`Properties → View` 中的 `FXAA`（`##fxaa`）经 `EditorApp::fxaaEnabled()`（由 `AppSession` 持有）控制独立视口的固定质量 LDR FXAA，默认关闭。颜色处理顺序为线性 HDR 主场景（含可选天空盒与 3D 调试辅助线）→ 可选 HDR Bloom → 显示 Pass（曝光、`Off` / `Reinhard` / `ACES Filmic` 色调映射与 sRGB 编码）→ 可选 FXAA → ImGui（界面、文字、选中框与 Gizmo）；开关在 UI 阶段切换，本帧布局、图像注册与提交继续共用 `SceneOutput` 内已记录的状态，改动从下一有效视口帧生效。首次在有效视口帧启用时，按需经 `ShaderResource` 路由加载并准备 `shaders/fxaa.frag.spv`（关闭状态及 Demo 不加载），随即释放 CPU 持有；切换不改变场景文件、脏状态或历史栈。
+`Properties → Scene` 中的 `FXAA`（`##fxaa`）经 `EditorApp::fxaaEnabled()`（由 `AppSession` 持有）控制独立视口的固定质量 LDR FXAA，默认关闭。颜色处理顺序为线性 HDR 主场景（含可选天空盒与 3D 调试辅助线）→ 可选 HDR Bloom → 显示 Pass（曝光、`Off` / `Reinhard` / `ACES Filmic` 色调映射与 sRGB 编码）→ 可选 FXAA → ImGui（界面、文字、选中框与 Gizmo）；开关在 UI 阶段切换，本帧布局、图像注册与提交继续共用 `SceneOutput` 内已记录的状态，改动从下一有效视口帧生效。首次在有效视口帧启用时，按需经 `ShaderResource` 路由加载并准备 `shaders/fxaa.frag.spv`（关闭状态及 Demo 不加载），随即释放 CPU 持有；切换不改变场景文件、脏状态或历史栈。
 
-`Properties → View → IBL`（`##ibl`）控制本会话的 PBR 环境光照预览。启用 IBL 或场景 `Skybox` 时，应用按需加载所选环境。先在 Assets 中进入 HDRI 所在目录，再到 `Properties → Scene settings` 的 `Environment (HDRI)` 选择 `.hdr` 文件。`Restore studio` 清空场景路径并选择内置棚拍环境。自定义环境读取或预计算失败时使用棚拍环境，持续选中同一路径时只尝试一次。补齐或修复 HDRI 后，重新打开引用该路径的场景即可再次尝试加载。
+`Properties → Scene → IBL`（`##ibl`）控制本会话的 PBR 环境光照预览。启用 IBL 或场景 `Skybox` 时，应用按需加载所选环境。`Environment (HDRI)` 首次展开时递归枚举资产根中的 `.hdr`，按虚拟路径排序。选择 `Refresh HDRI` 可重新枚举。Assets 的浏览目录和开关状态与该列表独立，无可用文件时下拉框显示提示。`Restore studio` 清空场景路径并选择内置棚拍环境。自定义环境读取或预计算失败时使用棚拍环境，持续选中同一路径时只尝试一次。补齐或修复 HDRI 后，重新打开引用该路径的场景即可再次尝试加载。
 
-在 `Scene settings` 中启用 `SSAO` 后，可调节 `SSAO radius`、`SSAO bias` 和 `SSAO intensity`。环境路径与 SSAO 设置随场景保存，可撤销和重做。连续拖动同一组参数会合并成一步撤销。
+在 `Properties → Scene` 中启用 `SSAO` 后，可调节 `SSAO radius`、`SSAO bias` 和 `SSAO intensity`。环境路径与 SSAO 设置随场景保存，可撤销和重做。连续拖动同一组参数会合并成一步撤销。
 
 聚光灯的 `Cast shadow` 随场景保存，按灯光列表顺序最多四盏有效聚光灯投射阴影。`Spot shadow size` 提供 `256`、`512`、`1024`、`2048` 四档分辨率，作为会话预览参数。
 
-`Properties → View` 同时展示由 `AppSession::lastFrameTime()` 与 `Renderer::lastViewportStats()` 提供的四项会话诊断指标：`CPU frame` 取主循环最近一帧 `FrameTime::delta`（毫秒）；`GPU viewport`、`Scene draws` 与 `Shadow draws` 来自同一份最近已完成的离屏视口帧槽样本（从可选阴影深度 Pass 前到显示 Pass 或 FXAA 结束，止于 ImGui 合成之前）。首帧样本未完成前显示 `--`；图形队列不支持时间戳时 `GPU viewport` 显示 `Unavailable`，`CPU frame` 与绘制项数仍正常更新。
+视口 `Display` 菜单展示由 `AppSession::lastFrameTime()` 与 `Renderer::lastViewportStats()` 提供的四项会话诊断指标：`CPU frame` 取主循环最近一帧 `FrameTime::delta`（毫秒）；`GPU viewport`、`Scene draws` 与 `Shadow draws` 来自同一份最近已完成的离屏视口帧槽样本（从可选阴影深度 Pass 前到显示 Pass 或 FXAA 结束，止于 ImGui 合成之前）。首帧样本未完成前显示 `--`；图形队列不支持时间戳时 `GPU viewport` 显示 `Unavailable`，`CPU frame` 与绘制项数仍正常更新。
 
-`Properties → View` 还提供三项仅本会话有效的 3D 调试线开关：`Grid`（`##debug-grid`，地面参考网格，默认开启）、`Selection bounds`（`##debug-selection-bounds`，选中实体的世界空间包围盒线框，默认开启）与 `Light gizmos`（`##debug-light-gizmos`，局部光源线框指示，默认开启）。对应线段由 `viewport_debug_lines.cpp` 生成后经 `FrameInput::debugLines` 传入独立视口渲染（带深度测试，在线性 HDR 主场景 Pass 末尾、Bloom/显示/FXAA 之前绘制，因此会随场景经过曝光、色调映射及可选 Bloom），切换不置脏也不写入场景文件。
+视口 `Display` 菜单还提供 `Grid`（地面参考网格）、`Selection bounds`（选中实体的世界空间包围盒）和 `Light gizmos`（局部光源线框）。三项默认开启。对应线段由 `viewport_debug_lines.cpp` 生成后经 `FrameInput::debugLines` 传入独立视口渲染（带深度测试，在线性 HDR 主场景 Pass 末尾、Bloom/显示/FXAA 之前绘制，因此会随场景经过曝光、色调映射及可选 Bloom），切换不置脏也不写入场景文件。
 
-主菜单 `View → Wireframe` 切换主场景三角形线框预览。设备缺少 Vulkan `fillModeNonSolid` 时，菜单项禁用并继续显示实体填充。`View → Shadow bounds` 显示方向光的阴影观察体、不同颜色的级联范围，以及最多四盏有效聚光灯的阴影视锥。两个开关默认关闭，均为会话预览设置，无场景保存、脏标记或 Undo 记录。
+在视口 `Display` 菜单或主菜单 `View` 中使用 `Wireframe` 切换主场景三角形线框预览。设备缺少 Vulkan `fillModeNonSolid` 时，菜单项禁用并继续显示实体填充。同一菜单中的 `Shadow bounds` 显示方向光的阴影观察体、不同颜色的级联范围，以及最多四盏有效聚光灯的阴影视锥。两个开关默认关闭，均为会话预览设置，无场景保存、脏标记或 Undo 记录。
 
 ## 停靠工作区与文件关联
 
-默认窗口及缺省配置为 1920×1080，显式窗口尺寸仍有效。顶部菜单同时提供 File（打开、保存、另存为、导出视口截图、退出）、Edit（Undo / Redo / Duplicate / Delete）与 View（场景视口开关、Material 面板开关、Restore default layout）。顶部及状态栏在文档处于脏状态时显示 `*` 标记；触发打开、清空、退出或直接点击窗口关闭按钮会经 `AppSession` 的 `closeRequested` 拦截并确认保存或放弃，保证与输入窗口 `Enter` / `Escape` 及活动面板事务一致。Objects / Assets 作为左侧标签页共用高度，Scene 居中，Properties 与 Material 停靠在右侧；对象列表使用左侧剩余高度，属性面板依次提供选中对象、观察操作和场景设置，空间不足时纵向滚动。底部仅保留一行当前文件与操作结果，错误显示为红色，悬停可查看完整路径与消息。面板可以停靠与重排，恢复默认布局不改变场景。
+默认窗口为 1920×1080。左侧为 `Objects`，中央上方为 `Scene`，右侧为 `Properties`，中央下方为共用标签组的 `Assets` 与 `Console`。新版默认布局在原尺寸基础上把两侧栏加宽约 40%，把底栏加高约 40%。极小窗口会限制扩张，为中央视口保留可用空间。可用面板的关闭按钮或 `View` 菜单收起和恢复面板。`View → Restore default layout` 重新打开五个面板，分隔条可继续拖拽调整。
+
+面板或标签组拖出停靠区时，会按内容和当前 DPI 调整为紧凑的浮动窗口。浮动后可手动调整大小，也可拖回工作区停靠。
+
+`Properties` 包含 `Object` 和 `Scene` 两页。切换选中对象或点击视口会保留当前页。切页、关闭检查器或选中变化时，会提交该面板尚未结束的连续编辑，方便一次撤销。单选时 `Object` 显示模型来源，点击 `Locate in Assets` 会打开并聚焦 Assets，切入源文件目录并滚动高亮一次。无模型或源文件缺失时按钮禁用。
+
+顶部及状态栏在文档有未保存修改时显示 `*`。状态栏显示当前文件与操作结果，悬停可查看完整路径与消息。
 布局使用 ImGui 自带的 `incubator-editor-layout.ini`，相对运行 cwd；该本地文件不属于场景 JSON 或 incubator.json。生产启动恢复上次布局，测试在隔离目录保存自己的布局。已有布局不会被新版默认布局覆盖；需要应用新布局时使用 View → Restore default layout。
 
 当前文件和待操作路径分别保存。Save 使用当前文件；没有关联时进入 Save As 确认流程。Open／Save As 成功才更新关联；取消、失败和单独编辑目标路径均不改变当前文件。清空仍然编辑当前文件对应的内容。Open／Save As 使用独立路径窗口，失败反馈留在窗口中；恢复文件内容时通过 Open 重新打开当前文件。默认启动目标是构建目录的部署副本，保存不会回写源资产；清理 build 会删除副本，重新部署资产也可能覆盖副本。相关说明可在 File → About saved files 和路径窗口查看。
@@ -266,7 +273,7 @@ Scene 图像会在同一裁剪域内为每个选中的可见模型绘制世界 A
 
 ## 阴影预览与按需资源加载
 
-生产回调默认开启阴影，设置由 EditorApp 持有，通过 `shadowSettings()` 编辑，并在 UI 返回后与当前 Scene 一起提取；`ShadowSettings` 默认保持 `resolution = 1024`、`cascadeCount = 1`、`fitToBounds = false`、`normalBias = 0.0f`（单级以 `(0,0,0)` 为中心、横纵半尺寸 `(6,6)`、近/远面 `0.1/20.1`），并可在 `Properties → Scene settings` 中交互开启 `3-cascade CSM`（`cascadeCount = 3`）、切换 `Shadow size`（`1024` / `2048`）、启用 `Fit scene bounds`（随场景包围体自适应拟合与纹素对齐）以及调节 `Normal bias`。
+生产回调默认开启阴影，设置由 EditorApp 持有，通过 `shadowSettings()` 编辑，并在 UI 返回后与当前 Scene 一起提取；`ShadowSettings` 默认保持 `resolution = 1024`、`cascadeCount = 1`、`fitToBounds = false`、`normalBias = 0.0f`（单级以 `(0,0,0)` 为中心、横纵半尺寸 `(6,6)`、近/远面 `0.1/20.1`），并可在 `Properties → Scene` 中交互开启 `3-cascade CSM`（`cascadeCount = 3`）、切换 `Shadow size`（`1024` / `2048`）、启用 `Fit scene bounds`（随场景包围体自适应拟合与纹素对齐）以及调节 `Normal bias`。
 阴影作用于 Lambert 与 PBR 直接光，采用 `2D_ARRAY` 阴影深度图与 3×3 亚像素 Tent PCF 平滑过滤，环境项、背景和 UI 保持原行为。
 
 Editor 接收深度偏移默认 0.003（控件范围 `[0, 0.01]`），法线偏移控件范围 `[0, 0.1]`，Runtime 的 `ShadowSettings` 默认 `depthBias` 仍为 0.001。
