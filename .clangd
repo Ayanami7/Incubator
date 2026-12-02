@@ -1,5 +1,5 @@
-CompileFlags:
-  Add: [-Wall, -Wextra, -pedantic, -std=c++20]
+# 编译参数由 build/compile_commands.json 提供（MSVC cl.exe 模式）。
+# 注意：clang-cl 模式下 -Wall 等价于 -Weverything，会触发 -Wpre-c++17-compat 等大量兼容警告，因此不在此追加 GCC 风格参数。
 
 Diagnostics:
   ClangTidy:
@@ -13,21 +13,53 @@ Diagnostics:
     ]
     Remove: [
       modernize-use-trailing-return-type,
+      modernize-avoid-c-arrays,
       readability-uppercase-literal-suffix,
       readability-magic-numbers,
       readability-braces-around-statements,
+      readability-math-missing-parentheses,
+      readability-named-parameter,
+      readability-convert-member-functions-to-static,
+      readability-identifier-length,
+      readability-implicit-bool-conversion,
+      readability-function-cognitive-complexity,
+      bugprone-easily-swappable-parameters,
+      cppcoreguidelines-avoid-magic-numbers,
+      cppcoreguidelines-avoid-c-arrays,
+      cppcoreguidelines-pro-type-vararg,
+      cppcoreguidelines-pro-type-union-access,
+      cppcoreguidelines-pro-type-reinterpret-cast,
+      cppcoreguidelines-pro-bounds-pointer-arithmetic,
+      cppcoreguidelines-pro-bounds-constant-array-index,
+      cppcoreguidelines-pro-bounds-array-to-pointer-decay,
+      cppcoreguidelines-special-member-functions,
+      cppcoreguidelines-non-private-member-variables-in-classes,
     ]
     CheckOptions:
       readability-identifier-naming.VariableCase: camelBack
+      readability-identifier-naming.LocalConstantCase: camelBack
+      readability-identifier-naming.ConstantParameterCase: camelBack
       readability-identifier-naming.ClassCase: CamelCase
-      readability-identifier-naming.MemberSuffix: _
-      readability-identifier-naming.ConstantCase: UPPER_CASE
+      readability-identifier-naming.StructCase: CamelCase
+      readability-identifier-naming.PublicMemberCase: camelBack
+      readability-identifier-naming.PrivateMemberCase: camelBack
+      readability-identifier-naming.PrivateMemberSuffix: _
+      readability-identifier-naming.ProtectedMemberCase: camelBack
+      readability-identifier-naming.ProtectedMemberSuffix: _
+      readability-identifier-naming.GlobalConstantCase: UPPER_CASE
+      readability-identifier-naming.StaticConstantCase: UPPER_CASE
 
-# 限制索引使用的内存
 Index:
-  Background: true
+  Background: Build
   
 InlayHints:
   Enabled: true
   ParameterNames: true
   DeducedTypes: true
+
+---
+# 第三方库源码不参与项目级诊断检查。
+If:
+  PathMatch: 3rdparty/.*
+Diagnostics:
+  Suppress: '*'

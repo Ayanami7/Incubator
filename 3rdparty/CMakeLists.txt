@@ -86,9 +86,11 @@ if(WIN32 AND NOT TARGET vulkan)
     set_target_properties(vulkan PROPERTIES FOLDER ${THIRD_PARTY_FOLDER}/vulkan)
 endif()
 
-# glm (仅头文件数学库)
+# glm (仅头文件数学库；直接声明 INTERFACE 目标以避开上游旧版 cmake_minimum_required 弃用提示)
 if(NOT TARGET glm::glm)
-    add_subdirectory(glm)
+    add_library(glm INTERFACE)
+    target_include_directories(glm SYSTEM INTERFACE "${CMAKE_CURRENT_SOURCE_DIR}/glm")
+    add_library(glm::glm ALIAS glm)
 endif()
 
 # utfcpp (仅头文件 UTF-8 库)

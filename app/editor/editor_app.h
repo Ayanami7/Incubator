@@ -20,6 +20,7 @@ namespace Incubator::Editor
     public:
         explicit EditorApp(App::SessionOptions options = {},
                            std::unique_ptr<FileIO::FileIO> fileIO = FileIO::createPlatformFileIO());
+        ~EditorApp() = default;
         EditorApp(const EditorApp&) = delete;
         EditorApp& operator=(const EditorApp&) = delete;
         EditorApp(EditorApp&&) = delete;

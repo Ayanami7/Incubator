@@ -14,6 +14,7 @@ namespace Incubator::Demo
     public:
         explicit DemoApp(App::SessionOptions options = {},
                          std::unique_ptr<FileIO::FileIO> fileIO = FileIO::createPlatformFileIO());
+        ~DemoApp() = default;
         DemoApp(const DemoApp&) = delete;
         DemoApp& operator=(const DemoApp&) = delete;
         DemoApp(DemoApp&&) = delete;
