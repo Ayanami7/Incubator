@@ -117,6 +117,11 @@ TEST_F(WindowTest, BasicStateAndEventPollingWork)
     EXPECT_EQ(winHeight, 480);
 
     EXPECT_NE(window_->getNativeHandle(), nullptr);
+#ifdef _WIN32
+    auto* native = static_cast<GLFWwindow*>(window_->getNativeHandle());
+    EXPECT_EQ(glfwGetWindowAttrib(native, GLFW_VISIBLE), GLFW_FALSE);
+    EXPECT_FALSE(IsWindowVisible(glfwGetWin32Window(native)));
+#endif
 }
 
 #ifdef _WIN32
@@ -157,4 +162,9 @@ TEST(WindowFactoryTest, CreateWithDefaultDesc)
     }
 
     ASSERT_NE(window, nullptr);
+#ifdef _WIN32
+    auto* native = static_cast<GLFWwindow*>(window->getNativeHandle());
+    EXPECT_EQ(glfwGetWindowAttrib(native, GLFW_VISIBLE), GLFW_TRUE);
+    EXPECT_TRUE(IsWindowVisible(glfwGetWin32Window(native)));
+#endif
 }

@@ -245,7 +245,12 @@ namespace Incubator::Test
 
         std::unique_ptr<Window::Window> createWindow(bool visible = false, int width = 640, int height = 360)
         {
-            return Window::createPlatformWindow({"Incubator Vulkan review", width, height, visible});
+            Window::WindowDesc desc;
+            desc.title = "Incubator Vulkan review";
+            desc.width = width;
+            desc.height = height;
+            desc.visible = visible;
+            return Window::createPlatformWindow(desc);
         }
 
         Mesh createCubeMesh(Renderer& renderer)

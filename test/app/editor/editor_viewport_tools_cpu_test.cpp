@@ -727,7 +727,7 @@ namespace
     TEST(ViewportDebugLinesCpuTest, GeneratesGridAndLightGizmoSegmentsWithoutImGui)
     {
         Scene::Scene scene;
-        Editor::ViewportDebugOptions opts{false, false, false};
+        Editor::ViewportDebugOptions opts{false, false, false, false};
         EXPECT_TRUE(Editor::buildViewportDebugLines(scene, {}, opts).empty());
 
         opts.showGrid = true;
