@@ -40,7 +40,7 @@ namespace Incubator::Scene
             std::optional<double> nearest;
             const auto& indices = mesh.indices;
             const auto& positions = mesh.positions;
-            for (size_t index = 0; index < indices.size(); index += 3)
+            for (size_t index = 0; index + 2 < indices.size(); index += 3)
             {
                 const auto hit = Math::intersectSegmentTriangle(start, end, positions[indices[index]],
                                                                 positions[indices[index + 1]],

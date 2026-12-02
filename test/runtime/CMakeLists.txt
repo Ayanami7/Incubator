@@ -199,4 +199,4 @@ add_dependencies(imgui_integration_test runtime_test_fixtures runtime_test_shade
 set_target_properties(imgui_integration_test PROPERTIES FOLDER "UnitTest/runtime")
 gtest_discover_tests(imgui_integration_test
     WORKING_DIRECTORY "${CMAKE_BINARY_DIR}/test-fixtures"
-    PROPERTIES RUN_SERIAL TRUE TIMEOUT 120 LABELS "gpu\\;runtime\\;ui")
+    PROPERTIES RUN_SERIAL TRUE TIMEOUT 120 LABELS "gpu\\;runtime\\;render\\;ui")

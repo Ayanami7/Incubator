@@ -13,6 +13,7 @@ gtest_discover_tests(editor_cpu_test WORKING_DIRECTORY "${CMAKE_BINARY_DIR}" PRO
 add_executable(editor_test
     editor_workspace_docs_test.cpp
     editor_interaction_test.cpp
+    editor_editing_workflow_test.cpp
     editor_render_wiring_test.cpp
 )
 target_link_libraries(editor_test PRIVATE GTest::gtest_main IncubatorEditorSupport vulkan)
