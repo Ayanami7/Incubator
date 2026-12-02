@@ -259,7 +259,8 @@ namespace Incubator::Render
         const auto extent = swapchain_->extent();
         if (input.extent != FrameExtent{extent.width, extent.height})
             return;
-        const auto draws = resolveDraws(input, inFlightResources, scenePipelines_);
+        const auto& pipelines = selectScenePipelines(input, false);
+        const auto draws = resolveDraws(input, inFlightResources, pipelines);
         if (recordUi)
             retainUiTextures(inFlightResources);
 
@@ -282,7 +283,7 @@ namespace Incubator::Render
                 *swapchain_, color,
                 [&](VkCommandBuffer commandBuffer) {
                     if (!draws.empty())
-                        Vulkan::VulkanCommandList::drawIndexed(commandBuffer, *scenePipelines_.solid[0],
+                        Vulkan::VulkanCommandList::drawIndexed(commandBuffer, *pipelines.solid[0],
                                                                bindingSet_->descriptorSet(frameIndex), draws);
                     if (recordUi)
                         recordUi(static_cast<void*>(commandBuffer));
@@ -374,7 +375,7 @@ namespace Incubator::Render
         if (!input.outlineDraws.empty() && (!outlineMaskPipeline_ || !outlineCompositePass_))
             throw Error::Exception(Error::Code::RENDER,
                                    "Prepare outline resources before submitting outline draws");
-        auto draws = resolveDraws(input, resources, hdrPipelines_);
+        auto draws = resolveDraws(input, resources, selectScenePipelines(input, true));
         std::vector<Vulkan::VulkanDrawItem> outlineDraws;
         if (!input.outlineDraws.empty())
         {
@@ -578,6 +579,7 @@ namespace Incubator::Render
                 scenePipelines_ = makeScenePipelines(
                     swapchain_->format(), depthFormat_, bindingSet_->layout(),
                     bindingSet_->materialLayout(), vertexShader_, fragmentShader_);
+                sceneWireframePipelines_ = {};
             }
             Detail::ImGuiVulkanAccess::initializeVulkan(*imguiRenderer_, instance_.handle(), device_.physicalDevice(),
                                                         device_.handle(), device_.queueFamilies().graphics,
@@ -687,5 +689,10 @@ namespace Incubator::Render
         if (!impl_)
             return {};
         return impl_->lastViewportStats();
+    }
+
+    bool Renderer::wireframeSupported() const noexcept
+    {
+        return impl_ && impl_->wireframeSupported();
     }
 }  // namespace Incubator::Render

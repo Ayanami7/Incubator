@@ -118,7 +118,14 @@ namespace Incubator::Editor
             return session_.iblEnabled();
         }
         /// @brief 注册离屏视口 3D 调试辅助线每帧生成器（在 UI 更新与帧提取后调用；为空时零开销）。
-        void setDebugLineBuilder(std::function<void(std::vector<Render::DebugLine>&)> builder)
+        /// @brief 访问编辑会话的线框预览开关。
+        bool& wireframeEnabled()
+        {
+            return session_.wireframeEnabled();
+        }
+
+        void setDebugLineBuilder(
+            std::function<void(const Scene::SceneFrame&, std::vector<Render::DebugLine>&)> builder)
         {
             session_.setDebugLineBuilder(std::move(builder));
         }

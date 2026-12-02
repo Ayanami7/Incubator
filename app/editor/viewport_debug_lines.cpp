@@ -5,6 +5,7 @@
 #include <cmath>
 #include <glm/geometric.hpp>
 #include <glm/gtc/constants.hpp>
+#include <glm/matrix.hpp>
 
 #include "runtime/model/prepared_model.h"
 #include "runtime/scene/scene.h"
@@ -35,21 +36,9 @@ namespace Incubator::Editor
             up = glm::normalize(glm::cross(forward, right));
         }
 
-        void appendAabbWireframe(std::vector<Render::DebugLine>& out, const Math::Aabb& bounds, glm::vec3 color,
-                                 float alpha)
+        void appendBoxEdges(std::vector<Render::DebugLine>& out, const std::array<glm::vec3, 8>& corners,
+                            glm::vec3 color, float alpha)
         {
-            const glm::vec3& bMin = bounds.min;
-            const glm::vec3& bMax = bounds.max;
-            const std::array<glm::vec3, 8> corners{{
-                {bMin.x, bMin.y, bMin.z},
-                {bMax.x, bMin.y, bMin.z},
-                {bMax.x, bMax.y, bMin.z},
-                {bMin.x, bMax.y, bMin.z},
-                {bMin.x, bMin.y, bMax.z},
-                {bMax.x, bMin.y, bMax.z},
-                {bMax.x, bMax.y, bMax.z},
-                {bMin.x, bMax.y, bMax.z},
-            }};
             constexpr std::array<std::pair<int, int>, 12> edges{{
                 {0, 1}, {1, 2}, {2, 3}, {3, 0},  // -Z 底面
                 {4, 5}, {5, 6}, {6, 7}, {7, 4},  // +Z 顶面
@@ -58,16 +47,53 @@ namespace Incubator::Editor
             for (const auto& [a, b] : edges)
                 out.push_back({corners[a], corners[b], color, alpha});
         }
+
+        void appendAabbWireframe(std::vector<Render::DebugLine>& out, const Math::Aabb& bounds, glm::vec3 color,
+                                 float alpha)
+        {
+            const glm::vec3& bMin = bounds.min;
+            const glm::vec3& bMax = bounds.max;
+            appendBoxEdges(out, {{{bMin.x, bMin.y, bMin.z}, {bMax.x, bMin.y, bMin.z},
+                                  {bMax.x, bMax.y, bMin.z}, {bMin.x, bMax.y, bMin.z},
+                                  {bMin.x, bMin.y, bMax.z}, {bMax.x, bMin.y, bMax.z},
+                                  {bMax.x, bMax.y, bMax.z}, {bMin.x, bMax.y, bMax.z}}}, color, alpha);
+        }
+
+        void appendShadowVolume(std::vector<Render::DebugLine>& out, const glm::mat4& viewProjection, glm::vec3 color)
+        {
+            const glm::dmat4 matrix(viewProjection);
+            const double det = glm::determinant(matrix);
+            if (!std::isfinite(det) || det == 0.0)
+                return;
+
+            // 从 Vulkan 裁剪空间的近面与远面反投影，得到实际阴影贴图覆盖的世界空间边界。
+            constexpr std::array<glm::dvec2, 4> face{{{-1, -1}, {1, -1}, {1, 1}, {-1, 1}}};
+            const auto inverse = glm::inverse(matrix);
+            std::array<glm::vec3, 8> corners;
+            for (size_t i = 0; i < corners.size(); ++i)
+            {
+                const auto world = inverse * glm::dvec4(face[i % face.size()], double(i / face.size()), 1.0);
+                if (world.w == 0.0 || !std::isfinite(world.w))
+                    return;
+                const glm::vec3 corner(glm::dvec3(world) / world.w);
+                if (!std::isfinite(corner.x) || !std::isfinite(corner.y) || !std::isfinite(corner.z))
+                    return;
+                corners[i] = corner;
+            }
+            appendBoxEdges(out, corners, color, 0.85f);
+        }
     }  // namespace
 
     std::vector<Render::DebugLine> buildViewportDebugLines(const Scene::Scene& scene, Scene::EntityId selected,
-                                                           const ViewportDebugOptions& options)
+                                                           const ViewportDebugOptions& options,
+                                                           const std::optional<Render::ShadowFrame>& shadow)
     {
-        return buildViewportDebugLinesForSelection(scene, std::span<const Scene::EntityId>(&selected, 1), options);
+        return buildViewportDebugLinesForSelection(scene, std::span<const Scene::EntityId>(&selected, 1), options, shadow);
     }
 
     std::vector<Render::DebugLine> buildViewportDebugLinesForSelection(
-        const Scene::Scene& scene, std::span<const Scene::EntityId> selectedEntities, const ViewportDebugOptions& options)
+        const Scene::Scene& scene, std::span<const Scene::EntityId> selectedEntities, const ViewportDebugOptions& options,
+        const std::optional<Render::ShadowFrame>& shadow)
     {
         std::vector<Render::DebugLine> lines;
         if (options.showGrid)
@@ -162,6 +188,28 @@ namespace Incubator::Editor
                         lines.push_back({light.position, baseCenter + offset, color, alpha});
                     appendCircle(lines, baseCenter, right, up, coneRadius, SPOT_RING_SEGMENTS, color, alpha);
                 }
+            }
+        }
+        if (options.showShadowBounds)
+        {
+            if (shadow)
+            {
+                constexpr std::array<glm::vec3, Render::MAX_SHADOW_CASCADES> colors{
+                    glm::vec3{1.0f, 0.75f, 0.28f}, {0.58f, 0.89f, 0.32f}, {0.63f, 0.59f, 1.0f}, {1.0f, 0.46f, 0.42f}};
+                const auto count = std::min(shadow->cascadeCount, Render::MAX_SHADOW_CASCADES);
+                for (uint32_t i = 0; i < count; ++i)
+                    appendShadowVolume(lines, count == 1 ? shadow->viewProjection : shadow->cascadeViewProjections[i],
+                                       colors[i]);
+            }
+
+            uint32_t spots = 0;
+            for (const auto& light : scene.lighting().localLights)
+            {
+                if (!Render::isSpotShadowCaster(light))
+                    continue;
+                appendShadowVolume(lines, Render::makeSpotShadowViewProjection(light), {0.30f, 0.83f, 0.97f});
+                if (++spots == Render::MAX_SPOT_SHADOWS)
+                    break;
             }
         }
         return lines;

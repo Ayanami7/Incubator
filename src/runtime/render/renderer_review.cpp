@@ -38,7 +38,8 @@ namespace Incubator::Render
         std::vector<std::shared_ptr<void>> resources;
         if (!scenePipelines_.solid[0])
             throw Error::Exception(Error::Code::RENDER, "Prepare scene shaders before GPU review");
-        const auto draws = resolveDraws(input, resources, scenePipelines_);
+        const auto& pipelines = selectScenePipelines(input, false);
+        const auto draws = resolveDraws(input, resources, pipelines);
         const std::array uniforms = {std::make_shared<Vulkan::VulkanBuffer>(
             device_, sizeof(frame), VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT,
             VK_MEMORY_PROPERTY_HOST_COHERENT_BIT)};
@@ -47,7 +48,7 @@ namespace Incubator::Render
         if (iblIrradiance_)
             bindings.setIblImages(iblIrradiance_->image.get(), iblPrefiltered_->image.get(),
                                   iblBrdfLut_->image.get());
-        record(device_, *scenePipelines_.solid[0], bindings.descriptorSet(0), draws);
+        record(device_, *pipelines.solid[0], bindings.descriptorSet(0), draws);
     }
 
     void Renderer::Impl::withHdrSceneTarget(
@@ -64,7 +65,7 @@ namespace Incubator::Render
         const auto frame = Vulkan::makeFrameUniform(input, iblMaxPrefilteredLod_);
         std::vector<std::shared_ptr<void>> resources;
         ensureHdrPipelines();
-        auto draws = resolveDraws(input, resources, hdrPipelines_);
+        auto draws = resolveDraws(input, resources, selectScenePipelines(input, true));
         const auto debugVerts = buildDebugLineVertices(input.debugLines);
         std::shared_ptr<Vulkan::VulkanBuffer> debugBuffer;
         if (!debugVerts.empty())

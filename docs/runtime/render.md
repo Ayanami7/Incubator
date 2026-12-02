@@ -402,6 +402,8 @@ Scene 实体共享准备结果，`Scene::extractSceneFrame` 将实体整体变�
 后续 UI 采样沿用对应的 `RGBA8 UNORM` 图像（原 LDR 图或 FXAA 输出图），避免再次编码。图像方向与当前直接绘制一致；`drawFrame` 不支持也不录制 FXAA。
 旧附件在槽 Fence 完成后替换，稳定帧不分配目标或等待整个设备空闲；原 `drawFrame` 直接绘制入口继续可用。
 
+`Renderer::wireframeSupported()` 报告设备是否启用 `fillModeNonSolid`。支持时，`FrameInput::wireframe` 在主场景首次请求时创建并缓存 `VK_POLYGON_MODE_LINE` 管线，线宽为 1，保留各材质原有的剔除、混合与深度规则。缺少能力时继续使用填充管线。阴影深度、选中轮廓遮罩和天空盒使用各自的填充管线。 [Vulkan 光栅化模式](https://docs.vulkan.org/refpages/latest/refpages/source/VkPipelineRasterizationStateCreateInfo.html)
+
 SSAO 默认关闭，`ssaoRadius`、`ssaoBias`、`ssaoIntensity` 默认分别为 `0.5`、`0.025`、`1.0`，取值范围分别为 `[0.05, 5]`、`[0, 0.5]`、`[0, 4]`。启用且强度大于零时，从现有深度附件重建视图空间位置和法线，运行 16 样本半球核及深度感知双边模糊。两张全分辨率 `R8_UNORM` 附件按帧槽创建，停用后随槽回收。深度为 1 的背景及天空盒使用完全可见系数。显示 Pass 通过 binding 2 读取遮蔽系数，原始 HDR Bloom 链保持独立。 [Vulkan 深度写入与片元采样同步](https://docs.vulkan.org/guide/latest/synchronization_examples.html)
 
 `Renderer::lastViewportStats()` 返回最近一次已完成的离屏视口帧统计样本 `ViewportStats`（包含 `hasCompletedSample`、`gpuTimestampAvailable`、`gpuTimeMs`、`sceneDrawCount`、`shadowDrawCount`）。时间戳仅在 `drawSceneTarget` 成功提交时随帧槽记录，覆盖可选阴影深度 Pass 前到显示 Pass / FXAA 结束（止于交换链 UI 之前），并在该帧槽既有 Fence 完成后以非等待方式读取（按图形队列 `timestampValidBits` 屏蔽与处理回绕，并乘以 `timestampPeriod` 换算毫秒）；`drawFrame` 与因窗口尺寸变化跳过的帧不产生样本，且不增加额外 GPU 等待。

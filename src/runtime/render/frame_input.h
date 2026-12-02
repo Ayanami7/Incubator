@@ -67,6 +67,7 @@ namespace Incubator
             uint32_t spotShadowResolution = 512u;  ///< 每盏聚光灯的阴影分辨率。
             float spotShadowDepthBias = 0.001f;    ///< 零到一光源深度中的非负接收偏移。
             float spotShadowNormalBias = 0.02f;    ///< 沿几何世界法线偏移的非负距离。
+            bool wireframe = false;  ///< 请求主场景线框预览，设备缺少能力时使用实体填充。
         };
     }  // namespace Render
 }  // namespace Incubator

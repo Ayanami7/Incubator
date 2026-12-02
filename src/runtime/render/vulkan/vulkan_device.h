@@ -58,6 +58,8 @@ namespace Incubator
                 bool supportsGraphicsTimestamps() const noexcept;
                 /// @brief 判断当前逻辑设备是否已启用 VK_EXT_swapchain_maintenance1。
                 bool supportsSwapchainMaintenance1() const noexcept;
+                /// @brief 判断逻辑设备是否已启用非填充多边形光栅化。
+                bool wireframeSupported() const noexcept { return wireframeSupported_; }
                 uint32_t findMemoryType(uint32_t typeFilter, VkMemoryPropertyFlags required,
                                         VkMemoryPropertyFlags preferred,
                                         VkMemoryPropertyFlags* selectedProperties = nullptr) const;
@@ -73,6 +75,7 @@ namespace Incubator
                 VkPhysicalDeviceProperties properties_{};
                 VkPhysicalDeviceMemoryProperties memoryProperties_{};
                 bool swapchainMaintenance1Enabled_ = false;
+                bool wireframeSupported_ = false;
             };
         }  // namespace Vulkan
     }  // namespace Render

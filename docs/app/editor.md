@@ -224,6 +224,8 @@ Camera 与实体状态提取场景并合成 UI。视口关闭、折叠或没有�
 
 `Properties → View` 还提供三项仅本会话有效的 3D 调试线开关：`Grid`（`##debug-grid`，地面参考网格，默认开启）、`Selection bounds`（`##debug-selection-bounds`，选中实体的世界空间包围盒线框，默认开启）与 `Light gizmos`（`##debug-light-gizmos`，局部光源线框指示，默认开启）。对应线段由 `viewport_debug_lines.cpp` 生成后经 `FrameInput::debugLines` 传入独立视口渲染（带深度测试，在线性 HDR 主场景 Pass 末尾、Bloom/显示/FXAA 之前绘制，因此会随场景经过曝光、色调映射及可选 Bloom），切换不置脏也不写入场景文件。
 
+主菜单 `View → Wireframe` 切换主场景三角形线框预览。设备缺少 Vulkan `fillModeNonSolid` 时，菜单项禁用并继续显示实体填充。`View → Shadow bounds` 显示方向光的阴影观察体、不同颜色的级联范围，以及最多四盏有效聚光灯的阴影视锥。两个开关默认关闭，均为会话预览设置，无场景保存、脏标记或 Undo 记录。
+
 ## 停靠工作区与文件关联
 
 默认窗口及缺省配置为 1920×1080，显式窗口尺寸仍有效。顶部菜单同时提供 File（打开、保存、另存为、导出视口截图、退出）、Edit（Undo / Redo / Duplicate / Delete）与 View（场景视口开关、Material 面板开关、Restore default layout）。顶部及状态栏在文档处于脏状态时显示 `*` 标记；触发打开、清空、退出或直接点击窗口关闭按钮会经 `AppSession` 的 `closeRequested` 拦截并确认保存或放弃，保证与输入窗口 `Enter` / `Escape` 及活动面板事务一致。Objects / Assets 作为左侧标签页共用高度，Scene 居中，Properties 与 Material 停靠在右侧；对象列表使用左侧剩余高度，属性面板依次提供选中对象、观察操作和场景设置，空间不足时纵向滚动。底部仅保留一行当前文件与操作结果，错误显示为红色，悬停可查看完整路径与消息。面板可以停靠与重排，恢复默认布局不改变场景。

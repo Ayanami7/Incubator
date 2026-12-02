@@ -1292,6 +1292,9 @@ namespace
                              editor.debugOptions().showGrid = true;
                              editor.debugOptions().showSelectionBounds = true;
                              editor.debugOptions().showLightGizmos = true;
+                             editor.debugOptions().showShadowBounds = true;
+                             EXPECT_FALSE(app.wireframeEnabled());
+                             app.wireframeEnabled() = true;
                              EXPECT_FALSE(editor.controller().isDirty());
                              EXPECT_FALSE(editor.controller().canUndo());
 
@@ -1345,6 +1348,8 @@ namespace
                              EXPECT_EQ(app.scene().display().toneMapping, Render::ToneMappingMode::Reinhard);
                              ASSERT_TRUE(editor.controller().undo(app));
                              EXPECT_EQ(app.scene().lighting().localLights.size(), 1u);
+                             EXPECT_TRUE(app.wireframeEnabled());
+                             EXPECT_TRUE(editor.debugOptions().showShadowBounds);
                              done = true;
                              app.requestExit();
                              break;

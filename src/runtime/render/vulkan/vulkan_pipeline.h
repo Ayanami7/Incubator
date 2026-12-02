@@ -31,7 +31,7 @@ namespace Incubator
                                VkDescriptorSetLayout frameLayout, VkDescriptorSetLayout materialLayout,
                                const std::vector<uint32_t>& vertexShader, const std::vector<uint32_t>& fragmentShader,
                                bool linearHdrOutput = false, VkCullModeFlags cullMode = VK_CULL_MODE_NONE,
-                               bool alphaBlend = false);
+                               bool alphaBlend = false, VkPolygonMode polygonMode = VK_POLYGON_MODE_FILL);
 
                 /// @brief 创建无顶点输入管线（用于环境天空盒：仅绑定帧布局并按指定深度比较运行）。
                 VulkanPipeline(const VulkanDevice& device, VkFormat colorFormat, VkFormat depthFormat,
@@ -57,7 +57,8 @@ namespace Incubator
                                   const std::vector<uint32_t>& vertexShader,
                                   const std::vector<uint32_t>& fragmentShader, bool linearHdrOutput,
                                   VkCullModeFlags cullMode, bool alphaBlend, bool vertexless, bool debugLines,
-                                  VkCompareOp depthCompareOp, bool depthWriteEnable);
+                                  VkCompareOp depthCompareOp, bool depthWriteEnable,
+                                  VkPolygonMode polygonMode = VK_POLYGON_MODE_FILL);
 
                 const VulkanDevice& device_;
                 VkPipelineLayout layout_ = VK_NULL_HANDLE;

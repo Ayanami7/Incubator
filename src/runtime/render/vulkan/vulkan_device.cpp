@@ -206,6 +206,7 @@ namespace Incubator
                     VkPhysicalDeviceProperties properties{};
                     bool swapchainMaintenance1 = false;
                     bool portabilitySubset = false;
+                    bool wireframeSupported = false;
                     PhysicalDeviceCandidate summary{};
                 };
 
@@ -264,6 +265,7 @@ namespace Incubator
                     }
 
                     evaluated.device = physicalDevice;
+                    evaluated.wireframeSupported = features.features.fillModeNonSolid == VK_TRUE;
                     evaluated.swapchainMaintenance1 = hasMaintenance1Ext && maintenance1.swapchainMaintenance1 == VK_TRUE;
 #ifdef VK_KHR_PORTABILITY_SUBSET_EXTENSION_NAME
                     evaluated.portabilitySubset =
@@ -367,6 +369,7 @@ namespace Incubator
                 queueFamilies_ = selected.queues;
                 properties_ = selected.properties;
                 swapchainMaintenance1Enabled_ = selected.swapchainMaintenance1;
+                wireframeSupported_ = selected.wireframeSupported;
 
                 const std::set<uint32_t> uniqueFamilies = {queueFamilies_.graphics, queueFamilies_.present};
                 constexpr float QUEUE_PRIORITY = 1.0f;
@@ -407,6 +410,8 @@ namespace Incubator
                 }
 #endif
 
+                VkPhysicalDeviceFeatures enabledCore{};
+                enabledCore.fillModeNonSolid = wireframeSupported_ ? VK_TRUE : VK_FALSE;
                 VkDeviceCreateInfo createInfo{};
                 createInfo.sType = VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO;
                 createInfo.pNext = &enabledFeatures;
@@ -414,6 +419,7 @@ namespace Incubator
                 createInfo.pQueueCreateInfos = queueCreateInfos.data();
                 createInfo.enabledExtensionCount = static_cast<uint32_t>(enabledExtensions.size());
                 createInfo.ppEnabledExtensionNames = enabledExtensions.data();
+                createInfo.pEnabledFeatures = &enabledCore;
                 checkVk(vkCreateDevice(physicalDevice_, &createInfo, nullptr, &device_), "vkCreateDevice");
 
                 vkGetDeviceQueue(device_, queueFamilies_.graphics, 0, &graphicsQueue_);

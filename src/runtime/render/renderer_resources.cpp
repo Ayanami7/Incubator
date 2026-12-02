@@ -165,22 +165,36 @@ namespace Incubator::Render
 
     Renderer::Impl::PipelinePair Renderer::Impl::makePipelines(VkFormat color, VkFormat depth, VkDescriptorSetLayout frameLayout,
                                VkDescriptorSetLayout materialLayout, const std::vector<uint32_t>& vertex,
-                               const std::vector<uint32_t>& fragment, bool hdr, bool alphaBlend)
+                               const std::vector<uint32_t>& fragment, bool hdr, bool alphaBlend, VkPolygonMode polygonMode)
     {
         return {std::make_unique<Vulkan::VulkanPipeline>(
                     device_, color, depth, frameLayout, materialLayout, vertex, fragment, hdr,
-                    VK_CULL_MODE_BACK_BIT, alphaBlend),
+                    VK_CULL_MODE_BACK_BIT, alphaBlend, polygonMode),
                 std::make_unique<Vulkan::VulkanPipeline>(
                     device_, color, depth, frameLayout, materialLayout, vertex, fragment, hdr,
-                    VK_CULL_MODE_NONE, alphaBlend)};
+                    VK_CULL_MODE_NONE, alphaBlend, polygonMode)};
     }
 
     Renderer::Impl::ScenePipelines Renderer::Impl::makeScenePipelines(VkFormat color, VkFormat depth, VkDescriptorSetLayout frameLayout,
                                       VkDescriptorSetLayout materialLayout, const std::vector<uint32_t>& vertex,
-                                      const std::vector<uint32_t>& fragment, bool hdr)
+                                      const std::vector<uint32_t>& fragment, bool hdr, VkPolygonMode polygonMode)
     {
-        return {makePipelines(color, depth, frameLayout, materialLayout, vertex, fragment, hdr, false),
-                makePipelines(color, depth, frameLayout, materialLayout, vertex, fragment, hdr, true)};
+        return {makePipelines(color, depth, frameLayout, materialLayout, vertex, fragment, hdr, false, polygonMode),
+                makePipelines(color, depth, frameLayout, materialLayout, vertex, fragment, hdr, true, polygonMode)};
+    }
+
+    const Renderer::Impl::ScenePipelines& Renderer::Impl::selectScenePipelines(const FrameInput& input, bool hdr)
+    {
+        const auto& solid = hdr ? hdrPipelines_ : scenePipelines_;
+        if (!input.wireframe || !device_.wireframeSupported() || input.draws.empty() || !bindingSet_)
+            return solid;
+
+        auto& wireframe = hdr ? hdrWireframePipelines_ : sceneWireframePipelines_;
+        if (!wireframe.solid[0])
+            wireframe = makeScenePipelines(hdr ? VK_FORMAT_R16G16B16A16_SFLOAT : swapchain_->format(), depthFormat_,
+                                            bindingSet_->layout(), bindingSet_->materialLayout(), vertexShader_,
+                                            fragmentShader_, hdr, VK_POLYGON_MODE_LINE);
+        return wireframe;
     }
 
     void Renderer::Impl::ensureHdrPipelines()

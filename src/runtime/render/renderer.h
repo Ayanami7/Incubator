@@ -237,6 +237,9 @@ namespace Incubator
                                                    FrameExtent extent = {128, 128});
             /// @brief 返回最近一次已完成的离屏视口帧统计样本（非等待读取）。
             ViewportStats lastViewportStats() const noexcept;
+
+            /// @brief 判断当前设备是否支持主场景线框预览。
+            bool wireframeSupported() const noexcept;
             /// @brief 显式同步等待并回读最近一次成功提交的离屏视口 LDR 图像（含色调映射与可选 FXAA 结果）。
             /// @return 无可用离屏视口输出时返回空值。
             std::optional<CapturedViewportImage> captureLastSceneViewport();

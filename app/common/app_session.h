@@ -100,12 +100,15 @@ namespace Incubator::App
         /// @note 首次在独立视口启用时按需准备片元 Shader；UI 阶段改动从下一有效视口帧生效。
         bool& fxaaEnabled();
         bool fxaaEnabled() const;
+        /// @brief 访问当前会话的主场景线框预览开关。
+        bool& wireframeEnabled();
         /// @brief 编辑本会话的固定棚拍 IBL 预览开关；默认关闭，不参与场景或启动配置的保存加载。
         /// @note 首次启用时按需加载 IBL 浮点立方体贴图与 BRDF 查找表并按 Renderer 会话共享。
         bool& iblEnabled();
         bool iblEnabled() const;
         /// @brief 注册离屏视口 3D 调试辅助线每帧生成器（在 UI 更新与帧提取后调用；为空时零开销）。
-        void setDebugLineBuilder(std::function<void(std::vector<Render::DebugLine>&)> builder);
+        void setDebugLineBuilder(
+            std::function<void(const Scene::SceneFrame&, std::vector<Render::DebugLine>&)> builder);
         /// @brief 注册会话关闭时在 Renderer 销毁前执行的 GPU 清理操作；回调不得抛出。
         void setGpuCleanup(std::function<void()> cleanup);
         /// @brief 注册离屏视口选中集合提供器，返回的借用数据须在帧提取期间有效。
@@ -191,9 +194,10 @@ namespace Incubator::App
         std::array<float, 4> clearColor_;
         Render::ShadowSettings shadowSettings_{};
         bool fxaaEnabled_ = false;
+        bool wireframeEnabled_ = false;
         bool iblEnabled_ = false;
         PreparedResources prepared_{};
-        std::function<void(std::vector<Render::DebugLine>&)> debugLineBuilder_;
+        std::function<void(const Scene::SceneFrame&, std::vector<Render::DebugLine>&)> debugLineBuilder_;
         std::function<void()> gpuCleanup_;
         std::function<std::span<const Scene::EntityId>()> selectedEntitiesProvider_;
         std::vector<Render::DebugLine> debugLines_;

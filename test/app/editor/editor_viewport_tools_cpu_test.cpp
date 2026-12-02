@@ -19,6 +19,7 @@
 #include <cmath>
 #include <filesystem>
 #include <fstream>
+#include <glm/ext/matrix_clip_space.hpp>
 #include <glm/ext/matrix_transform.hpp>
 #include <limits>
 #include <string>
@@ -727,7 +728,7 @@ namespace
     TEST(ViewportDebugLinesCpuTest, GeneratesGridAndLightGizmoSegmentsWithoutImGui)
     {
         Scene::Scene scene;
-        Editor::ViewportDebugOptions opts{false, false, false, false};
+        Editor::ViewportDebugOptions opts{false, false, false, false, false};
         EXPECT_TRUE(Editor::buildViewportDebugLines(scene, {}, opts).empty());
 
         opts.showGrid = true;
@@ -764,6 +765,82 @@ namespace
         EXPECT_NEAR(glm::distance(allLines[45].start, point.position), 0.35f, 1e-4f);
         // 禁用点光使用低亮度灰标记。
         EXPECT_FLOAT_EQ(allLines.back().alpha, 0.45f);
+    }
+
+    TEST(ViewportDebugLinesCpuTest, ShadowBoundsUseActualClipVolumesAndRespectIndependentToggles)
+    {
+        Scene::Scene scene;
+        Render::Lighting lighting;
+        Render::LocalLight point;
+        point.castShadow = true;
+        Render::LocalLight spot = point;
+        spot.type = Render::LocalLightType::Spot;
+        spot.position = {0, 4, 0};
+        spot.range = 6.0f;
+        auto disabled = spot;
+        disabled.enabled = false;
+        auto unshadowed = spot;
+        unshadowed.castShadow = false;
+        lighting.localLights = {point, disabled, unshadowed};
+        for (uint32_t index = 0; index <= Render::MAX_SPOT_SHADOWS; ++index)
+        {
+            spot.position.x = static_cast<float>(index);
+            lighting.localLights.push_back(spot);
+        }
+        scene.setLighting(lighting);
+
+        Render::ShadowSettings settings;
+        settings.enabled = true;
+        const auto fixed = Render::makeShadowFrame(settings, lighting.direction);
+        ASSERT_TRUE(fixed);
+        EXPECT_FALSE(Editor::ViewportDebugOptions{}.showShadowBounds);
+        Editor::ViewportDebugOptions options{false, false, false, false, false};
+        EXPECT_TRUE(Editor::buildViewportDebugLines(scene, {}, options, fixed).empty());
+        options.showShadowBounds = true;
+
+        const auto spotsOnly = Editor::buildViewportDebugLines(scene, {}, options);
+        constexpr size_t edges = 12;
+        ASSERT_EQ(spotsOnly.size(), edges * Render::MAX_SPOT_SHADOWS);
+        const auto checkCorners = [](std::span<const Render::DebugLine> lines, const glm::mat4& vp) {
+            for (const auto& line : lines)
+            {
+                EXPECT_GT(glm::distance(line.start, line.end), 0.0f);
+                for (const auto& endpoint : {line.start, line.end})
+                {
+                    EXPECT_TRUE(std::isfinite(endpoint.x) && std::isfinite(endpoint.y) && std::isfinite(endpoint.z));
+                    const glm::vec4 clip = vp * glm::vec4(endpoint, 1.0f);
+                    EXPECT_NEAR(std::abs(clip.x / clip.w), 1.0f, 1e-4f);
+                    EXPECT_NEAR(std::abs(clip.y / clip.w), 1.0f, 1e-4f);
+                    const auto depth = clip.z / clip.w;
+                    EXPECT_NEAR(depth, std::round(depth), 1e-4f);
+                    EXPECT_GE(depth, -1e-4f);
+                    EXPECT_LE(depth, 1.0001f);
+                }
+            }
+        };
+        for (uint32_t index = 0; index < Render::MAX_SPOT_SHADOWS; ++index)
+            checkCorners(std::span(spotsOnly).subspan(index * edges, edges),
+                         Render::makeSpotShadowViewProjection(lighting.localLights[index + 3]));
+
+        const auto all = Editor::buildViewportDebugLines(scene, {}, options, fixed);
+        ASSERT_EQ(all.size(), spotsOnly.size() + edges);
+        checkCorners(std::span(all).first(edges), fixed->viewProjection);
+
+        settings.cascadeCount = 3;
+        const Render::CameraMatrices camera{glm::mat4(1), glm::perspectiveRH_ZO(0.8f, 1.0f, 0.1f, 30.0f)};
+        const auto cascaded = Render::makeCascadedShadowFrame(settings, lighting.direction, camera, 0.1f, 30.0f);
+        ASSERT_TRUE(cascaded);
+        const auto cascadeLines = Editor::buildViewportDebugLines(scene, {}, options, cascaded);
+        ASSERT_EQ(cascadeLines.size(), spotsOnly.size() + edges * 3u);
+        for (uint32_t index = 0; index < cascaded->cascadeCount; ++index)
+            checkCorners(std::span(cascadeLines).subspan(index * edges, edges), cascaded->cascadeViewProjections[index]);
+        EXPECT_NE(cascadeLines[0].color, cascadeLines[edges].color);
+
+        options.showLightGizmos = true;
+        const auto combined = Editor::buildViewportDebugLines(scene, {}, options, cascaded);
+        options.showShadowBounds = false;
+        const auto gizmos = Editor::buildViewportDebugLines(scene, {}, options, cascaded);
+        EXPECT_EQ(combined.size(), gizmos.size() + cascadeLines.size());
     }
 
     TEST(EditorGizmoTest, ChildGizmoDragUsesWorldOriginUnderParentTranslationAndRotation)

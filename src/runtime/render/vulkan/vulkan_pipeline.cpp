@@ -33,11 +33,11 @@ namespace Incubator
                                            VkDescriptorSetLayout frameLayout, VkDescriptorSetLayout materialLayout,
                                            const std::vector<uint32_t>& vertexShader,
                                            const std::vector<uint32_t>& fragmentShader, bool linearHdrOutput,
-                                           VkCullModeFlags cullMode, bool alphaBlend)
+                                           VkCullModeFlags cullMode, bool alphaBlend, VkPolygonMode polygonMode)
                 : device_(device), colorFormat_(colorFormat), depthFormat_(depthFormat)
             {
                 initPipeline(frameLayout, materialLayout, vertexShader, fragmentShader, linearHdrOutput, cullMode,
-                             alphaBlend, false, false, VK_COMPARE_OP_LESS, !alphaBlend);
+                             alphaBlend, false, false, VK_COMPARE_OP_LESS, !alphaBlend, polygonMode);
             }
 
             VulkanPipeline::VulkanPipeline(const VulkanDevice& device, VkFormat colorFormat, VkFormat depthFormat,
@@ -63,7 +63,8 @@ namespace Incubator
                                               const std::vector<uint32_t>& vertexShader,
                                               const std::vector<uint32_t>& fragmentShader, bool linearHdrOutput,
                                               VkCullModeFlags cullMode, bool alphaBlend, bool vertexless,
-                                              bool debugLines, VkCompareOp depthCompareOp, bool depthWriteEnable)
+                                              bool debugLines, VkCompareOp depthCompareOp, bool depthWriteEnable,
+                                              VkPolygonMode polygonMode)
             {
                 const bool depthOnly = colorFormat_ == VK_FORMAT_UNDEFINED;
                 const bool hasFragment = !fragmentShader.empty();
@@ -164,7 +165,7 @@ namespace Incubator
                     dynamic.pDynamicStates = dynamicStates;
                     VkPipelineRasterizationStateCreateInfo rasterization{};
                     rasterization.sType = VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_STATE_CREATE_INFO;
-                    rasterization.polygonMode = VK_POLYGON_MODE_FILL;
+                    rasterization.polygonMode = polygonMode;
                     rasterization.cullMode = cullMode;
                     rasterization.frontFace = VK_FRONT_FACE_COUNTER_CLOCKWISE;
                     rasterization.lineWidth = 1.0f;

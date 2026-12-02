@@ -176,7 +176,14 @@ namespace Incubator::App
         return iblEnabled_;
     }
 
-    void AppSession::setDebugLineBuilder(std::function<void(std::vector<Render::DebugLine>&)> builder)
+    bool& AppSession::wireframeEnabled()
+    {
+        requireOpen();
+        return wireframeEnabled_;
+    }
+
+    void AppSession::setDebugLineBuilder(
+        std::function<void(const Scene::SceneFrame&, std::vector<Render::DebugLine>&)> builder)
     {
         requireOpen();
         debugLineBuilder_ = std::move(builder);
@@ -392,7 +399,7 @@ namespace Incubator::App
                     ensureOutlineResources();
                 debugLines_.clear();
                 if (callbacks.layout && frame && debugLineBuilder_)
-                    debugLineBuilder_(debugLines_);
+                    debugLineBuilder_(*frame, debugLines_);
                 if (callbacks.layout && !debugLines_.empty())
                     ensureDebugLineResources();
                 auto* data = renderer_->imgui().drawData();
@@ -401,12 +408,17 @@ namespace Incubator::App
                 {
                     auto frameInput = frame->input();
                     frameInput.debugLines = debugLines_;
+                    frameInput.wireframe = wireframeEnabled_;
                     renderer_->drawSceneTarget(sceneOutput_, frameInput, clearColor_, record);
                 }
                 else if (callbacks.layout)
                     renderer_->drawFrame({*extent, {}, {}}, clearColor_, record);
                 else
-                    renderer_->drawFrame(frame->input(), clearColor_, record);
+                {
+                    auto frameInput = frame->input();
+                    frameInput.wireframe = wireframeEnabled_;
+                    renderer_->drawFrame(frameInput, clearColor_, record);
+                }
             }
             callbacks = {};
             close();

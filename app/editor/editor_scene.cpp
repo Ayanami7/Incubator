@@ -18,6 +18,7 @@
 #include "editor_theme.h"
 #include "runtime/core/error/error.h"
 #include "runtime/model/prepared_model.h"
+#include "runtime/scene/scene_frame.h"
 #include "viewport_screenshot.h"
 
 namespace Incubator::Editor
@@ -31,8 +32,9 @@ namespace Incubator::Editor
         logBuffer_.attach();
         app.renderer().setUiStyleCallback(EditorTheme::applyEditorTheme);
         controller_.initialize(app, path);
-        app.setDebugLineBuilder([this, &app](std::vector<Render::DebugLine>& out) {
-            out = buildViewportDebugLinesForSelection(app.scene(), controller_.selectedEntities(), debugOptions_);
+        app.setDebugLineBuilder([this, &app](const Scene::SceneFrame& frame, std::vector<Render::DebugLine>& out) {
+            out = buildViewportDebugLinesForSelection(app.scene(), controller_.selectedEntities(), debugOptions_,
+                                                      frame.shadow);
         });
         app.setSelectedEntitiesProvider([this]() -> std::span<const Scene::EntityId> {
             return debugOptions_.showSelectionOutline ? controller_.selectedEntities() : std::span<const Scene::EntityId>{};
@@ -341,6 +343,8 @@ namespace Incubator::Editor
         if (ImGui::BeginMenu("View"))
         {
             ImGui::MenuItem("Scene viewport", nullptr, &viewportOpen_);
+            ImGui::MenuItem("Wireframe", nullptr, &app.wireframeEnabled(), app.renderer().wireframeSupported());
+            ImGui::MenuItem("Shadow bounds", nullptr, &debugOptions_.showShadowBounds);
             if (ImGui::MenuItem("Material", nullptr, &materialOpen_) && materialOpen_)
                 focusMaterialNextFrame_ = true;
             ImGui::MenuItem("Console", nullptr, &consoleOpen_);

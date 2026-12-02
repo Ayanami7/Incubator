@@ -12,6 +12,82 @@ namespace
     class VulkanShadingTest : public VulkanReviewTest
     {};
 
+    TEST_F(VulkanShadingTest, WireframeUsesDeviceSupportAndPreservesSolidAndBlendGeometry)
+    {
+        auto window = createWindow();
+        SceneAssets assets;
+        {
+            Renderer renderer(*window, RendererValidationMode::Required);
+            renderer.prepareSceneResources(*assets.vertex, *assets.fragment);
+            renderer.prepareDisplayResources(*assets.displayVertex, *assets.displayFragment);
+            const auto plane = createLitPlane(renderer);
+            const auto white = renderer.createTexture(Resource::TextureResource({}, 1, 1, {255, 255, 255, 255}));
+            Detail::RendererReviewAccess::withTexture(renderer, white, [&](const auto& device, const auto&) {
+                VkPhysicalDeviceFeatures features{};
+                vkGetPhysicalDeviceFeatures(device.physicalDevice(), &features);
+                EXPECT_EQ(device.wireframeSupported(), features.fillModeNonSolid == VK_TRUE);
+                EXPECT_EQ(renderer.wireframeSupported(), device.wireframeSupported());
+            });
+            const MaterialDesc solid{white, {0.8f, 0.1f, 0.0f}};
+            MaterialDesc blend{white, {0.0f, 0.1f, 0.8f}};
+            blend.alphaMode = AlphaMode::Blend;
+            blend.baseAlpha = 0.5f;
+            const auto model = [](float x) {
+                return glm::scale(glm::translate(glm::mat4(1), {x, 0, 0}), {0.9f, 0.9f, 1.0f});
+            };
+            const std::array draws{DrawItem{plane, renderer.createMaterial(solid), model(-0.65f)},
+                                   DrawItem{plane, renderer.createMaterial(blend), model(0.65f)}};
+            constexpr FrameExtent extent{128, 96};
+            auto frame = controlledFrame(extent, draws);
+            frame.display.toneMapping = ToneMappingMode::Off;
+            EXPECT_FALSE(frame.wireframe);
+            const auto capture = [&] {
+                window->pollEvents();
+                EXPECT_TRUE(renderer.beginUiFrame());
+                const auto output = renderer.prepareSceneTarget(extent);
+                renderer.imgui().endFrame();
+                renderer.drawSceneTarget(output, frame, {0, 0, 0, 1});
+                std::vector<uint8_t> pixels;
+                Detail::RendererReviewAccess::withSceneOutput(renderer, output, [&](const auto& device, const auto& image) {
+                    pixels = TextureGpuReview::captureMip(device, image, 0, {extent.width, extent.height});
+                });
+                return pixels;
+            };
+            const auto filled = capture();
+            frame.wireframe = true;
+            const auto wire = capture();
+            if (renderer.wireframeSupported())
+            {
+                const auto countChannel = [](const std::vector<uint8_t>& image, size_t channel) {
+                    size_t count = 0;
+                    for (size_t pixel = channel; pixel < image.size(); pixel += 4)
+                        count += image[pixel] > 50u;
+                    return count;
+                };
+                for (size_t channel : {0u, 2u})
+                {
+                    SCOPED_TRACE(channel);
+                    EXPECT_GT(countChannel(filled, channel), 1000u);
+                    EXPECT_GT(countChannel(wire, channel), 25u);
+                    EXPECT_LT(countChannel(wire, channel), countChannel(filled, channel) / 3u);
+                }
+            }
+            else
+                EXPECT_EQ(wire, filled);
+            frame.wireframe = false;
+            EXPECT_EQ(capture(), filled);
+
+            const auto directFilled = TextureGpuReview::captureFrame(renderer, frame);
+            frame.wireframe = true;
+            const auto directWire = TextureGpuReview::captureFrame(renderer, frame);
+            if (renderer.wireframeSupported())
+                EXPECT_NE(directWire, directFilled);
+            else
+                EXPECT_EQ(directWire, directFilled);
+        }
+        expectCleanValidation();
+    }
+
 
     TEST_F(VulkanShadingTest, GeneratedHdrEnvironmentLightsPbrAndSkyboxAndReplacesInFlightBindings)
     {

@@ -251,6 +251,7 @@ namespace Incubator::Render
         Detail::RendererReviewAccess::ResourceCounts resourceCounts() const;
         void waitForFrames();
         bool prepareFrame();
+        bool wireframeSupported() const noexcept { return device_.wireframeSupported(); }
 
         Mesh createMesh(std::span<const MeshVertex> vertices, std::span<const uint32_t> indices,
                         const std::shared_ptr<GpuResources::Impl>& resources = {});
@@ -263,11 +264,14 @@ namespace Incubator::Render
 
         PipelinePair makePipelines(VkFormat color, VkFormat depth, VkDescriptorSetLayout frameLayout,
                                    VkDescriptorSetLayout materialLayout, const std::vector<uint32_t>& vertex,
-                                   const std::vector<uint32_t>& fragment, bool hdr = false, bool alphaBlend = false);
+                                   const std::vector<uint32_t>& fragment, bool hdr = false, bool alphaBlend = false,
+                                   VkPolygonMode polygonMode = VK_POLYGON_MODE_FILL);
         ScenePipelines makeScenePipelines(VkFormat color, VkFormat depth, VkDescriptorSetLayout frameLayout,
                                           VkDescriptorSetLayout materialLayout, const std::vector<uint32_t>& vertex,
-                                          const std::vector<uint32_t>& fragment, bool hdr = false);
+                                          const std::vector<uint32_t>& fragment, bool hdr = false,
+                                          VkPolygonMode polygonMode = VK_POLYGON_MODE_FILL);
         void ensureHdrPipelines();
+        const ScenePipelines& selectScenePipelines(const FrameInput& input, bool hdr);
 
         void prepareSceneResources(const Resource::ShaderResource& vertexShader,
                                    const Resource::ShaderResource& fragmentShader);
@@ -389,8 +393,10 @@ namespace Incubator::Render
         std::vector<std::weak_ptr<GpuResources::Impl>> resourceGroups_;
         std::unique_ptr<Vulkan::VulkanSwapchain> swapchain_;
         ScenePipelines scenePipelines_;
+        ScenePipelines sceneWireframePipelines_;
         std::array<std::shared_ptr<SceneOutput::Impl>, Vulkan::VulkanFrameScheduler::FRAME_COUNT> sceneTargets_{};
         ScenePipelines hdrPipelines_;
+        ScenePipelines hdrWireframePipelines_;
         std::unique_ptr<Vulkan::VulkanDisplayPass> displayPass_;
         std::unique_ptr<Vulkan::VulkanDisplayPass> ssaoPass_;
         std::unique_ptr<Vulkan::VulkanDisplayPass> ssaoBlurPass_;
