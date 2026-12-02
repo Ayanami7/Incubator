@@ -419,6 +419,8 @@ namespace Incubator::Editor
                 controller_.toggleGizmoSpace();
             if (ImGui::IsItemHovered())
                 ImGui::SetTooltip("Toggle Gizmo Space (World / Local) [X]");
+            ImGui::SameLine();
+            snapToolbar();
 
             verticalSeparator();
 
@@ -441,6 +443,53 @@ namespace Incubator::Editor
         ImGui::End();
         ImGui::PopStyleColor();
         ImGui::PopStyleVar();
+    }
+
+    void EditorScene::snapToolbar()
+    {
+        auto settings = controller_.snapSettings();
+        if (ImGui::Button(settings.enabled ? "Snap on###toolbar-snap" : "Snap off###toolbar-snap"))
+        {
+            settings.enabled = !settings.enabled;
+            controller_.setSnapSettings(settings);
+        }
+        if (ImGui::IsItemHovered())
+            ImGui::SetTooltip("Hold Ctrl during a Gizmo drag to invert Snap.");
+        ImGui::SameLine();
+        if (ImGui::Button("Steps...###toolbar-snap-steps"))
+            ImGui::OpenPopup("Snap steps");
+        if (!ImGui::BeginPopup("Snap steps"))
+            return;
+
+        const auto editStep = [](const char* label, float& step, const std::array<float, 3>& presets) {
+            ImGui::PushID(label);
+            ImGui::TextUnformatted(label);
+            ImGui::SetNextItemWidth(100.0f);
+            bool changed = ImGui::InputFloat("##step", &step, 0.0f, 0.0f, "%.6g");
+            ImGui::SameLine();
+            ImGui::SetNextItemWidth(100.0f);
+            if (ImGui::BeginCombo("##presets", "Presets"))
+            {
+                for (const auto preset : presets)
+                {
+                    const auto name = fmt::format("{:g}", preset);
+                    if (ImGui::Selectable(name.c_str(), step == preset))
+                    {
+                        step = preset;
+                        changed = true;
+                    }
+                }
+                ImGui::EndCombo();
+            }
+            ImGui::PopID();
+            return changed;
+        };
+        bool changed = editStep("Translate", settings.translateStep, {0.1f, 0.5f, 1.0f});
+        changed |= editStep("Rotate (degrees)", settings.rotateStepDegrees, {5.0f, 15.0f, 45.0f});
+        changed |= editStep("Scale", settings.scaleStep, {0.05f, 0.1f, 0.25f});
+        if (changed)
+            controller_.setSnapSettings(settings);
+        ImGui::EndPopup();
     }
 
     void EditorScene::statusBar(Editor::EditorApp& app)

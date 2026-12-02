@@ -70,6 +70,8 @@ namespace Incubator::Editor
 
         void toolbar(Editor::EditorApp& app);
 
+        void snapToolbar();
+
         void statusBar(Editor::EditorApp& app);
 
         void objects(Editor::EditorApp& app);

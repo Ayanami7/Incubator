@@ -504,6 +504,145 @@ namespace
         }
     }
 
+    TEST(EditorGizmoTest, SnapQuantizesRelativeTranslationAndScaleAcrossSpaces)
+    {
+        const Render::FrameExtent extent{800, 600};
+        const App::ViewportRegion region{{100, 50}, {800, 600}, true, true};
+        const Scene::Camera camera({0, 0, 6});
+        const auto matrices = camera.matrices(extent);
+        const auto project = [&](glm::vec3 point) {
+            const auto clip = matrices.projection * matrices.view * glm::vec4(point, 1);
+            return glm::vec2(region.origin.x + (clip.x / clip.w + 1) * 0.5 * region.size.x,
+                             region.origin.y + (clip.y / clip.w + 1) * 0.5 * region.size.y);
+        };
+        Scene::Scene scene;
+        const auto id = scene.createEntity();
+        const Scene::Transform start({0.13f, -0.19f, 0}, glm::angleAxis(glm::half_pi<float>(), glm::vec3(0, 0, 1)),
+                                     {-2, 2, 1});
+        const Editor::GizmoSnapSettings enabled{true, 0.5f, 15, 0.25f};
+        auto disabled = enabled;
+        disabled.enabled = false;
+        for (const auto space : {Editor::GizmoSpace::World, Editor::GizmoSpace::Local})
+        {
+            const glm::vec3 axis = space == Editor::GizmoSpace::World ? glm::vec3(1, 0, 0) : glm::vec3(0, 1, 0);
+            const auto pointerOrigin = start.position() + axis * 0.2f;
+            auto drag = Editor::beginGizmoDrag(id, Editor::GizmoMode::Translate, Editor::GizmoAxis::X, start, camera,
+                                               extent, region, project(pointerOrigin), 90, {}, glm::dmat4(1), space);
+            ASSERT_TRUE(drag.active && drag.hasAxisReference);
+            const auto delta = [&](float distance, const Editor::GizmoSnapSettings& settings, bool ctrl) {
+                const auto value = Editor::updateGizmoDrag(drag, camera, extent, region,
+                    project(pointerOrigin + axis * distance), settings, ctrl);
+                return glm::dot(value.position() - start.position(), axis);
+            };
+            EXPECT_NEAR(delta(0.66f, enabled, false), 0.5f, 1e-5f);
+            EXPECT_NEAR(delta(0.66f, enabled, true), 0.66f, 1e-5f);
+            EXPECT_NEAR(delta(-0.66f, disabled, true), -0.5f, 1e-5f);
+            EXPECT_FLOAT_EQ(delta(0.12f, enabled, false), 0.0f);
+
+            const auto scalePointer = start.position() + glm::vec3(0, 0.2f, 0);
+            auto scaleDrag = Editor::beginGizmoDrag(id, Editor::GizmoMode::Scale, Editor::GizmoAxis::X, start, camera,
+                extent, region, project(scalePointer), 90, {}, glm::dmat4(1), space);
+            ASSERT_TRUE(scaleDrag.active && scaleDrag.hasAxisReference);
+            const auto scaleEnd = project(scalePointer + glm::vec3(0, scaleDrag.startWorldLength * 0.36f, 0));
+            EXPECT_NEAR(Editor::updateGizmoDrag(scaleDrag, camera, extent, region, scaleEnd, enabled).scale().x,
+                        -2.5f, 1e-5f);
+            EXPECT_NEAR(Editor::updateGizmoDrag(scaleDrag, camera, extent, region, scaleEnd, enabled, true).scale().x,
+                        -2.72f, 1e-5f);
+            const auto pastZero = project(scalePointer - glm::vec3(0, scaleDrag.startWorldLength * 2, 0));
+            auto invalid = enabled;
+            invalid.scaleStep = std::numeric_limits<float>::quiet_NaN();
+            const auto clamped = Editor::updateGizmoDrag(scaleDrag, camera, extent, region, pastZero, invalid);
+            EXPECT_FLOAT_EQ(clamped.scale().x, -0.001f);
+
+            auto zero = start;
+            zero.setScale({0, 2, 1});
+            auto zeroDrag = Editor::beginGizmoDrag(id, Editor::GizmoMode::Scale, Editor::GizmoAxis::X, zero, camera,
+                extent, region, project(scalePointer), 90, {}, glm::dmat4(1), space);
+            ASSERT_TRUE(zeroDrag.active);
+            const auto belowHalfStep = project(scalePointer + glm::vec3(0, zeroDrag.startWorldLength * 0.1f, 0));
+            EXPECT_EQ(Editor::updateGizmoDrag(zeroDrag, camera, extent, region, belowHalfStep, enabled).scale(),
+                      zero.scale());
+            EXPECT_FLOAT_EQ(Editor::updateGizmoDrag(zeroDrag, camera, extent, region, scaleEnd, enabled).scale().x,
+                            0.25f);
+        }
+    }
+
+    TEST(EditorGizmoTest, SnapQuantizesAxisAndViewRotationWhileTrackballStaysContinuous)
+    {
+        const Render::FrameExtent extent{800, 600};
+        const App::ViewportRegion region{{100, 50}, {800, 600}, true, true};
+        const Scene::Camera camera({0, 0, 6});
+        const glm::vec2 center(500, 350), startCursor = center + glm::vec2(64, 0);
+        const float angle = glm::radians(23.0f);
+        const auto end = center + glm::vec2(std::cos(angle), -std::sin(angle)) * 64.0f;
+        const Editor::GizmoSnapSettings snap{true};
+        Scene::Scene scene;
+        const auto id = scene.createEntity();
+        using Axis = Editor::GizmoAxis;
+        using Space = Editor::GizmoSpace;
+        for (const auto [axis, space] : {std::pair{Axis::Z, Space::World}, std::pair{Axis::View, Space::World},
+                                        std::pair{Axis::X, Space::Local}})
+        {
+            const auto initial = space == Space::Local ? glm::angleAxis(-glm::half_pi<float>(), glm::vec3(0, 1, 0))
+                                                       : glm::quat(1, 0, 0, 0);
+            auto drag = Editor::beginGizmoDrag(id, Editor::GizmoMode::Rotate, axis, Scene::Transform({}, initial),
+                camera, extent, region, startCursor, 90, {}, glm::dmat4(1), space);
+            ASSERT_TRUE(drag.active && drag.planarMode);
+            const auto snapped = Editor::updateGizmoDrag(drag, camera, extent, region, end, snap);
+            const auto continuous = Editor::updateGizmoDrag(drag, camera, extent, region, end, snap, true);
+            const auto expected = [&](float radians) { return glm::angleAxis(radians, glm::vec3(0, 0, 1)) * initial; };
+            EXPECT_NEAR(std::abs(glm::dot(snapped.rotation(), expected(glm::radians(30.0f)))), 1.0f, 1e-6f);
+            EXPECT_NEAR(std::abs(glm::dot(continuous.rotation(), expected(angle))), 1.0f, 1e-6f);
+            EXPECT_EQ(Editor::updateGizmoDrag(drag, camera, extent, region, startCursor, snap).rotation(),
+                      drag.startTransform.rotation());
+        }
+        auto trackball = Editor::beginGizmoDrag(id, Editor::GizmoMode::Rotate, Axis::Trackball, Scene::Transform{},
+                                               camera, extent, region, center);
+        ASSERT_TRUE(trackball.active);
+        const auto trackballCursor = center + glm::vec2(19, 7);
+        const auto continuous = Editor::updateGizmoDrag(trackball, camera, extent, region, trackballCursor);
+        EXPECT_NE(continuous.rotation(), trackball.startTransform.rotation());
+        EXPECT_EQ(Editor::updateGizmoDrag(trackball, camera, extent, region, trackballCursor, snap).rotation(),
+                  continuous.rotation());
+    }
+
+    TEST(EditorGizmoTest, SnapAppliesOneQuantizedRotationAndScaleToGroupPivot)
+    {
+        Scene::Scene scene;
+        scene.setCamera(Scene::Camera({0, 0, 6}));
+        const auto left = scene.createEntity({}, Scene::Transform({-2, 0, 0}));
+        const auto right = scene.createEntity({}, Scene::Transform({2, 0, 0}));
+        const std::array selection{left, right};
+        const Render::FrameExtent extent{800, 600};
+        const App::ViewportRegion region{{100, 50}, {800, 600}, true, true};
+        const glm::vec2 center(500, 350), start = center + glm::vec2(64, 0);
+        const Editor::GizmoSnapSettings snap{true, 0.5f, 15, 0.25f};
+
+        auto rotate = Editor::beginSelectionGizmoDrag(scene, selection, right, Editor::GizmoMode::Rotate,
+            Editor::GizmoAxis::Z, extent, region, start, Editor::GizmoSpace::World);
+        ASSERT_TRUE(rotate.active && rotate.planarMode);
+        const auto angle = glm::radians(23.0f);
+        const auto end = center + glm::vec2(std::cos(angle), -std::sin(angle)) * 64.0f;
+        const auto pivotRotation = Editor::updateGizmoDrag(rotate, scene.camera(), extent, region, end, snap);
+        const auto rotated = Editor::groupGizmoTransforms(rotate, pivotRotation);
+        ASSERT_EQ(rotated.size(), 2u);
+        EXPECT_NEAR(rotated[0].second.position().y, -1.0f, 1e-5f);
+        EXPECT_NEAR(rotated[1].second.position().y, 1.0f, 1e-5f);
+        EXPECT_EQ(rotated[0].second.rotation(), rotated[1].second.rotation());
+
+        auto scale = Editor::beginSelectionGizmoDrag(scene, selection, right, Editor::GizmoMode::Scale,
+            Editor::GizmoAxis::X, extent, region, start, Editor::GizmoSpace::Local);
+        ASSERT_TRUE(scale.active && scale.hasAxisReference);
+        const auto pivotScale = Editor::updateGizmoDrag(scale, scene.camera(), extent, region,
+                                                        start + glm::vec2(32.4f, 0), snap);
+        const auto scaled = Editor::groupGizmoTransforms(scale, pivotScale);
+        ASSERT_EQ(scaled.size(), 2u);
+        EXPECT_FLOAT_EQ(scaled[0].second.position().x, -2.5f);
+        EXPECT_FLOAT_EQ(scaled[1].second.position().x, 2.5f);
+        EXPECT_EQ(scaled[0].second.scale(), glm::vec3(1.25f, 1, 1));
+        EXPECT_EQ(scaled[1].second.scale(), glm::vec3(1.25f, 1, 1));
+    }
+
     TEST(ViewportDebugLinesCpuTest, GeneratesGridAndLightGizmoSegmentsWithoutImGui)
     {
         Scene::Scene scene;

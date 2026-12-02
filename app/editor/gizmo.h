@@ -39,6 +39,18 @@ namespace Incubator::Editor
         Local
     };
 
+    /// @brief 会话本地的 Gizmo 吸附开关及平移、角度和相对缩放步长。
+    struct GizmoSnapSettings
+    {
+        bool enabled = false;
+        float translateStep = 0.5f;
+        float rotateStepDegrees = 15.0f;
+        float scaleStep = 0.1f;
+    };
+
+    /// @brief 钳制过小步长，非有限步长恢复到对应默认值。
+    GizmoSnapSettings sanitizeGizmoSnapSettings(GizmoSnapSettings settings) noexcept;
+
     /// @brief Transform Gizmo 的坐标轴与旋转交互区域标识。
     enum class GizmoAxis
     {
@@ -185,9 +197,12 @@ namespace Incubator::Editor
     /// @param extent 本帧实际渲染尺寸。
     /// @param region 本帧场景图像在 ImGui 中的逻辑区域。
     /// @param cursorPosition 与投影图元同坐标系（含 ViewportRegion::origin 偏移）的当前鼠标逻辑坐标。
+    /// @param snap 相对拖拽起点的吸附步长设置，Trackball 连续旋转。
+    /// @param invertSnap 当前帧是否临时反转吸附开关。
     /// @return 更新后的实体变换；当视线退化、平行或数值非有限时保持上一有效帧变换不变。
     Scene::Transform updateGizmoDrag(GizmoDragState& state, const Scene::Camera& camera, Render::FrameExtent extent,
-                                     const App::ViewportRegion& region, glm::vec2 cursorPosition) noexcept;
+                                     const App::ViewportRegion& region, glm::vec2 cursorPosition,
+                                     const GizmoSnapSettings& snap = {}, bool invertSnap = false) noexcept;
 
     /// @brief 把多选 Gizmo 的质心求解结果换算为各有效实体的局部变换。
     std::vector<std::pair<Scene::EntityId, Scene::Transform>> groupGizmoTransforms(

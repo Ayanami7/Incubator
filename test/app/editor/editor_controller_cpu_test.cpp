@@ -343,6 +343,97 @@ namespace
         }
     }
 
+    TEST(EditorControllerTest, CtrlInvertsSnapDuringSingleAndGroupDrags)
+    {
+        const Render::FrameExtent extent{800, 600};
+        const App::ViewportRegion region{{100, 50}, {800, 600}, true, true};
+        for (const bool group : {false, true})
+        {
+            SCOPED_TRACE(group);
+            Scene::Scene scene;
+            scene.setCamera(Scene::Camera({0, 0, 6}));
+            std::array<float, 4> color{};
+            Editor::EditorController controller;
+            const auto left = scene.createEntity({}, Scene::Transform({-1, 0, 0}));
+            const auto right = scene.createEntity({}, Scene::Transform({1, 0, 0}));
+            if (group)
+                controller.operations().selectMany(std::array{left, right}, left);
+            else
+                controller.select(left);
+            const auto gizmo = Editor::projectGizmo(scene, controller.selectedEntities(), left,
+                Editor::GizmoMode::Translate, extent, region);
+            const auto handle = std::ranges::find_if(gizmo.segments, [](const auto& segment) {
+                return segment.axis == Editor::GizmoAxis::X;
+            });
+            ASSERT_NE(handle, gizmo.segments.end());
+            const auto start = 0.5f * (handle->segment.start + handle->segment.end);
+            const auto step = [&](glm::vec2 cursor, Input::ButtonState button, bool ctrl) {
+                App::UiInput input{};
+                input.position = {cursor.x - region.origin.x, cursor.y - region.origin.y};
+                input.select = button;
+                input.keyCtrl = ctrl;
+                controller.input(scene, color, extent, region, region.size, input, 6.0f);
+            };
+            step(start, {true, true, false}, false);
+            ASSERT_TRUE(controller.gizmoDragging());
+            const auto end = start + glm::vec2(80, 0);
+            step(end, {true, false, false}, false);
+            const float continuous = scene.find(left)->transform.position().x;
+            EXPECT_GT(continuous, -0.4f);
+            EXPECT_LT(continuous, -0.25f);
+            step(end, {true, false, false}, true);
+            EXPECT_FLOAT_EQ(scene.find(left)->transform.position().x, -0.5f);
+            EXPECT_FLOAT_EQ(scene.find(right)->transform.position().x, group ? 1.5f : 1.0f);
+            controller.setSnapSettings({true});
+            step(end, {true, false, false}, true);
+            EXPECT_FLOAT_EQ(scene.find(left)->transform.position().x, continuous);
+            step(end, {true, false, false}, false);
+            EXPECT_FLOAT_EQ(scene.find(left)->transform.position().x, -0.5f);
+            EXPECT_FALSE(controller.canUndo());
+            step(end, {false, false, true}, false);
+            ASSERT_TRUE(controller.undo(scene, color));
+            EXPECT_FALSE(controller.canUndo());
+            EXPECT_FLOAT_EQ(scene.find(left)->transform.position().x, -1.0f);
+            EXPECT_FLOAT_EQ(scene.find(right)->transform.position().x, 1.0f);
+            EXPECT_TRUE(controller.snapSettings().enabled);
+        }
+    }
+
+    TEST(EditorControllerTest, SnapSettingsClampWithoutChangingSceneJsonOrHistory)
+    {
+        Scene::Scene scene;
+        scene.createEntity();
+        std::array<float, 4> color{};
+        Editor::EditorController controller;
+        auto io = FileIO::createPlatformFileIO();
+        const std::string path = "cpu-gizmo-snap-session.json";
+        const auto contents = [&] {
+            std::ifstream stream(path, std::ios::binary);
+            return std::string(std::istreambuf_iterator<char>(stream), {});
+        };
+        ASSERT_TRUE(controller.operations().save(*io, scene, color, path));
+        const auto original = contents();
+        ASSERT_FALSE(original.empty());
+        const float nan = std::numeric_limits<float>::quiet_NaN();
+        const float inf = std::numeric_limits<float>::infinity();
+        controller.setSnapSettings({true, -1.0f, 0.0f, nan});
+        EXPECT_TRUE(controller.snapSettings().enabled);
+        EXPECT_FLOAT_EQ(controller.snapSettings().translateStep, 0.01f);
+        EXPECT_FLOAT_EQ(controller.snapSettings().rotateStepDegrees, 1.0f);
+        EXPECT_FLOAT_EQ(controller.snapSettings().scaleStep, 0.1f);
+        controller.setSnapSettings({false, inf, nan, 0.001f});
+        EXPECT_FALSE(controller.snapSettings().enabled);
+        EXPECT_FLOAT_EQ(controller.snapSettings().translateStep, 0.5f);
+        EXPECT_FLOAT_EQ(controller.snapSettings().rotateStepDegrees, 15.0f);
+        EXPECT_FLOAT_EQ(controller.snapSettings().scaleStep, 0.01f);
+        EXPECT_FALSE(controller.isDirty());
+        EXPECT_FALSE(controller.canUndo());
+        EXPECT_FALSE(controller.canRedo());
+        ASSERT_TRUE(controller.operations().save(*io, scene, color, path));
+        EXPECT_EQ(contents(), original);
+        fs::remove(path);
+    }
+
     TEST(EditorControllerTest, SelectionFocusMergesVisibleWorldBoundsAndShortcutsEditTheGroup)
     {
         Scene::Scene scene;

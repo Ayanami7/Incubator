@@ -723,8 +723,21 @@ namespace Incubator::Editor
         return drag;
     }
 
+    GizmoSnapSettings sanitizeGizmoSnapSettings(GizmoSnapSettings settings) noexcept
+    {
+        const auto validStep = [](float value, float minimum, float fallback) {
+            return std::isfinite(value) ? std::max(value, minimum) : fallback;
+        };
+        constexpr GizmoSnapSettings defaults;
+        settings.translateStep = validStep(settings.translateStep, 0.01f, defaults.translateStep);
+        settings.rotateStepDegrees = validStep(settings.rotateStepDegrees, 1.0f, defaults.rotateStepDegrees);
+        settings.scaleStep = validStep(settings.scaleStep, 0.01f, defaults.scaleStep);
+        return settings;
+    }
+
     Scene::Transform updateGizmoDrag(GizmoDragState& state, const Scene::Camera& camera, Render::FrameExtent extent,
-                                     const App::ViewportRegion& region, glm::vec2 cursorPosition) noexcept
+                                     const App::ViewportRegion& region, glm::vec2 cursorPosition,
+                                     const GizmoSnapSettings& snap, bool invertSnap) noexcept
     {
         if (!state.active)
             return state.lastTransform;
@@ -733,6 +746,11 @@ namespace Incubator::Editor
         if (!rayOpt)
             return state.lastTransform;
 
+        const bool effectiveSnap = snap.enabled != invertSnap;
+        const auto steps = sanitizeGizmoSnapSettings(snap);
+        const auto quantize = [effectiveSnap](double delta, double step) {
+            return effectiveSnap ? std::round(delta / step) * step : delta;
+        };
         const glm::dvec3 center = state.startWorldOrigin;
         if (state.mode == GizmoMode::Translate)
         {
@@ -745,7 +763,10 @@ namespace Incubator::Editor
                 state.hasAxisReference = true;
                 return state.lastTransform;
             }
-            const glm::dvec3 newWorldPos = state.startWorldOrigin + state.dragAxis * (*tOpt - state.startAxisParam);
+            const double delta = quantize(*tOpt - state.startAxisParam, steps.translateStep);
+            if (effectiveSnap && delta == 0.0)
+                return state.lastTransform = state.startTransform;
+            const glm::dvec3 newWorldPos = state.startWorldOrigin + state.dragAxis * delta;
             const glm::vec3 newPos(state.inverseParentWorld * glm::dvec4(newWorldPos, 1.0));
             if (!isFiniteVec3(newPos))
                 return state.lastTransform;
@@ -769,8 +790,11 @@ namespace Incubator::Editor
                 return state.lastTransform;
             }
 
-            const double normalizedDelta =
-                (*tOpt - state.startAxisParam) / static_cast<double>(state.startWorldLength);
+            // 对相对起始比例的增量吸附，单位比例对应零增量。
+            const double normalizedDelta = quantize((*tOpt - state.startAxisParam) / state.startWorldLength,
+                                                     steps.scaleStep);
+            if (effectiveSnap && normalizedDelta == 0.0)
+                return state.lastTransform = state.startTransform;
             const glm::length_t comp = static_cast<glm::length_t>(idx);
             const double s0 = static_cast<double>(state.startTransform.scale()[comp]);
             double si = 0.0;
@@ -782,7 +806,7 @@ namespace Incubator::Editor
             else
             {
                 // 起始缩放接近 0 时以 1.0 为基准做加性缩放，避免 0 * (1 + delta) 恒为 0 导致卡死。
-                si = std::max(0.001, s0 + normalizedDelta);
+                si = std::copysign(std::max(0.001, std::abs(s0) + normalizedDelta), s0);
             }
             if (!std::isfinite(si))
                 return state.lastTransform;
@@ -842,6 +866,9 @@ namespace Incubator::Editor
             }
             if (!std::isfinite(deltaTheta))
                 return state.lastTransform;
+            deltaTheta = quantize(deltaTheta, glm::radians(static_cast<double>(steps.rotateStepDegrees)));
+            if (effectiveSnap && deltaTheta == 0.0)
+                return state.lastTransform = state.startTransform;
             deltaWorld = glm::angleAxis(deltaTheta, state.dragAxis);
         }
 

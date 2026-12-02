@@ -353,6 +353,10 @@ namespace Incubator::Editor
         }
         void setGizmoSpace(GizmoSpace space) noexcept;
         void toggleGizmoSpace() noexcept;
+        /// @brief 返回会话内的吸附设置，可直接用于界面展示。
+        const GizmoSnapSettings& snapSettings() const noexcept { return snapSettings_; }
+        /// @brief 更新吸附设置并钳制非法步长。
+        void setSnapSettings(GizmoSnapSettings settings) noexcept;
         GizmoAxis hoveredGizmoAxis() const noexcept
         {
             return hoveredGizmoAxis_;
@@ -509,6 +513,7 @@ namespace Incubator::Editor
         bool shortcutSuspended_ = false;
         GizmoMode gizmoMode_ = GizmoMode::Translate;
         GizmoSpace gizmoSpace_ = GizmoSpace::World;
+        GizmoSnapSettings snapSettings_{};
         GizmoAxis hoveredGizmoAxis_ = GizmoAxis::None;
         GizmoDragState gizmoDrag_{};
     };

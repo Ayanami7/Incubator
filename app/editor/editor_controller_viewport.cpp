@@ -88,6 +88,11 @@ namespace Incubator::Editor
         setGizmoSpace(gizmoSpace_ == GizmoSpace::World ? GizmoSpace::Local : GizmoSpace::World);
     }
 
+    void EditorController::setSnapSettings(GizmoSnapSettings settings) noexcept
+    {
+        snapSettings_ = sanitizeGizmoSnapSettings(settings);
+    }
+
     void EditorController::cancelInteraction(Scene::Scene& scene, std::array<float, 4>& clearColor,
                                              bool windowUnavailable, bool viewportVisible)
     {
@@ -202,7 +207,8 @@ namespace Incubator::Editor
             hoveredGizmoAxis_ = gizmoDrag_.axis;
             if (uiInput.select.down)
             {
-                const auto updated = updateGizmoDrag(gizmoDrag_, camera, extent, region, cursorScreenPos);
+                const auto updated = updateGizmoDrag(gizmoDrag_, camera, extent, region, cursorScreenPos,
+                                                     snapSettings_, uiInput.keyCtrl);
                 if (group)
                 {
                     for (const auto& [id, transform] : groupGizmoTransforms(gizmoDrag_, updated))
