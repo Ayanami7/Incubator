@@ -363,8 +363,6 @@ namespace Incubator::Render
     {
         if (!bindingSet_)
             throw Error::Exception(Error::Code::RENDER, "Prepare scene resources before IBL resources");
-        if (iblIrradiance_)
-            throw Error::Exception(Error::Code::RENDER, "IBL resources are already prepared");
         const auto resolveFloatTexture = [&](const Texture& handle, bool expectCubemap, const char* name) {
             auto resolved = handle.impl_.lock();
             if (!resolved || resolved->owner != &device_)
@@ -386,12 +384,11 @@ namespace Incubator::Render
         auto lut = resolveFloatTexture(brdfLut, false, "BRDF LUT");
 
         scheduler_->waitForFrames();
+        bindingSet_->setIblImages(irr->image.get(), pre->image.get(), lut->image.get());
+        iblMaxPrefilteredLod_ = static_cast<float>(pre->image->mipLevels() - 1u);
         iblIrradiance_ = std::move(irr);
         iblPrefiltered_ = std::move(pre);
         iblBrdfLut_ = std::move(lut);
-        iblMaxPrefilteredLod_ = static_cast<float>(iblPrefiltered_->image->mipLevels() - 1u);
-        bindingSet_->setIblImages(iblIrradiance_->image.get(), iblPrefiltered_->image.get(),
-                                  iblBrdfLut_->image.get());
     }
 
     Material Renderer::Impl::createMaterial(const MaterialDesc& desc, const std::shared_ptr<GpuResources::Impl>& resources)

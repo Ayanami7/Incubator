@@ -287,6 +287,11 @@ namespace Incubator::Render
         void prepareOutlineResources(const Resource::ShaderResource& maskFragmentShader,
                                      const Resource::ShaderResource& compositeFragmentShader);
         void prepareIblResources(const Texture& irradiance, const Texture& prefiltered, const Texture& brdfLut);
+        void prepareEnvironmentPrecomputeResources(const Resource::ShaderResource& equirectToCubeFrag,
+                                                   const Resource::ShaderResource& irradianceFrag,
+                                                   const Resource::ShaderResource& prefilterFrag);
+        IblEnvironment buildIblFromEquirectangular(const std::shared_ptr<GpuResources::Impl>& resources,
+                                                   const Texture& equirectHdr);
 
         std::optional<FrameExtent> beginUiFrame();
         std::vector<Vulkan::VulkanDrawItem> resolveDraws(const FrameInput& input,
@@ -380,6 +385,7 @@ namespace Incubator::Render
         std::array<std::shared_ptr<SceneOutput::Impl>, Vulkan::VulkanFrameScheduler::FRAME_COUNT> sceneTargets_{};
         ScenePipelines hdrPipelines_;
         std::unique_ptr<Vulkan::VulkanDisplayPass> displayPass_;
+        std::array<std::unique_ptr<Vulkan::VulkanDisplayPass>, 3> environmentPasses_;
         std::unique_ptr<Vulkan::VulkanDisplayPass> fxaaPass_;
         std::unique_ptr<Vulkan::VulkanDisplayPass> bloomPrefilterPass_;
         std::unique_ptr<Vulkan::VulkanDisplayPass> bloomDownsamplePass_;

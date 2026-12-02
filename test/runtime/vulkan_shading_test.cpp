@@ -1,5 +1,7 @@
 #include "vulkan_review_fixture.h"
 
+#include "support/hdr_fixture.h"
+
 namespace
 {
     using namespace Incubator;
@@ -10,6 +12,133 @@ namespace
     class VulkanShadingTest : public VulkanReviewTest
     {};
 
+
+    TEST_F(VulkanShadingTest, GeneratedHdrEnvironmentLightsPbrAndSkyboxAndReplacesInFlightBindings)
+    {
+        auto window = createWindow();
+        SceneAssets assets;
+        auto& manager = Resource::ResourceManager::instance();
+        const auto shader = [&](std::string_view path) {
+            return manager.hold<Resource::ShaderResource>(Resource::ResourceType::SHADER, path);
+        };
+        const auto convert = shader("shaders/ibl_equirect_to_cube.frag.spv");
+        const auto irradiance = shader("shaders/ibl_irradiance.frag.spv");
+        const auto prefilter = shader("shaders/ibl_prefilter.frag.spv");
+        const auto skyVert = shader("shaders/skybox.vert.spv");
+        const auto skyFrag = shader("shaders/skybox.frag.spv");
+        ASSERT_TRUE(convert && irradiance && prefilter && skyVert && skyFrag);
+
+        auto io = FileIO::createPlatformFileIO();
+        Resource::AssetSource fixtureSource(*io, std::filesystem::current_path());
+        Resource::TextureLoader hdrLoader(fixtureSource);
+        Resource::AssetSource builtAssets(*io, Utils::Utf8::toFsPath(RUNTIME_TEST_ASSET_DIR).parent_path().parent_path() /
+                                                  "assets");
+        Resource::TextureLoader builtLoader(builtAssets);
+        const auto lutCpu = builtLoader.load({}, "ibl/studio_brdf_lut.ktx");
+        const auto* lut = dynamic_cast<const Resource::FloatTextureResource*>(lutCpu.get());
+        ASSERT_NE(lut, nullptr);
+        {
+            Renderer renderer(*window, RendererValidationMode::Required);
+            renderer.prepareSceneResources(*assets.vertex, *assets.fragment);
+            renderer.prepareDisplayResources(*assets.displayVertex, *assets.displayFragment);
+            renderer.prepareEnvironmentPrecomputeResources(*convert.get<Resource::ShaderResource>(),
+                                                            *irradiance.get<Resource::ShaderResource>(),
+                                                            *prefilter.get<Resource::ShaderResource>());
+            renderer.prepareSkyboxResources(*skyVert.get<Resource::ShaderResource>(),
+                                            *skyFrag.get<Resource::ShaderResource>());
+            const auto brdf = renderer.createTexture(*lut);
+            constexpr std::string_view path = "review/ibl-environment.hdr";
+            std::filesystem::create_directories("review");
+            const auto buildEnvironment = [&](GpuResources& group, const std::vector<uint8_t>& bytes) {
+                {
+                    std::ofstream out(Utils::Utf8::toFsPath(path), std::ios::binary);
+                    out.write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
+                    EXPECT_TRUE(out.good());
+                }
+                const auto resource = hdrLoader.load({}, path);
+                std::filesystem::remove(Utils::Utf8::toFsPath(path));
+                const auto& hdr = dynamic_cast<const Resource::FloatTextureResource&>(*resource);
+                auto upload = renderer.createResources();
+                return renderer.buildIblFromEquirectangular(group, renderer.createTexture(upload, hdr));
+            };
+            constexpr std::array<uint8_t, 4> red{192, 16, 16, 128};
+            constexpr std::array<uint8_t, 4> blue{16, 16, 192, 128};
+            auto firstGroup = renderer.createResources();
+            auto secondGroup = renderer.createResources();
+            const auto first = buildEnvironment(firstGroup, makeHdrFixture(red, blue));
+            const auto second = buildEnvironment(secondGroup, makeHdrFixture(blue, red));
+            using Review = Detail::RendererReviewAccess;
+            const auto checkImage = [&](const Texture& texture, uint32_t size, uint32_t levels) {
+                Review::withTexture(renderer, texture, [&](const auto&, const auto& image) {
+                    EXPECT_EQ(image.format(), VK_FORMAT_R16G16B16A16_SFLOAT);
+                    EXPECT_TRUE(image.isCubemap());
+                    EXPECT_EQ(image.arrayLayers(), 6u);
+                    EXPECT_EQ(image.extent().width, size);
+                    EXPECT_EQ(image.extent().height, size);
+                    EXPECT_EQ(image.mipLevels(), levels);
+                });
+            };
+            checkImage(first.irradiance, 32, 1);
+            checkImage(first.prefiltered, 128, 8);
+
+            constexpr FrameExtent extent{64, 64};
+            constexpr size_t center = 32u * extent.width + 32u;
+            auto sky = controlledFrame(extent, {});
+            sky.camera.projection = glm::perspectiveRH_ZO(glm::radians(60.0f), 1.0f, 0.1f, 10.0f);
+            sky.camera.projection[1][1] *= -1.0f;
+            sky.display.skyboxEnabled = true;
+            sky.display.toneMapping = ToneMappingMode::Off;
+            const auto northView = glm::lookAtRH(glm::vec3(0), glm::vec3(0, 1, 0), glm::vec3(0, 0, 1));
+            const auto southView = glm::lookAtRH(glm::vec3(0), glm::vec3(0, -1, 0), glm::vec3(0, 0, 1));
+
+            const auto white = renderer.createTexture(Resource::TextureResource({}, 1, 1, {255, 255, 255, 255}));
+            MaterialDesc desc{white, {1, 1, 1}};
+            desc.shading = ShadingMode::Pbr;
+            desc.roughness = 1.0f;
+            const std::array draws{DrawItem{createLitPlane(renderer), renderer.createMaterial(desc),
+                                           glm::rotate(glm::mat4(1), glm::radians(-90.0f), glm::vec3(1, 0, 0))}};
+            auto pbr = controlledFrame(extent, draws);
+            pbr.camera.view = glm::lookAtRH(glm::vec3(0, 3, 0), glm::vec3(0), glm::vec3(0, 0, 1));
+            pbr.lighting.intensity = 0.0f;
+            pbr.lighting.ambient = 0.0f;
+            pbr.iblEnabled = true;
+
+            renderer.prepareIblResources(first.irradiance, first.prefiltered, brdf);
+            firstGroup.reset();
+            sky.camera.view = northView;
+            const auto north = captureHdr(renderer, sky).at(center);
+            EXPECT_NEAR(north[0], 0.75f, 0.01f);
+            EXPECT_NEAR(north[2], 0.0625f, 0.01f);
+            sky.camera.view = southView;
+            const auto south = captureHdr(renderer, sky).at(center);
+            EXPECT_NEAR(south[0], 0.0625f, 0.01f);
+            EXPECT_NEAR(south[2], 0.75f, 0.01f);
+            const auto warmPbr = captureHdr(renderer, pbr).at(center);
+            EXPECT_GT(warmPbr[0], warmPbr[2] + 0.4f);
+
+            // 用生产帧槽提交旧环境，紧接着切换，验证描述符和旧图像的在途生命周期。
+            sky.camera.view = northView;
+            window->pollEvents();
+            ASSERT_TRUE(renderer.beginUiFrame());
+            const auto output = renderer.prepareSceneTarget(extent);
+            renderer.imgui().endFrame();
+            renderer.drawSceneTarget(output, sky, {0, 0, 0, 1});
+            renderer.prepareIblResources(second.irradiance, second.prefiltered, brdf);
+            EXPECT_FALSE(first.irradiance.valid() || first.prefiltered.valid());
+            secondGroup.reset();
+            ASSERT_TRUE(renderer.beginUiFrame());
+            const auto replacedOutput = renderer.prepareSceneTarget(extent);
+            renderer.imgui().endFrame();
+            renderer.drawSceneTarget(replacedOutput, sky, {0, 0, 0, 1});
+            Review::withSceneOutput(renderer, replacedOutput, [&](const auto& device, const auto& image) {
+                const auto pixels = TextureGpuReview::captureMip(device, image, 0, {extent.width, extent.height});
+                expectLinearPixel(pixels, {0.0625f, 0.0625f, 0.75f}, 32, 32, extent.width);
+            });
+            const auto coolPbr = captureHdr(renderer, pbr).at(center);
+            EXPECT_GT(coolPbr[2], coolPbr[0] + 0.4f);
+        }
+        expectCleanValidation();
+    }
 
     TEST_F(VulkanShadingTest, DoubleSidedLightsBackFacesAndSingleSidedCullsThem)
     {
@@ -1333,7 +1462,7 @@ namespace
 
             // 安装共享 IBL 资源，验证不可重复安装且原关闭基线严格不变。
             renderer.prepareIblResources(irrTex, preTex, lutTex);
-            EXPECT_THROW(renderer.prepareIblResources(irrTex, preTex, lutTex), Error::Exception);
+            EXPECT_NO_THROW(renderer.prepareIblResources(irrTex, preTex, lutTex));
             const auto afterIblPrepareOff = captureSampleHdr(directLighting, false);
             EXPECT_EQ(beforeIblPrepareOff, afterIblPrepareOff);
 

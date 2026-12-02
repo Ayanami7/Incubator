@@ -29,6 +29,7 @@
 #include "runtime/resource/loader/texture_resource.h"
 #include "runtime/resource/resource_manager.h"
 #include "runtime/resource/resource_registry.h"
+#include "support/hdr_fixture.h"
 
 namespace
 {
@@ -667,6 +668,59 @@ namespace
 
     INSTANTIATE_TEST_SUITE_P(InputBoundaries, TextureInputLimitTest,
                              ::testing::Values(uint64_t{0}, uint64_t{64u * 1024u * 1024u + 1u}));
+
+    TEST_F(TextureLoaderTest, RadianceHdrDecodesLinearRgba16fAndClampsHighlights)
+    {
+        writeBytes(Incubator::Test::makeHdrFixture({128, 64, 32, 129}, {128, 0, 0, 145}), "sky.HDR");
+        TextureLoader loader(*source_);
+        const auto resource = loader.load(ResourceId::fromPath(ResourceType::TEXTURE, "sky.HDR"), "sky.HDR");
+        const auto* hdr = dynamic_cast<const FloatTextureResource*>(resource.get());
+        ASSERT_NE(hdr, nullptr);
+        EXPECT_EQ(hdr->dimension(), FloatTextureDimension::Texture2D);
+        EXPECT_EQ(hdr->width(), 6u);
+        EXPECT_EQ(hdr->height(), 4u);
+        ASSERT_EQ(hdr->mips().size(), 1u);
+        const auto& pixels = hdr->mips()[0].rgba16f;
+        ASSERT_EQ(pixels.size(), 96u);
+        EXPECT_EQ((std::array{pixels[0], pixels[1], pixels[2], pixels[3]}),
+                  (std::array<uint16_t, 4>{0x3c00, 0x3800, 0x3400, 0x3c00}));
+        EXPECT_EQ(pixels[48], 0x7bff);
+    }
+
+    TEST_F(TextureLoaderTest, RadianceHdrValidatesFlatAndRlePayloadsAndExtent)
+    {
+        TextureLoader loader(*source_);
+        constexpr std::string_view path = "sky.hdr";
+        const auto id = ResourceId::fromPath(ResourceType::TEXTURE, path);
+        const auto checkInvalid = [&](const std::vector<uint8_t>& bytes) {
+            writeBytes(bytes, path);
+            try
+            {
+                (void)loader.load(id, path);
+                ADD_FAILURE() << "Invalid HDR accepted";
+            }
+            catch (const Error::Exception& error)
+            {
+                EXPECT_EQ(error.code(), Error::Code::IO);
+            }
+        };
+
+        using Incubator::Test::hdrHeader;
+        auto flat = Incubator::Test::makeHdrFixture({128, 0, 0, 128}, {0, 0, 128, 128});
+        flat.pop_back();
+        checkInvalid(flat);
+        flat[0] = 0;
+        checkInvalid(flat);
+        checkInvalid(hdrHeader(4097, 1));
+        checkInvalid(hdrHeader(4096, 2049));
+
+        auto rle = hdrHeader(8, 1);
+        rle.insert(rle.end(), {2, 2, 0, 8, 136, 128, 136, 64, 136, 32, 136, 129});
+        writeBytes(rle, path);
+        EXPECT_NO_THROW(loader.load(id, path));
+        rle.pop_back();
+        checkInvalid(rle);
+    }
 
     TEST_F(TextureLoaderTest, Ktx1FloatTextureCubemap2DAndInvalidInputHandling)
     {

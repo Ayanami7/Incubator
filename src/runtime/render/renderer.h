@@ -62,6 +62,13 @@ namespace Incubator
             std::vector<uint8_t> rgba8;  ///< 紧密排列的 RGBA8 像素（顶行至底行），大小为 width * height * 4。
         };
 
+        /// @brief GPU 预计算生成的漫反射辐照度与预过滤镜面环境。
+        struct IblEnvironment
+        {
+            Texture irradiance;
+            Texture prefiltered;
+        };
+
         class Renderer
         {
         public:
@@ -166,11 +173,22 @@ namespace Incubator
             void prepareOutlineResources(const Resource::ShaderResource& maskFragmentShader,
                                          const Resource::ShaderResource& compositeFragmentShader);
 
-            /// @brief 安装本 Renderer 会话共享的固定 IBL 环境贴图（漫反射辐照度、预过滤镜面与 BRDF 查找表）。
+            /// @brief 准备 HDRI 转换、辐照度卷积及镜面预过滤的离屏图形管线。
+            /// @note 须在 prepareDisplayResources 之后调用，复用全屏顶点着色器。
+            void prepareEnvironmentPrecomputeResources(const Resource::ShaderResource& equirectToCubeFrag,
+                                                       const Resource::ShaderResource& irradianceFrag,
+                                                       const Resource::ShaderResource& prefilterFrag);
+
+            /// @brief 同步将等距柱状线性 RGBA16F 纹理转换为 32×32 辐照度与 128×128 八级预过滤 Cubemap。
+            /// @param resources 持有两张输出纹理的 GPU 资源组。
+            /// @param equirectHdr 由当前 Renderer 创建的 2D 浮点环境纹理。
+            IblEnvironment buildIblFromEquirectangular(GpuResources& resources, const Texture& equirectHdr);
+
+            /// @brief 安装或热切换共享 IBL 环境，更新绑定前等待全部在途帧槽完成。
             /// @param irradiance 6 面 Cubemap 漫反射辐照度纹理。
             /// @param prefiltered 6 面 Cubemap 按粗糙度预过滤镜面环境纹理。
             /// @param brdfLut 2D BRDF 查找表纹理。
-            /// @note 须在 prepareSceneResources 之后调用；三张纹理均须由此 Renderer 从 FloatTextureResource 上传。
+            /// @note 须在 prepareSceneResources 之后调用；三张线性浮点纹理均须由此 Renderer 创建。
             void prepareIblResources(const Texture& irradiance, const Texture& prefiltered, const Texture& brdfLut);
 
             /// @brief 根据描述创建不可变材质绑定。

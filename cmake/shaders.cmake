@@ -10,6 +10,9 @@ set(INCUBATOR_SHADER_SOURCES
     fxaa.frag
     skybox.vert
     skybox.frag
+    ibl_equirect_to_cube.frag
+    ibl_irradiance.frag
+    ibl_prefilter.frag
     bloom_prefilter.frag
     bloom_downsample.frag
     bloom_upsample.frag
@@ -39,12 +42,16 @@ if(WIN32)
         string(SUBSTRING "${SHADER_EXT}" 1 -1 SHADER_STAGE)
         set(SHADER_SOURCE "${ASSETS_DIR}/shaders/${SHADER_NAME}")
         set(SHADER_OUTPUT "${SHADER_OUTPUT_DIR}/${SHADER_NAME}.spv")
+        set(SHADER_INCLUDES "${SHADER_FRAME_DATA_INCLUDE}")
+        if(SHADER_NAME MATCHES "^ibl_")
+            list(APPEND SHADER_INCLUDES "${ASSETS_DIR}/shaders/ibl_precompute.glsl")
+        endif()
         add_custom_command(
             OUTPUT "${SHADER_OUTPUT}"
             COMMAND "${CMAKE_COMMAND}" -E make_directory "${SHADER_OUTPUT_DIR}"
             COMMAND "${GLSLANG_VALIDATOR}" -V --target-env vulkan1.3 --target-env spirv1.6 --glsl-version 450
                     -I"${ASSETS_DIR}/shaders" -S "${SHADER_STAGE}" -o "${SHADER_OUTPUT}" "${SHADER_SOURCE}"
-            DEPENDS "${SHADER_SOURCE}" "${SHADER_FRAME_DATA_INCLUDE}"
+            DEPENDS "${SHADER_SOURCE}" ${SHADER_INCLUDES}
             COMMENT "编译 Vulkan 1.3 / SPIR-V 1.6 Shader ${SHADER_NAME}"
             VERBATIM
         )

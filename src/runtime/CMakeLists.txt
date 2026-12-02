@@ -116,6 +116,7 @@ set(RENDER_SOURCES
     render/vulkan/vulkan_shadow_target.cpp
     render/renderer.cpp
     render/renderer_resources.cpp
+    render/renderer_environment.cpp
     render/renderer_review.cpp
     render/lighting.cpp
     render/shadow.cpp

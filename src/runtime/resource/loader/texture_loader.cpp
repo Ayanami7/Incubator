@@ -5,6 +5,8 @@
 #include <algorithm>
 #include <array>
 #include <bit>
+#include <charconv>
+#include <cmath>
 #include <cstring>
 #include <exception>
 #include <limits>
@@ -13,6 +15,8 @@
 #include <string>
 #include <utility>
 #include <vector>
+
+#include <glm/gtc/packing.hpp>
 
 #include "runtime/core/error/error.h"
 #include "runtime/core/log/logger.h"
@@ -141,6 +145,108 @@ namespace Incubator
                 if (pixelBytes > TextureResource::MAX_PIXEL_BYTES || pixelBytes > std::numeric_limits<size_t>::max())
                     throw Error::Exception(Error::Code::IO, "JPEG RGBA8 output size exceeds supported limits");
                 return {static_cast<uint32_t>(width), static_cast<uint32_t>(height), static_cast<size_t>(pixelBytes)};
+            }
+
+            std::unique_ptr<FloatTextureResource> decodeHdr(const ResourceId& id, std::span<const uint8_t> bytes)
+            {
+                const auto invalid = [] {
+                    throw Error::Exception(Error::Code::IO, "Invalid or truncated Radiance RGBE image");
+                };
+                std::string_view data(reinterpret_cast<const char*>(bytes.data()), bytes.size());
+                const auto readLine = [&]() {
+                    const auto end = data.find('\n');
+                    if (end == std::string_view::npos)
+                        invalid();
+                    const auto line = data.substr(0, end);
+                    data.remove_prefix(end + 1);
+                    return line;
+                };
+                const auto signature = readLine();
+                if (signature != "#?RADIANCE" && signature != "#?RGBE")
+                    invalid();
+                for (auto line = readLine(); !line.empty(); line = readLine()) {}
+
+                auto resolution = readLine();
+                const auto readDimension = [&](std::string_view label) {
+                    if (!resolution.starts_with(label))
+                        invalid();
+                    resolution.remove_prefix(label.size());
+                    while (resolution.starts_with(' '))
+                        resolution.remove_prefix(1);
+                    uint32_t dimension = 0;
+                    const auto [end, error] =
+                        std::from_chars(resolution.data(), resolution.data() + resolution.size(), dimension);
+                    if (error != std::errc{} || dimension == 0 || dimension > FloatTextureResource::MAX_DIMENSION)
+                        throw Error::Exception(Error::Code::IO, "Invalid HDR dimensions (limit 4096)");
+                    resolution.remove_prefix(static_cast<size_t>(end - resolution.data()));
+                    return dimension;
+                };
+                const uint32_t height = readDimension("-Y ");
+                const uint32_t width = readDimension(" +X ");
+                const auto components = static_cast<size_t>(width) * height * 4u;
+                if (components * sizeof(uint16_t) > FloatTextureResource::MAX_PIXEL_BYTES)
+                    throw Error::Exception(Error::Code::IO, "HDR RGBA16F payload size exceeds supported limits");
+
+                // stb_image 可能静默读取缺失的 RGBE 字节，先确认像素或每个 RLE 包完整。
+                const auto isRleScanline = [](std::string_view row) {
+                    return row.size() >= 4 && row[0] == 2 && row[1] == 2 &&
+                           (static_cast<uint8_t>(row[2]) & 0x80u) == 0;
+                };
+                if (width >= 8 && isRleScanline(data))
+                {
+                    for (uint32_t y = 0; y < height; ++y)
+                    {
+                        if (!isRleScanline(data) ||
+                            ((static_cast<uint32_t>(static_cast<uint8_t>(data[2])) << 8u) |
+                             static_cast<uint8_t>(data[3])) != width)
+                            invalid();
+                        data.remove_prefix(4);
+                        for (uint32_t channel = 0; channel < 4; ++channel)
+                        {
+                            for (uint32_t remaining = width; remaining > 0;)
+                            {
+                                if (data.empty())
+                                    invalid();
+                                const uint32_t packet = static_cast<uint8_t>(data.front());
+                                const uint32_t count = packet > 128 ? packet - 128 : packet;
+                                const uint32_t packetBytes = packet > 128 ? 2u : count + 1u;
+                                if (count == 0 || count > remaining || data.size() < packetBytes)
+                                    invalid();
+                                data.remove_prefix(packetBytes);
+                                remaining -= count;
+                            }
+                        }
+                    }
+                }
+                else
+                {
+                    if (data.size() < components)
+                        invalid();
+                    data.remove_prefix(components);
+                }
+                if (!data.empty())
+                    invalid();
+
+                int decodedWidth = 0;
+                int decodedHeight = 0;
+                std::unique_ptr<float, decltype(&stbi_image_free)> decoded(
+                    stbi_loadf_from_memory(bytes.data(), static_cast<int>(bytes.size()),
+                                           &decodedWidth, &decodedHeight, nullptr, 4),
+                    &stbi_image_free);
+                if (!decoded || decodedWidth != static_cast<int>(width) || decodedHeight != static_cast<int>(height))
+                    invalid();
+
+                FloatTextureMip mip{width, height, std::vector<uint16_t>(components)};
+                for (size_t i = 0; i < components; ++i)
+                {
+                    const auto value = decoded.get()[i];
+                    if (!std::isfinite(value))
+                        throw Error::Exception(Error::Code::IO, "HDR contains a non-finite component");
+                    mip.rgba16f[i] = glm::packHalf1x16(std::clamp(value, 0.0f, 65504.0f));
+                }
+                std::vector<FloatTextureMip> mips;
+                mips.push_back(std::move(mip));
+                return std::make_unique<FloatTextureResource>(id, FloatTextureDimension::Texture2D, std::move(mips));
             }
 
             std::string_view formatName(Detail::ImageFormat format)
@@ -294,8 +400,9 @@ namespace Incubator
             try
             {
                 const bool isKtx = Path::hasExtension(virtualPath, "ktx");
+                const bool isHdr = Path::hasExtension(virtualPath, "hdr");
                 const auto format = Detail::imageFormatFromPath(virtualPath).value_or(Detail::ImageFormat::Png);
-                const auto name = isKtx ? std::string_view{"KTX"} : formatName(format);
+                const auto name = isKtx ? "KTX" : isHdr ? "HDR" : formatName(format);
                 auto file = source_.open(virtualPath);
                 if (!file)
                 {
@@ -304,6 +411,8 @@ namespace Incubator
                 const auto bytes = readInput(*file, name);
                 if (isKtx)
                     return decodeKtx1(id, pathUtf8, bytes);
+                if (isHdr)
+                    return decodeHdr(id, bytes);
                 auto image = Detail::decodeRgba8(bytes, format);
                 Log::Registry::get("resource")
                     .debug("Decoded {} '{}': {}x{}, {} input bytes, {} RGBA8 bytes", name, pathUtf8, image.width,

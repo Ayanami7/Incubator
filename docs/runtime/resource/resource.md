@@ -37,7 +37,7 @@ CPU 资产 release 与路由销毁分别管理，运行期间可再次显式准�
 | ResourceManager 门面 | [resource_manager.md](./resource_manager.md) | ✅ 已实现 |
 | LoaderBase + 虚拟路径解析约定 | [loader/loader.md](./loader/loader.md) | ✅ 已实现 |
 | ShaderResource + ShaderLoader（SPIR-V CPU 载荷） | [loader/shader_loader.md](./loader/shader_loader.md) | ✅ 已实现 |
-| TextureResource + TextureLoader（PNG/JPEG → RGBA8 CPU 载荷） | [loader/texture_loader.md](./loader/texture_loader.md) | ✅ 已实现 |
+| TextureLoader（PNG/JPEG → RGBA8，Radiance HDR/KTX1 → RGBA16F） | [loader/texture_loader.md](./loader/texture_loader.md) | ✅ 已实现 |
 | MeshData + ModelResource（CPU 几何、材质与节点组合） | [model_resource.md](./model_resource.md) | ✅ 已实现 |
 | ModelLoader（Assimp 静态 glTF / GLB / OBJ 导入） | [loader/model_loader.md](./loader/model_loader.md) | ✅ CPU 导入已实现；GPU 消费见 [Model](../model.md) |
 
@@ -69,6 +69,7 @@ src/runtime/resource/
 ShaderLoader 复用共享的 `Loader::readSpirv` 二进制入口，不引入 Vulkan 依赖。ResourceManager 管理 ShaderResource 的 CPU 载荷；Renderer 在 `prepareSceneResources` 中复制字载荷，用于首次创建及交换链兼容 Pipeline 重建。ResourceManager 释放 CPU 对象不触发 Vulkan 资源销毁。
 
 TextureLoader 经 FileIO 完整读取并在内存解码 PNG/JPEG，TextureResource 拥有固定 sRGB RGBA8 像素。
+Radiance RGBE HDR 和受支持的浮点 KTX1 加载为线性 RGBA16F 的 FloatTextureResource。
 应用将其借给 `Renderer::createTexture` 同步上传，调用成功后可 release 到零；GPU Texture 与在途资源由 Render
 独立持有。资产源构造时捕获绝对根，默认 cwd/assets，读取本身不依赖后续 cwd。
 

@@ -373,7 +373,19 @@ Model::prepareModel 为每次准备创建资源组，由 PreparedModel 保存；
 准备层负责释放本次 CPU 持有；Renderer 不读取模型路径、查询 ResourceManager 或解析文件。
 Scene 实体共享准备结果，`Scene::extractSceneFrame` 将实体整体变换左乘模型缓存的节点累计变换，直接展开为普通 DrawItem 列表。应用通过同一 FrameInput 提交，列表借用、在途持有和关闭后的引用校验沿用上述约定。
 
-当前支持共享相机与预编译管线变体、逐物体 Mesh/Material/model 列表（含 `Opaque`/`Mask`/`Blend`、`DoubleSided` 与 `Emissive`）、帧级方向光及最多 16 盏点光源/聚光灯、IBL、Unlit/Lambert/PBR 着色、环境天空盒背景、`Off`/`Reinhard`/`ACES Filmic` 色调映射、5 级 HDR Bloom、3D 调试辅助线、`LDR FXAA`、按需离屏视口像素回读，以及 1–4 级联自适应/纹素对齐/法线偏移 3×3 Tent PCF 阴影；不提供点光源/聚光灯独立全向或聚光阴影贴图、Deferred/Tiled 光源裁剪、在线 HDRI 环境烘焙、OIT 透明无关混合、异步资产加载、VMA、RenderGraph、多后端或多视口。
+当前支持共享相机与预编译管线变体、逐物体 Mesh/Material/model 列表（含 `Opaque`/`Mask`/`Blend`、`DoubleSided` 与 `Emissive`）、帧级方向光及最多 16 盏点光源/聚光灯、IBL、Unlit/Lambert/PBR 着色、环境天空盒背景、`Off`/`Reinhard`/`ACES Filmic` 色调映射、5 级 HDR Bloom、3D 调试辅助线、`LDR FXAA`、按需离屏视口像素回读，以及 1–4 级联自适应/纹素对齐/法线偏移 3×3 Tent PCF 阴影；不提供点光源/聚光灯独立全向或聚光阴影贴图、Deferred/Tiled 光源裁剪、OIT 透明无关混合、异步资产加载、VMA、RenderGraph、多后端或多视口。
+
+### GPU IBL 预计算
+
+在 `prepareDisplayResources` 后调用 `prepareEnvironmentPrecomputeResources` 安装转换、辐照度和预过滤片元着色器。
+`buildIblFromEquirectangular` 接收同一 Renderer 的线性 RGBA16F 2D 纹理，在一次同步图形提交中逐面生成
+32×32 单级辐照度 Cubemap 和 128×128 八级 GGX 预过滤 Cubemap。指定的 `GpuResources` 持有输出纹理。
+临时源 Cubemap 在设备支持 RGBA16F 线性 Blit 时生成源 mip，否则采样源的第 0 级。
+[Vulkan Blit 格式要求](https://docs.vulkan.org/refpages/latest/refpages/source/vkCmdBlitImage.html)
+
+`prepareIblResources` 可安装预计算结果或内置棚拍 Cubemap，并复用 `studio_brdf_lut.ktx`。
+替换时等待所有在途帧槽完成，更新帧槽描述符及最大粗糙度 LOD，再释放旧环境的保活引用。
+天空盒采样预过滤 Cubemap 的第 0 级，PBR 按粗糙度采样预过滤链。
 
 ## 独立场景目标
 
