@@ -299,7 +299,11 @@ namespace Incubator::Render
                                                          const ScenePipelines& pipelines);
         std::vector<Vulkan::VulkanShadowDrawItem> resolveShadowDraws(const FrameInput& input,
                                                                      std::vector<std::shared_ptr<void>>& resources);
-        void selectShadowPipelines(std::span<Vulkan::VulkanShadowDrawItem> draws, VkFormat depthFormat);
+        Vulkan::VulkanShadowPipelines prepareShadowPipelines(std::span<const Vulkan::VulkanShadowDrawItem> draws,
+                                                            VkFormat depthFormat);
+        static void recordShadowPass(VkCommandBuffer cmd, Vulkan::VulkanShadowTarget& target,
+                                     VkDescriptorSet frameSet, std::span<const Vulkan::VulkanShadowDrawItem> draws,
+                                     const Vulkan::VulkanShadowPipelines& pipelines, uint32_t baseIndex);
         void withReviewFrame(const FrameInput& input, const Detail::RendererReviewAccess::Record& record);
         void recordHdrSceneDraws(VkCommandBuffer cmd, VkDescriptorSet frameSet,
                                  const std::vector<Vulkan::VulkanDrawItem>& draws, bool drawSkybox);
@@ -377,6 +381,8 @@ namespace Incubator::Render
         // 阴影图先声明，保证其存活至帧绑定描述符释放之后。
         std::array<std::shared_ptr<Vulkan::VulkanShadowTarget>, Vulkan::VulkanFrameScheduler::FRAME_COUNT>
             shadowTargets_{};
+        std::array<std::shared_ptr<Vulkan::VulkanShadowTarget>, Vulkan::VulkanFrameScheduler::FRAME_COUNT>
+            spotShadowTargets_{};
         std::unique_ptr<Vulkan::VulkanBindingSet> bindingSet_;
         std::vector<ResourceEntry<Material::Impl>> materials_;
         std::vector<std::weak_ptr<GpuResources::Impl>> resourceGroups_;
@@ -398,8 +404,7 @@ namespace Incubator::Render
             debugLineBuffers_{};
         std::shared_ptr<SceneOutput::Impl> lastSubmittedOutput_;
         bool lastSubmittedFxaa_ = false;
-        PipelinePair shadowPipelines_;
-        PipelinePair shadowMaskPipelines_;
+        std::unordered_map<VkFormat, std::array<PipelinePair, 2>> shadowPipelines_;
         std::unique_ptr<Vulkan::VulkanFrameScheduler> scheduler_;
         std::unique_ptr<Integration::ImGuiRenderer> imguiRenderer_;
         std::unordered_map<uint64_t, std::shared_ptr<UiTextureBinding>> uiTextures_;

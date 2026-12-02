@@ -31,6 +31,30 @@ namespace
         EXPECT_TRUE(Scene::extractSceneFrame(scene, {800, 600}));
     }
 
+    TEST(SceneFrameCpuTest, SpotShadowConfigurationIsIndependentOfDirectionalPreview)
+    {
+        Scene::Scene scene;
+        Render::Lighting lighting;
+        lighting.intensity = 0.0f;
+        Render::LocalLight spot;
+        spot.type = Render::LocalLightType::Spot;
+        spot.castShadow = true;
+        lighting.localLights = {spot};
+        scene.setLighting(lighting);
+        Render::ShadowSettings settings;
+        settings.spotShadowResolution = 256u;
+        settings.spotShadowDepthBias = 0.002f;
+        settings.spotShadowNormalBias = 0.04f;
+        const auto frame = Scene::extractSceneFrame(scene, {64, 64}, true, settings);
+        ASSERT_TRUE(frame);
+        EXPECT_FALSE(frame->shadow);
+        EXPECT_TRUE(Render::hasActiveSpotShadow(frame->lighting));
+        EXPECT_EQ(frame->input().spotShadowResolution, 256u);
+        EXPECT_FLOAT_EQ(frame->input().spotShadowDepthBias, 0.002f);
+        EXPECT_FLOAT_EQ(frame->input().spotShadowNormalBias, 0.04f);
+        EXPECT_TRUE(frame->shadowDraws.empty());
+    }
+
     TEST(SceneFrameCpuTest, EmptyAndLogicalEntitiesProduceFreshEmptyLists)
     {
         Scene::Scene scene;

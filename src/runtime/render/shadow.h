@@ -12,9 +12,13 @@
 namespace Incubator::Render
 {
     struct CameraMatrices;
+    struct Lighting;
+    struct LocalLight;
 
     /// @brief 单方向光 CSM 阴影最大支持级联层数。
     inline constexpr uint32_t MAX_SHADOW_CASCADES = 4u;
+    /// @brief 单帧聚光灯阴影层数上限。
+    inline constexpr uint32_t MAX_SPOT_SHADOWS = 4u;
 
     /// @brief 消费者提供的单方向光阴影预览设置，不参与场景持久化。
     struct ShadowSettings
@@ -32,6 +36,9 @@ namespace Incubator::Render
         float cascadeSplitLambda = 0.65f;  ///< 对数-线性切分混合因子，范围 [0, 1]。
         float maxDistance = 60.0f;         ///< 阴影最大有效视图距离（> 0）。
         float cascadeBlendRatio = 0.0f;    ///< 每级联末端与下一级混合的区间比例，范围 [0, 0.5]。
+        uint32_t spotShadowResolution = 512u;  ///< 每盏聚光灯的阴影分辨率（2 的幂次：256..2048）。
+        float spotShadowDepthBias = 0.001f;    ///< 聚光灯接收深度偏移，独立于方向光。
+        float spotShadowNormalBias = 0.02f;    ///< 聚光灯几何法线接收偏移，独立于方向光。
     };
 
     /// @brief 本帧独立光源投影与接收偏移的值快照；存在时表示启用阴影。
@@ -73,4 +80,14 @@ namespace Incubator::Render
     std::optional<ShadowFrame> makeCascadedShadowFrame(
         const ShadowSettings& settings, const glm::vec3& direction, const CameraMatrices& camera, float cameraNear,
         float cameraFar, const std::optional<Math::Aabb>& casterBounds = std::nullopt);
+
+    /// @brief 判断局部光是否启用聚光灯阴影并具有可投影的范围及锥角。
+    bool isSpotShadowCaster(const LocalLight& light) noexcept;
+
+    /// @brief 判断本帧是否有可分配阴影层的聚光灯。
+    bool hasActiveSpotShadow(const Lighting& lighting) noexcept;
+
+    /// @brief 构造聚光灯右手、零到一深度且翻转 Y 的透视光源矩阵。
+    /// @throws Error::Exception 光源参数或投影无效时抛出 CONFIG。
+    glm::mat4 makeSpotShadowViewProjection(const LocalLight& light);
 }  // namespace Incubator::Render

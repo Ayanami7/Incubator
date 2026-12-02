@@ -9,6 +9,7 @@ layout(set = 0, binding = 1) uniform sampler2DArray shadowDepth;
 layout(set = 0, binding = 2) uniform samplerCube iblIrradiance;
 layout(set = 0, binding = 3) uniform samplerCube iblPrefiltered;
 layout(set = 0, binding = 4) uniform sampler2D iblBrdfLut;
+layout(set = 0, binding = 5) uniform sampler2DArray spotShadowDepth;
 layout(set = 1, binding = 0) uniform sampler2D colorTexture;
 layout(set = 1, binding = 1, std140) uniform MaterialData
 {
@@ -26,9 +27,9 @@ layout(location = 2) in vec3 worldPosition;
 layout(location = 3) in vec4 worldTangent;
 layout(location = 0) out vec4 fragmentColor;
 
-float sampleCascadePcf(uint layer, vec3 samplePos)
+float sampleShadowPcf(sampler2DArray depthMap, mat4 viewProjection, uint layer, vec3 samplePos, float depthBias)
 {
-    vec4 clip = frame.cascadeViewProjections[layer] * vec4(samplePos, 1.0);
+    vec4 clip = viewProjection * vec4(samplePos, 1.0);
     if (clip.w <= 0.0)
         return 1.0;
     vec3 ndc = clip.xyz / clip.w;
@@ -37,14 +38,14 @@ float sampleCascadePcf(uint layer, vec3 samplePos)
     vec2 shadowUv = ndc.xy * 0.5 + 0.5;
 
     // 阴影图仅含基础 mip；使用 3×3 整数 texelFetch 配合连续亚像素 Tent 权重，消除导数依赖与阶梯跳变。
-    ivec2 shadowSize = textureSize(shadowDepth, 0).xy;
+    ivec2 shadowSize = textureSize(depthMap, 0).xy;
     vec2 texelPos = shadowUv * vec2(shadowSize) - 0.5;
     ivec2 baseTexel = ivec2(round(texelPos));
     vec2 delta = clamp(texelPos - vec2(baseTexel), vec2(-0.5), vec2(0.5));
     float wx[3] = float[3](0.5 - delta.x, 1.0, 0.5 + delta.x);
     float wy[3] = float[3](0.5 - delta.y, 1.0, 0.5 + delta.y);
     ivec2 maxTexel = shadowSize - 1;
-    float receiverDepth = ndc.z - frame.shadowParams.x;
+    float receiverDepth = ndc.z - depthBias;
 
     float visibility = 0.0;
     for (int dy = -1; dy <= 1; ++dy)
@@ -53,11 +54,26 @@ float sampleCascadePcf(uint layer, vec3 samplePos)
         for (int dx = -1; dx <= 1; ++dx)
         {
             ivec2 coord = clamp(baseTexel + ivec2(dx, dy), ivec2(0), maxTexel);
-            float stored = texelFetch(shadowDepth, ivec3(coord, int(layer)), 0).r;
+            float stored = texelFetch(depthMap, ivec3(coord, int(layer)), 0).r;
             visibility += (receiverDepth <= stored ? 1.0 : 0.0) * (wx[dx + 1] * weightY);
         }
     }
     return visibility * 0.25;
+}
+
+float sampleCascadePcf(uint layer, vec3 samplePos)
+{
+    return sampleShadowPcf(shadowDepth, frame.cascadeViewProjections[layer], layer, samplePos, frame.shadowParams.x);
+}
+
+float spotShadowVisibility(float shadowLayer, vec3 geomNormal)
+{
+    if (shadowLayer < 0.0 || frame.spotShadowParams.y == 0.0)
+        return 1.0;
+    uint layer = uint(shadowLayer);
+    vec3 samplePos = worldPosition + geomNormal * frame.spotShadowParams.z;
+    return sampleShadowPcf(spotShadowDepth, frame.spotShadowViewProjections[layer], layer, samplePos,
+                           frame.spotShadowParams.x);
 }
 
 float shadowVisibility(vec3 geomNormal)
@@ -186,7 +202,8 @@ void main()
                 vec3 localDir;
                 vec3 radiance;
                 if (evalLocalLight(i, localDir, radiance))
-                    direct += radiance * max(dot(geomNormal, localDir), 0.0);
+                    direct += radiance * (max(dot(geomNormal, localDir), 0.0) *
+                                          spotShadowVisibility(frame.localLights[i].coneParams.z, geomNormal));
             }
         }
         linearColor *= vec3(frame.lightColorAmbient.w) + direct;
@@ -270,7 +287,8 @@ void main()
                 vec3 localDir;
                 vec3 radiance;
                 if (evalLocalLight(i, localDir, radiance))
-                    direct += evalPbrDirect(N, V, localDir, radiance, baseColor, roughness, metallic, F0);
+                    direct += evalPbrDirect(N, V, localDir, radiance, baseColor, roughness, metallic, F0) *
+                              spotShadowVisibility(frame.localLights[i].coneParams.z, N0);
             }
             linearColor = ambient + direct;
         }

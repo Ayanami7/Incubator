@@ -2,6 +2,7 @@
 
 #include <vulkan/vulkan.h>
 
+#include <array>
 #include <cstddef>
 #include <functional>
 #include <glm/mat4x4.hpp>
@@ -58,18 +59,20 @@ namespace Incubator
                 bool alphaBlend = false;
             };
 
-            /// @brief 深度绘制借用网格、管线和模型矩阵，镂空变体还借用材质描述符集。
+            /// @brief 深度绘制借用网格和模型矩阵，镂空变体还借用材质描述符集。
             struct VulkanShadowDrawItem
             {
                 VkBuffer vertexBuffer;
                 VkBuffer indexBuffer;
                 uint32_t indexCount;
                 glm::mat4 model;
-                const VulkanPipeline* pipeline = nullptr;
                 VkDescriptorSet materialSet;
                 bool doubleSided;
                 VkFrontFace frontFace;
             };
+
+            /// @brief 按实心或镂空、单面或双面索引与当前深度格式匹配的管线。
+            using VulkanShadowPipelines = std::array<std::array<const VulkanPipeline*, 2>, 2>;
 
             class VulkanCommandList
             {
@@ -82,9 +85,10 @@ namespace Incubator
 
                 static void drawIndexed(VkCommandBuffer commandBuffer, const VulkanPipeline& pipeline,
                                         VkDescriptorSet frameSet, std::span<const VulkanDrawItem> draws);
-                /// @brief 绑定光源帧参数并录制指定级联层的实心或镂空深度绘制。
+                /// @brief 绑定光源帧参数并录制指定方向光级联或聚光灯层的深度绘制。
                 static void drawShadow(VkCommandBuffer commandBuffer, VkDescriptorSet frameSet,
-                                       std::span<const VulkanShadowDrawItem> draws, uint32_t cascadeIndex = 0u);
+                                       std::span<const VulkanShadowDrawItem> draws,
+                                       const VulkanShadowPipelines& pipelines, uint32_t shadowIndex);
             };
         }  // namespace Vulkan
     }  // namespace Render

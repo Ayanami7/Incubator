@@ -28,7 +28,7 @@ namespace Incubator
                 glm::vec4 positionRange{};   ///< xyz 为世界空间位置，w 为衰减半径。
                 glm::vec4 colorIntensity{};  ///< rgb 为线性颜色，a 为强度。
                 glm::vec4 directionType{};   ///< xyz 为归一化传播方向，w 为类型（0=Point，1=Spot）。
-                glm::vec4 coneParams{};      ///< x 为 cos(innerConeAngle)，y 为 cos(outerConeAngle)。
+                glm::vec4 coneParams{0, 0, -1, 0};  ///< xy 为锥角余弦，z 为聚光灯阴影层（-1 表示无阴影）。
             };
             static_assert(std::is_standard_layout_v<GpuLocalLight>);
             static_assert(sizeof(GpuLocalLight) == 64);
@@ -48,6 +48,8 @@ namespace Incubator
                 glm::vec4 iblParams;                ///< x 为 IBL 启用标记，y 为预过滤环境最大 mip 级，其余为零。
                 glm::uvec4 localLightMeta;          ///< x 为激活局部光源数量，其余保留为零。
                 std::array<GpuLocalLight, MAX_LOCAL_LIGHTS> localLights;  ///< 激活局部光源列表（前 localLightMeta.x 项有效）。
+                std::array<glm::mat4, MAX_SPOT_SHADOWS> spotShadowViewProjections;
+                glm::vec4 spotShadowParams;  ///< 深度偏移、有效阴影层数、法线偏移、分辨率。
             };
             static_assert(std::is_standard_layout_v<VulkanFrameUniform>);
             static_assert(offsetof(VulkanFrameUniform, view) == 0);
@@ -63,7 +65,9 @@ namespace Incubator
             static_assert(offsetof(VulkanFrameUniform, iblParams) == 480);
             static_assert(offsetof(VulkanFrameUniform, localLightMeta) == 496);
             static_assert(offsetof(VulkanFrameUniform, localLights) == 512);
-            static_assert(sizeof(VulkanFrameUniform) == 1536);
+            static_assert(offsetof(VulkanFrameUniform, spotShadowViewProjections) == 1536);
+            static_assert(offsetof(VulkanFrameUniform, spotShadowParams) == 1792);
+            static_assert(sizeof(VulkanFrameUniform) == 1808);
 
             /// @brief 校验光照并打包本次提交的相机、光照与 IBL 参数，非单位方向在此归一化。
             /// @throws Error::Exception 光照输入无效时抛出 RENDER。
@@ -85,6 +89,8 @@ namespace Incubator
                 /// @brief 更新阴影绑定；空指针选择已初始化的全亮白图。
                 /// @note 调用前须完成对应帧槽的 GPU 工作；外部图像须存活至改绑或绑定集销毁。
                 void setShadowImage(uint32_t frameIndex, const VulkanImage* image = nullptr);
+                /// @brief 为同一帧槽更新独立的聚光灯阴影绑定，使用与方向光相同的白图回退。
+                void setSpotShadowImage(uint32_t frameIndex, const VulkanImage* image = nullptr);
                 /// @brief 更新全部帧槽的 IBL 绑定；任一空指针均选择安全占位纹理。
                 /// @note 调用前须等待所有帧槽 GPU 工作完成；外部图像须存活至改绑或绑定集销毁。
                 void setIblImages(const VulkanImage* irradiance = nullptr, const VulkanImage* prefiltered = nullptr,
@@ -97,6 +103,8 @@ namespace Incubator
                 const VulkanImage& emissiveFallback() const noexcept { return metallicRoughnessFallback(); }
 
             private:
+                void updateShadowImage(uint32_t frameIndex, uint32_t binding, const VulkanImage* image,
+                                       VkImageView& boundView);
                 const VulkanDevice& device_;
                 VkDescriptorSetLayout layout_ = VK_NULL_HANDLE;
                 VkDescriptorSetLayout materialLayout_ = VK_NULL_HANDLE;
@@ -111,6 +119,7 @@ namespace Incubator
                 VkSampler iblCubeSampler_ = VK_NULL_HANDLE;
                 VkSampler iblLutSampler_ = VK_NULL_HANDLE;
                 std::vector<VkImageView> shadowViews_;
+                std::vector<VkImageView> spotShadowViews_;
             };
         }  // namespace Vulkan
     }  // namespace Render

@@ -261,7 +261,7 @@ namespace Incubator::App
                                              *bloomShaders[2].get<Resource::ShaderResource>());
             prepared_.bloom = true;
         }
-        if (frame.shadow && !prepared_.shadow)
+        if ((frame.shadow || Render::hasActiveSpotShadow(frame.lighting)) && !prepared_.shadow)
         {
             const auto shadowShaders = requireResources<Resource::ShaderResource, 3>(
                 Resource::ResourceType::SHADER,

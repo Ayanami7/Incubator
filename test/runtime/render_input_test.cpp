@@ -20,6 +20,75 @@ namespace
     using namespace Incubator::Render;
     using namespace Incubator::Render::Vulkan;
 
+    TEST(RenderFrameInputTest, SpotShadowProjectionMapsConeAndZeroToOneDepth)
+    {
+        LocalLight spot;
+        spot.type = LocalLightType::Spot;
+        spot.position = {1, 2, 3};
+        spot.direction = {0, -2, 0};
+        spot.range = 10.0f;
+        const auto matrix = makeSpotShadowViewProjection(spot);
+        const auto project = [&](const glm::vec3& relative) {
+            const auto clip = matrix * glm::vec4(spot.position + relative, 1.0f);
+            return glm::vec3(clip) / clip.w;
+        };
+        const auto nearPoint = project({0, -0.1f, 0});
+        EXPECT_NEAR(nearPoint.x, 0.0f, 1e-5f);
+        EXPECT_NEAR(nearPoint.y, 0.0f, 1e-5f);
+        EXPECT_NEAR(nearPoint.z, 0.0f, 1e-5f);
+        EXPECT_NEAR(project({0, -spot.range, 0}).z, 1.0f, 1e-5f);
+        EXPECT_NEAR(project({0, -2.0f, 2.0f * std::tan(spot.outerConeAngle)}).y, -1.0f, 1e-5f);
+    }
+
+    TEST(RenderFrameInputTest, SpotShadowSlotsAreIndependentAndOnlyFirstFourEligibleLightsArePacked)
+    {
+        FrameInput input{{64, 64}, {glm::mat4(1), glm::mat4(1)}, {}};
+        EXPECT_EQ(input.spotShadowResolution, 512u);
+        EXPECT_FLOAT_EQ(input.spotShadowDepthBias, 0.001f);
+        EXPECT_FLOAT_EQ(input.spotShadowNormalBias, 0.02f);
+        input.spotShadowResolution = 256u;
+        input.spotShadowDepthBias = 0.004f;
+        input.spotShadowNormalBias = 0.03f;
+        LocalLight point;
+        point.castShadow = true;
+        auto spot = point;
+        spot.type = LocalLightType::Spot;
+        auto disabled = spot;
+        disabled.enabled = false;
+        auto withoutShadow = spot;
+        withoutShadow.castShadow = false;
+        auto zeroIntensity = spot;
+        zeroIntensity.intensity = 0.0f;
+        input.lighting.localLights = {point, disabled, withoutShadow, zeroIntensity};
+        EXPECT_FALSE(hasActiveSpotShadow(input.lighting));
+        EXPECT_EQ(makeFrameUniform(input).spotShadowParams, glm::vec4(0.0f));
+        for (uint32_t i = 0; i <= MAX_SPOT_SHADOWS; ++i)
+        {
+            spot.position.x = static_cast<float>(i);
+            input.lighting.localLights.push_back(spot);
+        }
+        EXPECT_TRUE(hasActiveSpotShadow(input.lighting));
+        const auto packed = makeFrameUniform(input);
+        EXPECT_EQ(packed.shadowParams, glm::vec4(0.0f));
+        EXPECT_EQ(packed.spotShadowParams, glm::vec4(0.004f, 4.0f, 0.03f, 256.0f));
+        ASSERT_EQ(packed.localLightMeta.x, 7u);
+        EXPECT_FLOAT_EQ(packed.localLights[0].coneParams.z, -1.0f);
+        EXPECT_FLOAT_EQ(packed.localLights[1].coneParams.z, -1.0f);
+        for (uint32_t i = 0; i < MAX_SPOT_SHADOWS; ++i)
+        {
+            EXPECT_FLOAT_EQ(packed.localLights[i + 2].coneParams.z, static_cast<float>(i));
+            EXPECT_EQ(packed.spotShadowViewProjections[i], makeSpotShadowViewProjection(input.lighting.localLights[i + 4]));
+        }
+        EXPECT_FLOAT_EQ(packed.localLights[6].coneParams.z, -1.0f);
+        EXPECT_FLOAT_EQ(packed.localLights[7].coneParams.z, -1.0f);
+        input.spotShadowResolution = 4096u;
+        EXPECT_THROW(makeFrameUniform(input), Error::Exception);
+        input.spotShadowResolution = 2048u;
+        EXPECT_NO_THROW(makeFrameUniform(input));
+        input.spotShadowNormalBias = std::numeric_limits<float>::infinity();
+        EXPECT_THROW(makeFrameUniform(input), Error::Exception);
+    }
+
     TEST(RenderFrameInputTest, CascadeBlendRatioValidatesAndPacksIntoFrameUniform)
     {
         ShadowSettings settings;

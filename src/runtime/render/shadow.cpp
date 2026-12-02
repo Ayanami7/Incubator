@@ -16,6 +16,8 @@ namespace Incubator::Render
 {
     namespace
     {
+        constexpr float MIN_SPOT_NEAR = 0.05f;
+
         glm::dvec3 validateAndNormalizeLightDirection(const ShadowSettings& settings, const glm::vec3& direction)
         {
             for (int axis = 0; axis < 3; ++axis)
@@ -295,5 +297,31 @@ namespace Incubator::Render
         }
         frame.viewProjection = frame.cascadeViewProjections[0];
         return frame;
+    }
+
+    bool isSpotShadowCaster(const LocalLight& light) noexcept
+    {
+        return light.enabled && light.intensity > 0.0f && light.type == LocalLightType::Spot && light.castShadow &&
+               light.range > MIN_SPOT_NEAR && light.outerConeAngle > 0.0f;
+    }
+
+    bool hasActiveSpotShadow(const Lighting& lighting) noexcept
+    {
+        return std::ranges::any_of(lighting.localLights, isSpotShadowCaster);
+    }
+
+    glm::mat4 makeSpotShadowViewProjection(const LocalLight& light)
+    {
+        if (!light.valid() || light.type != LocalLightType::Spot || light.range <= MIN_SPOT_NEAR ||
+            light.outerConeAngle <= 0.0f)
+            throw Error::Exception(Error::Code::CONFIG, "Spot shadow requires a valid perspective light frustum");
+        const auto direction = glm::normalize(glm::dvec3(light.direction));
+        const auto view = glm::translate(lightBasisMatrix(direction), -glm::dvec3(light.position));
+        const double nearPlane = std::clamp(double(light.range) * 0.01, double(MIN_SPOT_NEAR), 0.5);
+        auto projection = glm::perspectiveRH_ZO(2.0 * double(light.outerConeAngle), 1.0, nearPlane, double(light.range));
+        projection[1][1] *= -1.0;
+        const glm::mat4 result(projection * view);
+        validateFiniteMatrix(result);
+        return result;
     }
 }  // namespace Incubator::Render

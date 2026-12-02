@@ -120,7 +120,10 @@ namespace Incubator
                     }
                 }
                 std::array<GpuLocalLight, MAX_LOCAL_LIGHTS> packedLocalLights{};
+                std::array<glm::mat4, MAX_SPOT_SHADOWS> spotMatrices{};
+                glm::vec4 spotParams(0.0f);
                 uint32_t activeLocalCount = 0;
+                uint32_t spotCount = 0;
                 for (const auto& local : lighting.localLights)
                 {
                     if (!local.enabled || local.intensity <= 0.0f)
@@ -129,11 +132,29 @@ namespace Incubator
                         std::hypot(static_cast<double>(local.direction.x), static_cast<double>(local.direction.y),
                                    static_cast<double>(local.direction.z));
                     const glm::vec3 localDir(glm::dvec3(local.direction) / dirLen);
+                    float shadowLayer = -1.0f;
+                    if (spotCount < MAX_SPOT_SHADOWS && isSpotShadowCaster(local))
+                    {
+                        shadowLayer = static_cast<float>(spotCount);
+                        spotMatrices[spotCount++] = makeSpotShadowViewProjection(local);
+                    }
                     packedLocalLights[activeLocalCount++] = {
                         glm::vec4(local.position, local.range),
                         glm::vec4(local.color, local.intensity),
                         glm::vec4(localDir, static_cast<float>(local.type)),
-                        glm::vec4(std::cos(local.innerConeAngle), std::cos(local.outerConeAngle), 0.0f, 0.0f)};
+                        glm::vec4(std::cos(local.innerConeAngle), std::cos(local.outerConeAngle), shadowLayer, 0.0f)};
+                }
+                if (spotCount > 0)
+                {
+                    const auto resolution = input.spotShadowResolution;
+                    if (!std::has_single_bit(resolution) || resolution < 256u || resolution > 2048u)
+                        throw Error::Exception(Error::Code::CONFIG,
+                                               "Spot shadow resolution must be a power of two in [256, 2048]");
+                    if (!std::isfinite(input.spotShadowDepthBias) || input.spotShadowDepthBias < 0.0f ||
+                        !std::isfinite(input.spotShadowNormalBias) || input.spotShadowNormalBias < 0.0f)
+                        throw Error::Exception(Error::Code::CONFIG, "Spot shadow biases must be finite and nonnegative");
+                    spotParams = {input.spotShadowDepthBias, static_cast<float>(spotCount), input.spotShadowNormalBias,
+                                  static_cast<float>(resolution)};
                 }
                 return {input.camera.view,
                         input.camera.projection,
@@ -146,7 +167,9 @@ namespace Incubator
                         cameraPosition,
                         input.iblEnabled ? glm::vec4(1.0f, maxPrefilteredLod, 0.0f, 0.0f) : glm::vec4(0.0f),
                         glm::uvec4(activeLocalCount, 0u, 0u, 0u),
-                        packedLocalLights};
+                        packedLocalLights,
+                        spotMatrices,
+                        spotParams};
             }
 
             VulkanBindingSet::VulkanBindingSet(const VulkanDevice& device,
@@ -195,13 +218,14 @@ namespace Incubator
                     checkVk(vkCreateSampler(device_.handle(), &sampler, nullptr, &iblLutSampler_),
                             "vkCreateSampler(iblLut)");
 
-                    constexpr std::array<VkDescriptorSetLayoutBinding, 5> frameBindings{
+                    constexpr std::array<VkDescriptorSetLayoutBinding, 6> frameBindings{
                         {{0, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 1,
                           VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, nullptr},
                          {1, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, nullptr},
                          {2, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, nullptr},
                          {3, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, nullptr},
-                         {4, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, nullptr}}};
+                         {4, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, nullptr},
+                         {5, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, nullptr}}};
                     VkDescriptorSetLayoutCreateInfo layoutInfo{};
                     layoutInfo.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO;
                     layoutInfo.bindingCount = uint32_t(frameBindings.size());
@@ -223,7 +247,7 @@ namespace Incubator
 
                     const std::array<VkDescriptorPoolSize, 2> poolSizes{
                         {{VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, uint32_t(uniformBuffers.size())},
-                         {VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 4u * uint32_t(uniformBuffers.size())}}};
+                         {VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 5u * uint32_t(uniformBuffers.size())}}};
                     VkDescriptorPoolCreateInfo poolInfo{};
                     poolInfo.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO;
                     poolInfo.maxSets = static_cast<uint32_t>(uniformBuffers.size());
@@ -235,6 +259,7 @@ namespace Incubator
                     std::vector<VkDescriptorSetLayout> layouts(uniformBuffers.size(), layout_);
                     descriptorSets_.resize(uniformBuffers.size());
                     shadowViews_.resize(uniformBuffers.size(), VK_NULL_HANDLE);
+                    spotShadowViews_.resize(uniformBuffers.size(), VK_NULL_HANDLE);
                     VkDescriptorSetAllocateInfo allocateInfo{};
                     allocateInfo.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO;
                     allocateInfo.descriptorPool = pool_;
@@ -260,6 +285,7 @@ namespace Incubator
                                                          nullptr};
                         vkUpdateDescriptorSets(device_.handle(), 1, &write, 0, nullptr);
                         setShadowImage(uint32_t(index));
+                        setSpotShadowImage(uint32_t(index));
                     }
                     setIblImages();
                 }
@@ -325,14 +351,25 @@ namespace Incubator
 
             void VulkanBindingSet::setShadowImage(uint32_t frameIndex, const VulkanImage* image)
             {
+                updateShadowImage(frameIndex, 1, image, shadowViews_[frameIndex]);
+            }
+
+            void VulkanBindingSet::setSpotShadowImage(uint32_t frameIndex, const VulkanImage* image)
+            {
+                updateShadowImage(frameIndex, 5, image, spotShadowViews_[frameIndex]);
+            }
+
+            void VulkanBindingSet::updateShadowImage(uint32_t frameIndex, uint32_t binding, const VulkanImage* image,
+                                                     VkImageView& boundView)
+            {
                 const auto view = image ? image->view() : shadowFallback_->view();
-                if (shadowViews_[frameIndex] == view)
+                if (boundView == view)
                     return;
                 const VkDescriptorImageInfo info{shadowSampler_, view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
                 const VkWriteDescriptorSet write{VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET,
                                                  nullptr,
                                                  descriptorSets_[frameIndex],
-                                                 1,
+                                                 binding,
                                                  0,
                                                  1,
                                                  VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
@@ -340,7 +377,7 @@ namespace Incubator
                                                  nullptr,
                                                  nullptr};
                 vkUpdateDescriptorSets(device_.handle(), 1, &write, 0, nullptr);
-                shadowViews_[frameIndex] = view;
+                boundView = view;
             }
 
             VkDescriptorSetLayout VulkanBindingSet::layout() const noexcept

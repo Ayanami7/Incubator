@@ -123,13 +123,22 @@ namespace Incubator::Render
             const auto frontFace = glm::determinant(glm::dmat3(draw.model)) < 0.0
                                        ? VK_FRONT_FACE_CLOCKWISE : VK_FRONT_FACE_COUNTER_CLOCKWISE;
             draws.push_back({mesh->vertexBuffer->handle(), mesh->indexBuffer->handle(), mesh->indexCount,
-                             draw.model, nullptr, masked ? material->binding.descriptorSet() : VK_NULL_HANDLE,
+                             draw.model, masked ? material->binding.descriptorSet() : VK_NULL_HANDLE,
                              doubleSided, frontFace});
             resources.push_back(std::move(mesh));
             if (material)
                 resources.push_back(std::move(material));
         }
         return draws;
+    }
+
+    void Renderer::Impl::recordShadowPass(VkCommandBuffer cmd, Vulkan::VulkanShadowTarget& target,
+                                          VkDescriptorSet frameSet, std::span<const Vulkan::VulkanShadowDrawItem> draws,
+                                          const Vulkan::VulkanShadowPipelines& pipelines, uint32_t baseIndex)
+    {
+        target.record(cmd, [&](VkCommandBuffer depth, uint32_t layer) {
+            Vulkan::VulkanCommandList::drawShadow(depth, frameSet, draws, pipelines, baseIndex + layer);
+        });
     }
 
     void Renderer::Impl::recordHdrSceneDraws(VkCommandBuffer cmd, VkDescriptorSet frameSet,
@@ -233,7 +242,7 @@ namespace Incubator::Render
         if (input.iblEnabled && !iblIrradiance_)
             throw Error::Exception(Error::Code::RENDER, "Prepare IBL resources before enabling IBL");
         const auto frame = Vulkan::makeFrameUniform(input, iblMaxPrefilteredLod_);
-        if (input.shadow)
+        if (input.shadow || frame.spotShadowParams.y > 0.0f)
             throw Error::Exception(Error::Code::RENDER,
                                    "Shadows require drawSceneTarget; drawFrame does not support shadows");
         std::vector<std::shared_ptr<void>> inFlightResources;
@@ -258,7 +267,10 @@ namespace Incubator::Render
         scheduler_->waitForCurrentFrame();
         uniformBuffers_[frameIndex]->write(0, std::as_bytes(std::span(&frame, 1)));
         if (bindingSet_)
+        {
             bindingSet_->setShadowImage(frameIndex);
+            bindingSet_->setSpotShadowImage(frameIndex);
+        }
 
         VkClearColorValue color{};
         color.float32[0] = clearColor[0];
@@ -391,7 +403,8 @@ namespace Incubator::Render
                              bloomPrefilterPass_ != nullptr && bloomDownsamplePass_ != nullptr &&
                              bloomUpsamplePass_ != nullptr;
         std::vector<Vulkan::VulkanShadowDrawItem> shadowDraws;
-        if (input.shadow)
+        const auto spotCount = static_cast<uint32_t>(frame.spotShadowParams.y);
+        if (input.shadow || spotCount != 0)
         {
             if (shadowVertexShader_.empty())
                 throw Error::Exception(Error::Code::RENDER, "Prepare shadow vertex shader before enabling shadows");
@@ -408,20 +421,26 @@ namespace Incubator::Render
         auto debugBuffer = ensureDebugLineBuffer(debugLineBuffers_[index], debugVertices);
         if (debugBuffer)
             resources.push_back(debugBuffer);
-        std::shared_ptr<Vulkan::VulkanShadowTarget> shadow;
-        if (input.shadow)
-        {
-            auto& slot = shadowTargets_[index];
-            if (!slot || slot->resolution() != input.shadow->resolution ||
-                slot->layerCount() != input.shadow->cascadeCount)
-                slot = std::make_shared<Vulkan::VulkanShadowTarget>(
-                    device_, input.shadow->resolution, input.shadow->cascadeCount);
-            shadow = slot;
-            selectShadowPipelines(shadowDraws, shadow->image().format());
-            resources.push_back(shadow);
-        }
+        const auto prepareTarget = [&](auto& slot, uint32_t resolution, uint32_t layers) {
+            if (!slot || slot->resolution() != resolution || slot->layerCount() != layers)
+                slot = std::make_shared<Vulkan::VulkanShadowTarget>(device_, resolution, layers);
+            resources.push_back(slot);
+            return slot.get();
+        };
+        auto* shadow = input.shadow
+                           ? prepareTarget(shadowTargets_[index], input.shadow->resolution, input.shadow->cascadeCount)
+                           : nullptr;
+        auto* spotShadow = spotCount ? prepareTarget(spotShadowTargets_[index], input.spotShadowResolution, spotCount)
+                                     : nullptr;
+        const auto shadowPipelines = shadow ? prepareShadowPipelines(shadowDraws, shadow->image().format())
+                                            : Vulkan::VulkanShadowPipelines{};
+        const auto spotPipelines = spotShadow ? prepareShadowPipelines(shadowDraws, spotShadow->image().format())
+                                              : Vulkan::VulkanShadowPipelines{};
         if (bindingSet_)
+        {
             bindingSet_->setShadowImage(index, shadow ? &shadow->image() : nullptr);
+            bindingSet_->setSpotShadowImage(index, spotShadow ? &spotShadow->image() : nullptr);
+        }
         resources.push_back(target);
         resources.push_back(uniformBuffers_[index]);
         if (ui)
@@ -450,7 +469,7 @@ namespace Incubator::Render
         const bool doOutline = !outlineDraws.empty() && bindingSet_ && outlineCompositePass_;
         const Vulkan::ViewportSampleInput sampleInput{
             static_cast<uint32_t>(draws.size()),
-            static_cast<uint32_t>(shadow ? shadowDraws.size() * shadow->layerCount() : 0)};
+            static_cast<uint32_t>(shadowDraws.size() * ((shadow ? shadow->layerCount() : 0u) + spotCount))};
         if (!scheduler_->renderAndPresent(
                 *swapchain_, clear,
                 [&](VkCommandBuffer cmd) {
@@ -460,10 +479,10 @@ namespace Incubator::Render
                 resources,
                 [&](VkCommandBuffer cmd) {
                     if (shadow)
-                        shadow->record(cmd, [&](VkCommandBuffer depth, uint32_t cascadeIndex) {
-                            Vulkan::VulkanCommandList::drawShadow(
-                                depth, bindingSet_->descriptorSet(index), shadowDraws, cascadeIndex);
-                        });
+                        recordShadowPass(cmd, *shadow, bindingSet_->descriptorSet(index), shadowDraws, shadowPipelines, 0);
+                    if (spotShadow)
+                        recordShadowPass(cmd, *spotShadow, bindingSet_->descriptorSet(index), shadowDraws, spotPipelines,
+                                         MAX_SHADOW_CASCADES);
                     std::function<void(VkCommandBuffer)> drawOutlineMask;
                     if (doOutline)
                     {

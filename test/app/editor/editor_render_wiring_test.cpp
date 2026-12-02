@@ -750,6 +750,50 @@ namespace
         cleanValidation();
     }
 
+    TEST_F(EditorRenderWiringTest, SpotShadowPreparesDepthShadersWithDirectionalPreviewDisabled)
+    {
+        copyShowcaseModels();
+        {
+            Editor::EditorApp session(options(false, 1024, 768));
+            Editor::EditorScene editor;
+            int frames = 0;
+            bool done = false;
+            session.run(
+                {[&](auto& app) {
+                     editor.initialize(app, "assets/scenes/mixed.json");
+                     auto lighting = app.scene().lighting();
+                     lighting.intensity = 0.0f;
+                     Render::LocalLight spot;
+                     spot.type = Render::LocalLightType::Spot;
+                     spot.castShadow = true;
+                     lighting.localLights = {spot};
+                     app.scene().setLighting(lighting);
+                     app.shadowSettings().spotShadowResolution = 256u;
+                 },
+                 [&](auto& app, const auto&) {
+                     EXPECT_FALSE(app.shadowSettings().enabled);
+                     const auto stats = app.viewportStats();
+                     if (stats.hasCompletedSample && stats.shadowDrawCount > 0u)
+                     {
+                         done = true;
+                         app.requestExit();
+                     }
+                     else if (++frames > 60)
+                     {
+                         ADD_FAILURE() << "No spot shadow draws reached the viewport";
+                         app.requestExit();
+                     }
+                 },
+                 [&](auto& app) { editor.ui(app); },
+                 [&](auto& app) { editor.controller().cancelInteraction(app); },
+                 [&](auto& app, auto extent, const auto& input) { editor.input(app, extent, input); },
+                 [&](auto& app) { editor.layout(app); },
+                 [&](auto& app) { editor.controller().requestClose(app); }});
+            EXPECT_TRUE(done);
+        }
+        cleanValidation();
+    }
+
     TEST_F(EditorRenderWiringTest, ViewStatsPanelCpuGpuAndDrawCountsTrackShadowToggle)
     {
         copyShowcaseModels();

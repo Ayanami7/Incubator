@@ -1,5 +1,6 @@
 #include "runtime/render/vulkan/vulkan_shadow_target.h"
 
+#include <algorithm>
 #include <bit>
 
 #include "runtime/core/error/error.h"
@@ -44,8 +45,8 @@ namespace Incubator::Render::Vulkan
     VulkanShadowTarget::VulkanShadowTarget(const VulkanDevice& device, uint32_t resolution, uint32_t layerCount)
         : device_(device), resolution_(resolution), layerCount_(layerCount)
     {
-        if (!std::has_single_bit(resolution_) || resolution_ < 512u || resolution_ > 4096u || layerCount_ == 0u ||
-            layerCount_ > MAX_SHADOW_CASCADES)
+        if (!std::has_single_bit(resolution_) || resolution_ < 256u || resolution_ > 4096u || layerCount_ == 0u ||
+            layerCount_ > std::max(MAX_SHADOW_CASCADES, MAX_SPOT_SHADOWS))
             throw Error::Exception(Error::Code::RENDER,
                                    fmt::format("Invalid shadow target dimensions {}x{} ({} layers)", resolution_,
                                                resolution_, layerCount_));

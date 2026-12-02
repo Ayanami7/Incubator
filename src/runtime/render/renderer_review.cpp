@@ -29,7 +29,7 @@ namespace Incubator::Render
 
     void Renderer::Impl::withReviewFrame(const FrameInput& input, const Detail::RendererReviewAccess::Record& record)
     {
-        if (input.shadow)
+        if (input.shadow || hasActiveSpotShadow(input.lighting))
             throw Error::Exception(Error::Code::RENDER,
                                    "Shadow review requires the independent scene target path");
         if (input.iblEnabled && !iblIrradiance_)
@@ -79,16 +79,24 @@ namespace Incubator::Render
             input.display.skyboxEnabled && iblIrradiance_ != nullptr && skyboxPipeline_ != nullptr;
         std::vector<Vulkan::VulkanShadowDrawItem> shadowDraws;
         std::unique_ptr<Vulkan::VulkanShadowTarget> shadowTarget;
-        if (input.shadow)
+        std::unique_ptr<Vulkan::VulkanShadowTarget> spotTarget;
+        const auto spotCount = static_cast<uint32_t>(frame.spotShadowParams.y);
+        if (input.shadow || spotCount)
         {
             if (shadowVertexShader_.empty())
                 throw Error::Exception(Error::Code::RENDER,
                                        "Prepare shadow vertex shader before enabling shadows");
             shadowDraws = resolveShadowDraws(input, resources);
+        }
+        if (input.shadow)
             shadowTarget = std::make_unique<Vulkan::VulkanShadowTarget>(
                 device_, input.shadow->resolution, input.shadow->cascadeCount);
-            selectShadowPipelines(shadowDraws, shadowTarget->image().format());
-        }
+        if (spotCount)
+            spotTarget = std::make_unique<Vulkan::VulkanShadowTarget>(device_, input.spotShadowResolution, spotCount);
+        const auto shadowPipelines = shadowTarget ? prepareShadowPipelines(shadowDraws, shadowTarget->image().format())
+                                                 : Vulkan::VulkanShadowPipelines{};
+        const auto spotPipelines = spotTarget ? prepareShadowPipelines(shadowDraws, spotTarget->image().format())
+                                              : Vulkan::VulkanShadowPipelines{};
         Vulkan::VulkanSceneTarget hdrTarget(device_, {input.extent.width, input.extent.height}, depthFormat_,
                                             VK_FORMAT_R16G16B16A16_SFLOAT);
         const std::array uniforms = {std::make_shared<Vulkan::VulkanBuffer>(
@@ -97,6 +105,7 @@ namespace Incubator::Render
         uniforms[0]->write(0, std::as_bytes(std::span(&frame, 1)));
         Vulkan::VulkanBindingSet bindings(device_, uniforms);
         bindings.setShadowImage(0, shadowTarget ? &shadowTarget->image() : nullptr);
+        bindings.setSpotShadowImage(0, spotTarget ? &spotTarget->image() : nullptr);
         if (iblIrradiance_)
             bindings.setIblImages(iblIrradiance_->image.get(), iblPrefiltered_->image.get(),
                                   iblBrdfLut_->image.get());
@@ -104,10 +113,10 @@ namespace Incubator::Render
         std::copy(clearColor.begin(), clearColor.end(), clear.float32);
         device_.executeImmediate([&](VkCommandBuffer cmd) {
             if (shadowTarget)
-                shadowTarget->record(cmd, [&](VkCommandBuffer depth, uint32_t cascadeIndex) {
-                    Vulkan::VulkanCommandList::drawShadow(depth, bindings.descriptorSet(0), shadowDraws,
-                                                          cascadeIndex);
-                });
+                recordShadowPass(cmd, *shadowTarget, bindings.descriptorSet(0), shadowDraws, shadowPipelines, 0);
+            if (spotTarget)
+                recordShadowPass(cmd, *spotTarget, bindings.descriptorSet(0), shadowDraws, spotPipelines,
+                                 MAX_SHADOW_CASCADES);
             hdrTarget.record(cmd, clear, [&](VkCommandBuffer scene) {
                 recordHdrSceneDraws(scene, bindings.descriptorSet(0), draws, drawSkybox);
                 if (debugBuffer)

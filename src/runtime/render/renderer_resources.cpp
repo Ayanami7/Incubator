@@ -41,6 +41,8 @@ namespace Incubator::Render
         thumbnail.extent = extent;
         thumbnail.shadow.reset();
         thumbnail.iblEnabled = false;
+        for (auto& light : thumbnail.lighting.localLights)
+            light.castShadow = false;
         const auto frame = Vulkan::makeFrameUniform(thumbnail);
         ensureHdrPipelines();
         std::vector<std::shared_ptr<void>> retained;
@@ -490,21 +492,26 @@ namespace Incubator::Render
         return Material(material);
     }
 
-    void Renderer::Impl::selectShadowPipelines(std::span<Vulkan::VulkanShadowDrawItem> draws, VkFormat depthFormat)
+    Vulkan::VulkanShadowPipelines Renderer::Impl::prepareShadowPipelines(
+        std::span<const Vulkan::VulkanShadowDrawItem> draws, VkFormat depthFormat)
     {
+        Vulkan::VulkanShadowPipelines result{};
         const std::vector<uint32_t> noFragment;
-        for (auto& draw : draws)
+        for (const auto& draw : draws)
         {
             const bool masked = draw.materialSet != VK_NULL_HANDLE;
-            auto& pipelines = masked ? shadowMaskPipelines_ : shadowPipelines_;
+            if (result[masked][0])
+                continue;
+            auto& pipelines = shadowPipelines_[depthFormat][masked];
             if (!pipelines[0])
                 pipelines = makePipelines(
                     VK_FORMAT_UNDEFINED, depthFormat, bindingSet_->layout(),
                     masked ? bindingSet_->materialLayout() : VK_NULL_HANDLE,
                     masked ? shadowMaskVertexShader_ : shadowVertexShader_,
                     masked ? shadowMaskFragmentShader_ : noFragment);
-            draw.pipeline = pipelines[draw.doubleSided].get();
+            result[masked] = {pipelines[0].get(), pipelines[1].get()};
         }
+        return result;
     }
 
     GpuResources Renderer::createResources()

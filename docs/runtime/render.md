@@ -215,11 +215,11 @@ Lambert 预览支持单方向光、可选阴影和双面材质的背面法线翻
 
 | 数据 | 绑定与更新 |
 |---|---|
-| 帧相机、光照与 IBL | set 0 / binding 0，1536 字节 std140 `FrameData`（含级联矩阵、IBL 与最多 16 盏局部光源），对 vertex/fragment 可见；每个帧槽独立 Buffer/Descriptor，等待 Fence 后更新 |
+| 帧相机、光照与 IBL | set 0 / binding 0，1808 字节 std140 `FrameData`（含方向光级联、聚光灯阴影、IBL 与最多 16 盏局部光源），对 vertex/fragment 可见；每个帧槽独立 Buffer/Descriptor，等待 Fence 后更新 |
 | 材质纹理 | set 1 / binding 0，Combined Image Sampler；共享已有 Texture，不重复上传 |
 | 材质颜色与参数 | set 1 / binding 1，64 字节 fragment Uniform；仅创建时写入 |
 | 法线 / 金属粗糙 / 自发光贴图 | set 1 / binding 2–4，分别绑定法线、金属粗糙度（Linear）与自发光（sRGB）贴图；未指定时绑定内部安全占位纹理 |
-| 阴影深度图 | set 0 / binding 1，Combined Image Sampler（`sampler2DArray`）；内部 nearest/ClampToEdge、非比较采样，按帧槽更新 |
+| 阴影深度图 | set 0 / binding 1（方向光）、binding 5（聚光灯），分别绑定 `sampler2DArray`；内部 nearest/ClampToEdge、非比较采样，按帧槽更新 |
 | IBL 环境贴图与 LUT | set 0 / binding 2–4，分别绑定漫反射辐照度 `samplerCube`、预过滤镜面 `samplerCube` 与 BRDF 查找表 `sampler2D`；未调用 `prepareIblResources` 前绑定 1×1 安全占位纹理 |
 | 物体 model 与法线变换 | 112 字节 vertex push constant；逐物体录制 |
 
@@ -252,7 +252,7 @@ Pipeline；材质不绑定某个帧槽，可以被多帧同时读取。交换链
 | `FrameInput { extent, camera, draws, lighting, ..., debugLines }` | 相机、光照与设置按值传递，`draws`/`shadowDraws`/`debugLines` 为借用 `span` |
 
 提交签名为 `drawFrame(input, clearColor, recordUi)` 与 `drawSceneTarget(output, input, clearColor, recordUi)`，变换顺序为
-`projection * view * model * position`。输入和列表只在本次调用内借用：`VulkanFrameUniform` 共 1536 字节（`std140`）：`view`/`projection` 分别位于偏移 0、64，`lightDirectionIntensity`（128）、`lightColorAmbient`（144）、`cascadeViewProjections[4]`（160）、`cascadeSplits`（416）、`shadowParams`（432）、`shadowMeta`（448）、`cameraPosition`（464）、`iblParams`（480）、`localLightMeta`（496）与定长 `GpuLocalLight localLights[16]`（512，仅打包 `enabled && intensity > 0` 的局部光源），
+`projection * view * model * position`。输入和列表只在本次调用内借用：`VulkanFrameUniform` 共 1808 字节（`std140`）：`view`/`projection` 分别位于偏移 0、64，`lightDirectionIntensity`（128）、`lightColorAmbient`（144）、`cascadeViewProjections[4]`（160）、`cascadeSplits`（416）、`shadowParams`（432）、`shadowMeta`（448）、`cameraPosition`（464）、`iblParams`（480）、`localLightMeta`（496）、定长 `GpuLocalLight localLights[16]`（512，仅打包 `enabled && intensity > 0` 的局部光源）、`spotShadowViewProjections[4]`（1536）与 `spotShadowParams`（1792），
 跨场景顶点/片元、阴影深度及天空盒/辅助线 Shader 严格一致。
 局部光源按 glTF `KHR_lights_punctual` 平滑窗口距离衰减与聚光灯内外锥角 `smoothstep` 衰减计算，在 PBR（`evalPbrDirect`）与 Lambert 上累加；Unlit 不受局部光源影响。
 生产提交在等待当前帧槽 Fence 后一次写入该槽 Buffer，不逐物体改写帧光照；每个 model
@@ -373,7 +373,7 @@ Model::prepareModel 为每次准备创建资源组，由 PreparedModel 保存；
 准备层负责释放本次 CPU 持有；Renderer 不读取模型路径、查询 ResourceManager 或解析文件。
 Scene 实体共享准备结果，`Scene::extractSceneFrame` 将实体整体变换左乘模型缓存的节点累计变换，直接展开为普通 DrawItem 列表。应用通过同一 FrameInput 提交，列表借用、在途持有和关闭后的引用校验沿用上述约定。
 
-当前支持共享相机与预编译管线变体、逐物体 Mesh/Material/model 列表（含 `Opaque`/`Mask`/`Blend`、`DoubleSided` 与 `Emissive`）、帧级方向光及最多 16 盏点光源/聚光灯、IBL、Unlit/Lambert/PBR 着色、环境天空盒背景、`Off`/`Reinhard`/`ACES Filmic` 色调映射、5 级 HDR Bloom、3D 调试辅助线、`LDR FXAA`、按需离屏视口像素回读，以及 1–4 级联自适应/纹素对齐/法线偏移 3×3 Tent PCF 阴影；不提供点光源/聚光灯独立全向或聚光阴影贴图、Deferred/Tiled 光源裁剪、OIT 透明无关混合、异步资产加载、VMA、RenderGraph、多后端或多视口。
+当前支持共享相机与预编译管线变体、逐物体 Mesh/Material/model 列表（含 `Opaque`/`Mask`/`Blend`、`DoubleSided` 与 `Emissive`）、帧级方向光及最多 16 盏点光源/聚光灯、IBL、Unlit/Lambert/PBR 着色、环境天空盒背景、`Off`/`Reinhard`/`ACES Filmic` 色调映射、5 级 HDR Bloom、3D 调试辅助线、`LDR FXAA`、按需离屏视口像素回读，以及 1–4 级联方向光阴影和最多 4 盏聚光灯的 3×3 Tent PCF 阴影；不提供点光源全向阴影贴图、Deferred/Tiled 光源裁剪、OIT 透明无关混合、异步资产加载、VMA、RenderGraph、多后端或多视口。
 
 ### GPU IBL 预计算
 
@@ -397,7 +397,7 @@ Scene 实体共享准备结果，`Scene::extractSceneFrame` 将实体整体变�
 零尺寸返回无效 `SceneOutput`。输出为非拥有引用，尺寸由 `extent()` 查询、开关由 `fxaaEnabled()` 查询；尺寸重建或 Renderer 关闭后失效，
 只能交给所属 Renderer 的当前帧槽使用。常规渲染帧不经过 CPU 回读；显式调用 `Renderer::captureLastSceneViewport()` 时才同步等待并回读最近一次成功提交的离屏视口最终 `RGBA8` 图像（无可用输出时返回空值）。
 
-`drawSceneTarget(output, input, clearColor, recordUi)` 固定按以下顺序执行：可选阴影深度 CSM Pass → 线性 HDR 主场景（先 `Opaque`/`Mask`，再当 `skyboxEnabled && iblPrepared` 时以 `LESS_OR_EQUAL`、禁深度写绘制天空盒，再绘制 `Blend` 半透明，最后绘制非空 `debugLines` `LINE_LIST`）→ 可选 5 级 HDR Bloom（Karis 防闪烁与 soft-knee `bloomThreshold` 提取、13-tap 降采样、9-tap tent 加性升采样）→ 双输入显示 Pass（按 `bloomIntensity` 叠加 Bloom，再执行曝光 `[-8, +8]` EV、`Off` / `Reinhard` / `AcesFilmic` 色调映射、sRGB 编码及半透明混合）写入 LDR 图像 → 可选 LDR FXAA 输出到独立图像；无 IBL 时启用 `skyboxEnabled` 安全回退至 `clearColor`；最后在交换链中记录 UI。
+`drawSceneTarget(output, input, clearColor, recordUi)` 固定按以下顺序执行：可选的方向光 CSM 与聚光灯阴影深度 Pass → 线性 HDR 主场景（先 `Opaque`/`Mask`，再当 `skyboxEnabled && iblPrepared` 时以 `LESS_OR_EQUAL`、禁深度写绘制天空盒，再绘制 `Blend` 半透明，最后绘制非空 `debugLines` `LINE_LIST`）→ 可选 5 级 HDR Bloom（Karis 防闪烁与 soft-knee `bloomThreshold` 提取、13-tap 降采样、9-tap tent 加性升采样）→ 双输入显示 Pass（按 `bloomIntensity` 叠加 Bloom，再执行曝光 `[-8, +8]` EV、`Off` / `Reinhard` / `AcesFilmic` 色调映射、sRGB 编码及半透明混合）写入 LDR 图像 → 可选 LDR FXAA 输出到独立图像；无 IBL 时启用 `skyboxEnabled` 安全回退至 `clearColor`；最后在交换链中记录 UI。
 后续 UI 采样沿用对应的 `RGBA8 UNORM` 图像（原 LDR 图或 FXAA 输出图），避免再次编码。图像方向与当前直接绘制一致；`drawFrame` 不支持也不录制 FXAA。
 旧附件在槽 Fence 完成后替换，稳定帧不分配目标或等待整个设备空闲；原 `drawFrame` 直接绘制入口继续可用。
 
@@ -427,3 +427,10 @@ ImGui 纹理标识，生成图像命令。Integration 按帧槽分别为原 LDR 
 
 `ShadowSettings::cascadeBlendRatio` 取有限值 `[0.0, 0.5]`。默认 `0.0` 保持原有硬切换。多级联启用混合时，下一级联的投影覆盖前一级联末端的过渡带。片元在带内按视图深度线性混合两级 PCF 可见度，再应用远距淡出。比例通过 `FrameData.shadowMeta.z` 传递。
 [CSM 级联混合原理](https://learn.microsoft.com/en-us/windows/win32/dxtecharts/cascaded-shadow-maps#blend-between-cascades)
+
+离屏 `drawSceneTarget` 按局部光源列表顺序，为最多四盏启用且设置 `castShadow` 的有效聚光灯分配阴影层。
+正强度、非零外锥角及大于 0.05 的范围是分配条件。其余局部光源保留受光计算，阴影层索引为 `-1`。
+`FrameInput` 的聚光灯阴影分辨率默认 512，接收深度与法线偏移默认分别为 0.001 和 0.02。
+聚光灯可独立于方向光阴影运行。帧槽在首次需要时配置分层深度图，无有效层时绑定共用白图。
+每层使用独立光源透视矩阵，Lambert 与 PBR 仅按对应层的 3×3 Tent PCF 衰减该盏灯的直接光。
+[Vulkan 动态渲染附件](https://docs.vulkan.org/refpages/latest/refpages/source/VkRenderingInfo.html)

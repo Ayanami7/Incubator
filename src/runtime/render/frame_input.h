@@ -64,6 +64,9 @@ namespace Incubator
             std::span<const DebugLine> debugLines{};  ///< 可选的 3D 调试线段列表（为空时零绘制开销）。
             std::span<const DrawItem> outlineDraws{};  ///< 可选的选中实体轮廓描边绘制列表（为空时零绘制开销）。
             std::array<float, 4> outlineColor{1.0f, 0.75f, 0.20f, 1.0f};  ///< 选中轮廓描边 sRGB RGBA 颜色。
+            uint32_t spotShadowResolution = 512u;  ///< 每盏聚光灯的阴影分辨率。
+            float spotShadowDepthBias = 0.001f;    ///< 零到一光源深度中的非负接收偏移。
+            float spotShadowNormalBias = 0.02f;    ///< 沿几何世界法线偏移的非负距离。
         };
     }  // namespace Render
 }  // namespace Incubator

@@ -138,16 +138,18 @@ namespace Incubator
             }
 
             void VulkanCommandList::drawShadow(VkCommandBuffer commands, VkDescriptorSet frameSet,
-                                               std::span<const VulkanShadowDrawItem> draws, uint32_t cascadeIndex)
+                                               std::span<const VulkanShadowDrawItem> draws,
+                                               const VulkanShadowPipelines& pipelines, uint32_t shadowIndex)
             {
                 const VulkanPipeline* bound = nullptr;
                 auto frontFace = VK_FRONT_FACE_MAX_ENUM;
                 const VkDeviceSize offset = 0;
                 for (const auto& draw : draws)
                 {
-                    if (bound != draw.pipeline)
+                    const auto* pipeline = pipelines[draw.materialSet != VK_NULL_HANDLE][draw.doubleSided];
+                    if (bound != pipeline)
                     {
-                        bound = draw.pipeline;
+                        bound = pipeline;
                         vkCmdBindPipeline(commands, VK_PIPELINE_BIND_POINT_GRAPHICS, bound->handle());
                         vkCmdBindDescriptorSets(commands, VK_PIPELINE_BIND_POINT_GRAPHICS, bound->layout(), 0, 1,
                                                 &frameSet, 0, nullptr);
@@ -160,7 +162,7 @@ namespace Incubator
                     if (draw.materialSet != VK_NULL_HANDLE)
                         vkCmdBindDescriptorSets(commands, VK_PIPELINE_BIND_POINT_GRAPHICS, bound->layout(), 1, 1,
                                                 &draw.materialSet, 0, nullptr);
-                    const VulkanShadowObjectData objectData{draw.model, cascadeIndex, {}};
+                    const VulkanShadowObjectData objectData{draw.model, shadowIndex, {}};
                     vkCmdPushConstants(commands, bound->layout(), VK_SHADER_STAGE_VERTEX_BIT, 0, sizeof(objectData),
                                        &objectData);
                     vkCmdBindVertexBuffers(commands, 0, 1, &draw.vertexBuffer, &offset);

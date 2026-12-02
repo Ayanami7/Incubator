@@ -29,6 +29,7 @@ namespace Incubator::Render
         float range = 10.0f;                    ///< 有限正衰减半径（> 0）。
         float innerConeAngle = 0.35f;           ///< 聚光灯内半角（弧度），位于 [0, outerConeAngle]。
         float outerConeAngle = 0.6f;            ///< 聚光灯外半角（弧度），位于 [innerConeAngle, pi/2)。
+        bool castShadow = false;                ///< 聚光灯是否投射阴影，点光源忽略此设置。
 
         /// @brief 检查局部光源位置、方向、颜色、强度、范围与锥角是否有效。
         bool valid() const noexcept;

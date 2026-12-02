@@ -14,6 +14,9 @@ namespace Incubator::Scene
     Render::FrameInput SceneFrame::input() const&
     {
         Render::FrameInput result{extent, camera, draws, lighting, shadow, shadowDraws, display, iblEnabled};
+        result.spotShadowResolution = spotShadowResolution;
+        result.spotShadowDepthBias = spotShadowDepthBias;
+        result.spotShadowNormalBias = spotShadowNormalBias;
         result.outlineDraws = outlineDraws;
         return result;
     }
@@ -37,6 +40,7 @@ namespace Incubator::Scene
         const auto camera = scene.camera().matrices(extent);
         // 先校验启用的阴影配置与方向，有效时再按投射物边界或级联视锥更新具体矩阵。
         auto shadow = Render::makeShadowFrame(shadows, scene.lighting().direction);
+        const bool collectShadowDraws = shadow.has_value() || Render::hasActiveSpotShadow(scene.lighting());
         const Frustum frustum(camera);
         const glm::dvec3 cameraPosition(scene.camera().position());
 
@@ -106,7 +110,7 @@ namespace Incubator::Scene
             const auto transform = *world;
             const auto& model = *entity.model;
             const size_t drawCount = model.draws().size();
-            if (shadow)
+            if (collectShadowDraws)
             {
                 bool hasShadowCasterDraw = false;
                 for (size_t i = 0; i < drawCount; ++i)
@@ -116,7 +120,7 @@ namespace Incubator::Scene
                     shadowDraws.push_back(makeEntityDraw(model, i, transform, {}));
                     hasShadowCasterDraw = true;
                 }
-                if (hasShadowCasterDraw && model.bounds())
+                if (shadow && hasShadowCasterDraw && model.bounds())
                 {
                     if (const auto worldBounds = model.bounds()->transformed(transform))
                     {
@@ -187,6 +191,7 @@ namespace Incubator::Scene
             draws.push_back(std::move(blend.item));
 
         return SceneFrame{extent,           camera,     std::move(draws),      scene.lighting(), shadow,
-                          std::move(shadowDraws), std::move(outlineDraws), scene.display(),  iblEnabled};
+                          std::move(shadowDraws), std::move(outlineDraws), scene.display(), iblEnabled,
+                          shadows.spotShadowResolution, shadows.spotShadowDepthBias, shadows.spotShadowNormalBias};
     }
 }  // namespace Incubator::Scene

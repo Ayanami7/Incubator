@@ -10,6 +10,137 @@ namespace
     class VulkanShadowTest : public VulkanReviewTest
     {};
 
+    TEST_F(VulkanShadowTest, SpotShadowsDarkenLambertAndPbrAndLimitCastingToFourLights)
+    {
+        Log::Registry::get("render.vulkan").setLevel(Log::Level::DEBUG);
+        auto window = createWindow();
+        SceneAssets assets;
+        {
+            Renderer renderer(*window, RendererValidationMode::Required);
+            renderer.prepareSceneResources(*assets.vertex, *assets.fragment);
+            renderer.prepareDisplayResources(*assets.displayVertex, *assets.displayFragment);
+            auto& manager = Resource::ResourceManager::instance();
+            const auto shader = [&](std::string_view path) {
+                return manager.hold<Resource::ShaderResource>(Resource::ResourceType::SHADER, path);
+            };
+            const auto shadow = shader("shaders/shadow.vert.spv");
+            const auto maskVertex = shader("shaders/shadow_mask.vert.spv");
+            const auto maskFragment = shader("shaders/shadow_mask.frag.spv");
+            ASSERT_TRUE(shadow && maskVertex && maskFragment);
+            renderer.prepareShadowResources(*shadow.get<Resource::ShaderResource>(),
+                                            *maskVertex.get<Resource::ShaderResource>(),
+                                            *maskFragment.get<Resource::ShaderResource>());
+            const auto plane = createLitPlane(renderer);
+            const auto white = renderer.createTexture(Resource::TextureResource({}, 1, 1, {255, 255, 255, 255}));
+            MaterialDesc mask{white};
+            mask.alphaMode = AlphaMode::Mask;
+            const auto occluder = glm::scale(glm::translate(glm::mat4(1), {0, 0, 0.8f}), {0.3f, 0.3f, 1.0f});
+            std::array casters{DrawItem{plane, renderer.createMaterial(mask), occluder}};
+            std::array receivers{DrawItem{plane, {}, glm::scale(glm::mat4(1), {2, 2, 1})}};
+            constexpr FrameExtent extent{64, 64};
+            constexpr size_t center = (32u * extent.width + 32u) * 4u;
+            constexpr size_t side = (32u * extent.width + 55u) * 4u;
+            auto frame = controlledFrame(extent, receivers);
+            frame.shadowDraws = casters;
+            frame.display.toneMapping = ToneMappingMode::Off;
+            frame.lighting.intensity = 0.0f;
+            frame.lighting.ambient = 0.0f;
+            frame.spotShadowResolution = 256u;
+            LocalLight spot;
+            spot.type = LocalLightType::Spot;
+            spot.position = {0, 0, 2};
+            spot.direction = {0, 0, -1};
+            spot.intensity = 2.0f;
+            frame.lighting.localLights = {spot};
+
+            using Review = Detail::RendererReviewAccess;
+            const auto capture = [&] {
+                window->pollEvents();
+                EXPECT_TRUE(renderer.beginUiFrame());
+                const auto output = renderer.prepareSceneTarget(extent);
+                renderer.imgui().endFrame();
+                renderer.drawSceneTarget(output, frame, {0, 0, 0, 1});
+                std::vector<uint8_t> pixels;
+                Review::withSceneOutput(renderer, output, [&](const auto& device, const auto& image) {
+                    pixels = TextureGpuReview::captureMip(device, image, 0, {extent.width, extent.height});
+                });
+                return pixels;
+            };
+
+            for (const auto shading : {ShadingMode::Lambert, ShadingMode::Pbr})
+            {
+                SCOPED_TRACE(static_cast<int>(shading));
+                MaterialDesc receiver{white};
+                receiver.shading = shading;
+                receivers[0].material = renderer.createMaterial(receiver);
+                const auto lit = capture();
+                if (shading == ShadingMode::Lambert)
+                    EXPECT_EQ(countOccurrences(messages_.str(), "Created shadow target:"), 0u);
+                frame.lighting.localLights[0].castShadow = true;
+                const auto blocked = capture();
+                EXPECT_GT(lit.at(center), 75u);
+                EXPECT_LT(blocked.at(center), 5u);
+                EXPECT_NEAR(blocked.at(side), lit.at(side), 2);
+
+                casters[0].model = glm::translate(occluder, {4, 0, 0});
+                EXPECT_NEAR(capture().at(center), lit.at(center), 2);
+                casters[0].model = occluder;
+                frame.lighting.localLights[0].castShadow = false;
+                EXPECT_EQ(capture(), lit);
+            }
+
+            spot.castShadow = true;
+            spot.color = {0, 1, 0};
+            frame.lighting.localLights.assign(MAX_SPOT_SHADOWS, spot);
+            spot.color = {1, 0, 0};
+            frame.lighting.localLights.push_back(spot);
+            ShadowSettings directional;
+            directional.enabled = true;
+            frame.shadow = makeShadowFrame(directional, frame.lighting.direction);
+            const auto overflow = capture();
+            EXPECT_GT(overflow.at(center), 75u);
+            EXPECT_LT(overflow.at(center + 1), 5u);
+            EXPECT_NE(messages_.str().find("256x256 (4 layers)"), std::string::npos);
+        }
+        expectCleanValidation();
+    }
+
+    TEST_F(VulkanShadowTest, SceneExtractionKeepsSpotShadowCastersOutsideCameraFrustum)
+    {
+        auto window = createWindow();
+        SceneAssets assets;
+        auto io = FileIO::createPlatformFileIO();
+        Resource::AssetSource source(*io);
+        auto& manager = Resource::ResourceManager::instance();
+        manager.registerLoader(Resource::ResourceType::MODEL, std::make_unique<Resource::ModelLoader>(source));
+        {
+            Renderer renderer(*window, RendererValidationMode::Required);
+            renderer.prepareSceneResources(*assets.vertex, *assets.fragment);
+            const auto caster = Model::prepareModel(renderer, "models/shadows/caster.obj");
+            ASSERT_FALSE(caster->draws().empty());
+            Scene::Scene scene;
+            scene.setCamera(Scene::Camera({0, 0, 3}, {1, 0, 0, 0}, {glm::radians(60.0f), 0.1f, 20.0f}));
+            scene.createEntity(caster, Scene::Transform({10, 0, 0}));
+            scene.createEntity(caster, Scene::Transform{}, false);
+            Lighting lights;
+            lights.intensity = 0.0f;
+            LocalLight spot;
+            spot.type = LocalLightType::Spot;
+            spot.castShadow = true;
+            lights.localLights = {spot};
+            scene.setLighting(lights);
+            const auto frame = Scene::extractSceneFrame(scene, {64, 64});
+            ASSERT_TRUE(frame);
+            EXPECT_FALSE(frame->shadow);
+            EXPECT_TRUE(frame->draws.empty());
+            EXPECT_EQ(frame->shadowDraws.size(), caster->draws().size());
+            lights.localLights[0].castShadow = false;
+            scene.setLighting(lights);
+            EXPECT_TRUE(Scene::extractSceneFrame(scene, {64, 64})->shadowDraws.empty());
+        }
+        expectCleanValidation();
+    }
+
     TEST_F(VulkanShadowTest, AlphaMaskCutsMainAndShadowPixelsAtTheSameThreshold)
     {
         auto window = createWindow();

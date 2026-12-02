@@ -13,5 +13,5 @@ layout(location = 0) in vec3 inPosition;
 
 void main()
 {
-    gl_Position = frame.cascadeViewProjections[object.cascadeParams.x] * object.model * vec4(inPosition, 1.0);
+    gl_Position = shadowViewProjection(object.cascadeParams.x) * object.model * vec4(inPosition, 1.0);
 }

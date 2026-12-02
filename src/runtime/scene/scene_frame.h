@@ -25,6 +25,9 @@ namespace Incubator::Scene
         std::vector<Render::DrawItem> outlineDraws;
         Render::DisplaySettings display{};
         bool iblEnabled = false;
+        uint32_t spotShadowResolution = 512u;
+        float spotShadowDepthBias = 0.001f;
+        float spotShadowNormalBias = 0.02f;
 
         /// @brief 创建提交渲染所需的借用输入。
         /// @return 指向此帧绘制列表的输入视图。
@@ -37,7 +40,7 @@ namespace Incubator::Scene
     /// @param scene 待提取的场景。
     /// @param extent 实际渲染尺寸。
     /// @param frustumCulling 是否执行视锥体剔除。
-    /// @param shadows 消费者阴影设置；启用时从全部可见且有模型的实体提取投射物，不执行光源裁剪。
+    /// @param shadows 消费者阴影设置；方向光或聚光灯启用阴影时，从全部可见且有模型的实体提取投射物。
     /// @param iblEnabled 是否启用会话共享的 PBR IBL 环境光照。
     /// @param selectedEntity 可选的当前选中实体标识；有效且可见时额外提取轮廓描边绘制项。
     /// @return 成功提取的场景帧；尺寸无效时返回空值。
