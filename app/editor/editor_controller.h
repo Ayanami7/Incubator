@@ -409,6 +409,8 @@ namespace Incubator::Editor
         /// @brief 先结算 Gizmo 与面板事务，再更新场景显示（色调映射与曝光）设置并记一步历史。
         bool setDisplay(Scene::Scene& scene, std::array<float, 4>& clearColor, Render::DisplaySettings display);
         bool setDisplay(EditorApp& app, Render::DisplaySettings display);
+        bool setEnvironmentPath(Scene::Scene& scene, std::array<float, 4>& clearColor, std::string_view path);
+        bool setEnvironmentPath(EditorApp& app, std::string_view path);
 
         Scene::EntityId duplicateSelected(Scene::Scene& scene, const std::array<float, 4>& clearColor);
         Scene::EntityId duplicateSelected(EditorApp& app);

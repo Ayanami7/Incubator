@@ -400,6 +400,29 @@ namespace
         EXPECT_EQ(displayScene.display(), (Render::DisplaySettings{Render::ToneMappingMode::Reinhard, 2.5f}));
     }
 
+    TEST(EditorOperationsHistoryTest, EnvironmentTransactionCoalescesAndCancels)
+    {
+        Editor::EditorOperations operations;
+        Scene::Scene scene;
+        std::array<float, 4> clearColor{0.12f, 0.16f, 0.22f, 1.0f};
+        operations.beginTransaction(scene, clearColor);
+        ASSERT_TRUE(operations.setEnvironmentPath(scene, clearColor, "environments/warm.hdr"));
+        ASSERT_TRUE(operations.setEnvironmentPath(scene, clearColor, "environments/cool.hdr"));
+        EXPECT_TRUE(operations.commitTransaction(scene, clearColor));
+        ASSERT_TRUE(operations.undo(scene, clearColor));
+        EXPECT_TRUE(scene.environmentPath().empty());
+        EXPECT_FALSE(operations.canUndo());
+        ASSERT_TRUE(operations.redo(scene, clearColor));
+        EXPECT_EQ(scene.environmentPath(), "environments/cool.hdr");
+        operations.beginTransaction(scene, clearColor);
+        ASSERT_TRUE(operations.setEnvironmentPath(scene, clearColor, "Environments/COOL.HDR"));
+        EXPECT_FALSE(operations.commitTransaction(scene, clearColor));
+        operations.beginTransaction(scene, clearColor);
+        ASSERT_TRUE(operations.setEnvironmentPath(scene, clearColor, ""));
+        ASSERT_TRUE(operations.cancelTransaction(scene, clearColor));
+        EXPECT_EQ(scene.environmentPath(), "environments/cool.hdr");
+    }
+
     TEST(EditorOperationsHistoryTest, TransactionsMergeNoOpDiscardAndCancelRollback)
     {
         Editor::EditorOperations operations; Scene::Scene scene;

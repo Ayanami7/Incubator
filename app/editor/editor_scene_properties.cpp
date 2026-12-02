@@ -15,6 +15,7 @@
 
 #include "app/common/lighting_controls.h"
 #include "editor_theme.h"
+#include "runtime/core/path/path.h"
 #include "runtime/model/prepared_model.h"
 
 namespace Incubator::Editor
@@ -248,7 +249,7 @@ namespace Incubator::Editor
                 controller_.resetCamera(app);
             rowLabel("FXAA");
             ImGui::Checkbox("##fxaa", &app.fxaaEnabled());
-            rowLabel("Studio IBL");
+            rowLabel("IBL");
             ImGui::Checkbox("##ibl", &app.iblEnabled());
             rowLabel("Grid");
             ImGui::Checkbox("##debug-grid", &debugOptions_.showGrid);
@@ -392,6 +393,9 @@ namespace Incubator::Editor
 
                 if (light.type == Render::LocalLightType::Spot)
                 {
+                    rowLabel("Cast shadow");
+                    if (ImGui::Checkbox("##local-cast-shadow", &light.castShadow))
+                        discreteLightEdit = true;
                     rowLabel("Direction");
                     ImGui::SetNextItemWidth(controlWidth);
                     if (ImGui::SliderFloat3("##local-dir", &light.direction.x, -1.0f, 1.0f, "%.2f"))
@@ -416,6 +420,8 @@ namespace Incubator::Editor
                 }
                 ImGui::PopID();
             }
+            if (std::ranges::count_if(lighting.localLights, Render::isSpotShadowCaster) > Render::MAX_SPOT_SHADOWS)
+                ImGui::TextWrapped("Only the first %u eligible spot lights cast shadows.", Render::MAX_SPOT_SHADOWS);
 
             const bool anyLightingActive = (lightingState.active && windowFocused) || localActive;
             if (anyLightingActive && controller_.activePanelTransaction() != PanelTransactionKind::Lighting)
@@ -428,6 +434,25 @@ namespace Incubator::Editor
                 controller_.setLighting(app, lighting);
             if (removeLightIdx.has_value())
                 controller_.removeLocalLight(app, *removeLightIdx);
+
+            if (std::ranges::any_of(lighting.localLights, [](const auto& light) {
+                    return light.type == Render::LocalLightType::Spot;
+                }))
+            {
+                rowLabel("Spot shadow size");
+                ImGui::SetNextItemWidth(controlWidth);
+                const auto spotSize = std::to_string(shadows.spotShadowResolution);
+                if (ImGui::BeginCombo("##spot-shadow-resolution", spotSize.c_str()))
+                {
+                    for (uint32_t size : {256u, 512u, 1024u, 2048u})
+                    {
+                        const auto label = std::to_string(size);
+                        if (ImGui::Selectable(label.c_str(), size == shadows.spotShadowResolution))
+                            shadows.spotShadowResolution = size;
+                    }
+                    ImGui::EndCombo();
+                }
+            }
 
             ImGui::Separator();
             auto display = app.scene().display();
@@ -473,12 +498,59 @@ namespace Incubator::Editor
             if (bloomDisabled)
                 ImGui::EndDisabled();
 
+            rowLabel("SSAO");
+            if (ImGui::Checkbox("##display-ssao-enabled", &display.ssaoEnabled))
+                controller_.setDisplay(app, display);
+            ImGui::BeginDisabled(!display.ssaoEnabled);
+            rowLabel("SSAO radius");
+            ImGui::SetNextItemWidth(controlWidth);
+            displaySliderChanged |= ImGui::SliderFloat("##display-ssao-radius", &display.ssaoRadius, 0.05f, 5.0f,
+                                                       "%.2f", ImGuiSliderFlags_AlwaysClamp);
+            displaySliderActive |= display.ssaoEnabled && ImGui::IsItemActive() && windowFocused;
+            rowLabel("SSAO bias");
+            ImGui::SetNextItemWidth(controlWidth);
+            displaySliderChanged |= ImGui::SliderFloat("##display-ssao-bias", &display.ssaoBias, 0.0f, 0.5f,
+                                                       "%.3f", ImGuiSliderFlags_AlwaysClamp);
+            displaySliderActive |= display.ssaoEnabled && ImGui::IsItemActive() && windowFocused;
+            rowLabel("SSAO intensity");
+            ImGui::SetNextItemWidth(controlWidth);
+            displaySliderChanged |= ImGui::SliderFloat("##display-ssao-intensity", &display.ssaoIntensity, 0.0f,
+                                                       4.0f, "%.2f", ImGuiSliderFlags_AlwaysClamp);
+            displaySliderActive |= display.ssaoEnabled && ImGui::IsItemActive() && windowFocused;
+            ImGui::EndDisabled();
+
             if (displaySliderActive && controller_.activePanelTransaction() != PanelTransactionKind::Display)
                 controller_.beginPanelTransaction(app, PanelTransactionKind::Display);
             if (displaySliderChanged)
                 operations.setDisplay(app.scene(), app.clearColor(), display);
             if (!displaySliderActive && controller_.activePanelTransaction() == PanelTransactionKind::Display)
                 controller_.commitPanelTransactions(app);
+
+            const auto& environment = app.scene().environmentPath();
+            rowLabel("Environment (HDRI)");
+            ImGui::SetNextItemWidth(controlWidth);
+            if (ImGui::BeginCombo("##display-environment", environment.empty() ? "Studio" : environment.c_str()))
+            {
+                bool foundHdr = false;
+                for (const auto& entry : controller_.assetEntries())
+                {
+                    if (entry.kind == Resource::AssetKind::Directory || !Path::hasExtension(entry.path, "hdr"))
+                        continue;
+                    foundHdr = true;
+                    ImGui::PushID(entry.path.c_str());
+                    if (ImGui::Selectable(entry.name.c_str(), entry.path == environment))
+                        controller_.setEnvironmentPath(app, entry.path);
+                    ImGui::PopID();
+                }
+                if (!foundHdr)
+                    ImGui::TextDisabled("No HDRI in the current asset directory.");
+                ImGui::EndCombo();
+            }
+            ImGui::BeginDisabled(environment.empty());
+            if (ImGui::Button("Restore studio"))
+                controller_.setEnvironmentPath(app, "");
+            ImGui::EndDisabled();
+
         }
         else if (controller_.activePanelTransaction() == PanelTransactionKind::Lighting ||
                  controller_.activePanelTransaction() == PanelTransactionKind::Display ||

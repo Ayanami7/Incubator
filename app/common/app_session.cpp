@@ -9,6 +9,8 @@
 #include "app/common/ui_input.h"
 #include "app/common/viewport.h"
 #include "runtime/core/error/error.h"
+#include "runtime/core/log/logger.h"
+#include "runtime/core/path/path.h"
 #include "runtime/render/integration/imgui_renderer.h"
 #include "runtime/resource/loader/model_loader.h"
 #include "runtime/resource/loader/float_texture_resource.h"
@@ -232,20 +234,79 @@ namespace Incubator::App
         prepared_.debugLine = true;
     }
 
-    void AppSession::ensureFrameResources(const Scene::SceneFrame& frame, bool hasLayout)
+    void AppSession::ensureEnvironment(std::string_view path)
     {
-        if ((frame.iblEnabled || frame.display.skyboxEnabled) && !prepared_.ibl)
+        if (requestedEnvironmentPath_ && *requestedEnvironmentPath_ == path)
+            return;
+
+        const auto type = Resource::ResourceType::TEXTURE;
+        if (!brdfLut_.valid())
         {
-            const auto textures = requireResources<Resource::FloatTextureResource, 3>(
-                Resource::ResourceType::TEXTURE,
-                {options_.iblIrradiance, options_.iblPrefiltered, options_.iblBrdfLut},
-                "Cannot load application IBL environment assets");
-            const auto irr = renderer_->createTexture(*textures[0].get<Resource::FloatTextureResource>());
-            const auto pre = renderer_->createTexture(*textures[1].get<Resource::FloatTextureResource>());
-            const auto lut = renderer_->createTexture(*textures[2].get<Resource::FloatTextureResource>());
-            renderer_->prepareIblResources(irr, pre, lut);
+            const auto lut = requireResources<Resource::FloatTextureResource, 1>(
+                type, {options_.iblBrdfLut}, "Cannot load application IBL BRDF LUT");
+            brdfLut_ = renderer_->createTexture(*lut[0].get<Resource::FloatTextureResource>());
+        }
+
+        if (!path.empty())
+        {
+            try
+            {
+                if (!Path::hasExtension(path, "hdr"))
+                    throw Error::Exception(Error::Code::CONFIG, "Expected a Radiance .hdr environment");
+                // 文件读取和解码错误由 ResourceManager 记录，应用层负责回退。
+                const auto hdr = Resource::ResourceManager::instance().hold<Resource::FloatTextureResource>(type, path);
+                if (hdr)
+                {
+                    if (!prepared_.iblPrecompute)
+                    {
+                        const auto shaders = requireResources<Resource::ShaderResource, 3>(
+                            Resource::ResourceType::SHADER,
+                            {options_.iblEquirectFragmentShader, options_.iblIrradianceFragmentShader,
+                             options_.iblPrefilterFragmentShader}, "Cannot load IBL precomputation shaders");
+                        renderer_->prepareEnvironmentPrecomputeResources(*shaders[0].get<Resource::ShaderResource>(),
+                                                                         *shaders[1].get<Resource::ShaderResource>(),
+                                                                         *shaders[2].get<Resource::ShaderResource>());
+                        prepared_.iblPrecompute = true;
+                    }
+                    auto upload = renderer_->createResources();
+                    auto environment = renderer_->createResources();
+                    const auto texture = renderer_->createTexture(upload, *hdr.get<Resource::FloatTextureResource>());
+                    const auto ibl = renderer_->buildIblFromEquirectangular(environment, texture);
+                    renderer_->prepareIblResources(ibl.irradiance, ibl.prefiltered, brdfLut_);
+                    customIblResources_ = std::move(environment);
+                    activeEnvironmentPath_ = path;
+                    requestedEnvironmentPath_ = activeEnvironmentPath_;
+                    prepared_.ibl = true;
+                    return;
+                }
+            }
+            catch (const Error::Exception& error)
+            {
+                Log::Registry::get("app").error("Cannot prepare HDRI '{}': {}", path, error.message());
+            }
+        }
+
+        if (!prepared_.ibl || !activeEnvironmentPath_.empty())
+        {
+            if (!studioIrradiance_.valid())
+            {
+                const auto textures = requireResources<Resource::FloatTextureResource, 2>(
+                    type, {options_.iblIrradiance, options_.iblPrefiltered}, "Cannot load studio IBL");
+                studioPrefiltered_ = renderer_->createTexture(*textures[1].get<Resource::FloatTextureResource>());
+                studioIrradiance_ = renderer_->createTexture(*textures[0].get<Resource::FloatTextureResource>());
+            }
+            renderer_->prepareIblResources(studioIrradiance_, studioPrefiltered_, brdfLut_);
+            customIblResources_.reset();
+            activeEnvironmentPath_.clear();
             prepared_.ibl = true;
         }
+        requestedEnvironmentPath_ = std::string(path);
+    }
+
+    void AppSession::ensureFrameResources(const Scene::SceneFrame& frame, bool hasLayout)
+    {
+        if (frame.iblEnabled || frame.display.skyboxEnabled)
+            ensureEnvironment(scene_->environmentPath());
         if (!hasLayout)
             return;
         if (frame.display.skyboxEnabled && !prepared_.skybox)
@@ -451,6 +512,7 @@ namespace Incubator::App
             Resource::ResourceManager::instance().bindAssetSource(nullptr);
             ownsRoutes_ = false;
         }
+        customIblResources_.reset();
         renderer_.reset();
         window_.reset();
         assetSource_.reset();

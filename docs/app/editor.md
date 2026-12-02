@@ -90,7 +90,7 @@ Avocado 的基色 PNG 在 GPU 上生成完整 mip 链；Teapot 的共享 1×1 �
 | F / Focus selected | 聚焦选中模型的世界包围体。多选时合并可见选中实体的边界，无模型实体按世界位置计入。聚焦保留相机朝向、FOV 和实体变换 |
 | Reset view | 恢复位置 `(0,0,6)`、默认朝向和投影的相机，不重建实体或改变选择 |
 | View：FXAA | 控制独立视口 LDR FXAA 预览开关（控件 `##fxaa`，默认关闭）；仅本会话有效，切换在下一个有效视口帧生效，不产生脏状态或 Undo 记录 |
-| View：Studio IBL | 控制固定棚拍 PBR IBL 预览开关（控件 `##ibl`，默认关闭）；首次开启按需经 `FloatTextureResource` 加载 `ibl/studio_{irradiance,prefiltered,brdf_lut}.ktx` 并按 Renderer 会话共享，不产生脏状态或 Undo 记录 |
+| Properties → View → IBL | PBR 环境光照预览开关（`##ibl`），默认关闭，使用当前场景选择的环境，属于会话状态 |
 | View → Material 面板 | 可停靠材质检查器，跟随选中实体并按源模型材质槽选择；只读展示当前槽位源材质的 `Alpha`（`Opaque` / `Mask (cutoff)` / `Blend (baseAlpha)`）、`Double-sided` 与 `Emissive` 状态，支持编辑 PBR 材质的基色染色、粗糙度与金属度（各自独立支持 `Texture x Factor` 与 `Fixed value` 模式）及单槽/全部重置；连续拖动折叠为 1 步 Undo，源 Unlit 保持导入行为，更换模型自动清理覆盖，随场景 JSON 1.2 保存并在打开时重建 GPU 引用（覆盖完整继承源材质透明度、双面和自发光属性） |
 | View：性能统计 | 显示 `CPU frame`（主循环 `FrameTime::delta`，毫秒）、`GPU viewport`（最近完成视口帧 GPU 总耗时，毫秒）、`Scene draws`（主场景绘制项数）与 `Shadow draws`（阴影绘制项数，关闭时为 0）；首帧等待完成样本显示 `--`，队列不支持时间戳时 GPU 耗时显示 `Unavailable` |
 | Background | 修改背景颜色（调色盘或面板改动合并为单步 Undo） |
@@ -218,7 +218,9 @@ Camera 与实体状态提取场景并合成 UI。视口关闭、折叠或没有�
 
 `Properties → View` 中的 `FXAA`（`##fxaa`）经 `EditorApp::fxaaEnabled()`（由 `AppSession` 持有）控制独立视口的固定质量 LDR FXAA，默认关闭。颜色处理顺序为线性 HDR 主场景（含可选天空盒与 3D 调试辅助线）→ 可选 HDR Bloom → 显示 Pass（曝光、`Off` / `Reinhard` / `ACES Filmic` 色调映射与 sRGB 编码）→ 可选 FXAA → ImGui（界面、文字、选中框与 Gizmo）；开关在 UI 阶段切换，本帧布局、图像注册与提交继续共用 `SceneOutput` 内已记录的状态，改动从下一有效视口帧生效。首次在有效视口帧启用时，按需经 `ShaderResource` 路由加载并准备 `shaders/fxaa.frag.spv`（关闭状态及 Demo 不加载），随即释放 CPU 持有；切换不改变场景文件、脏状态或历史栈。
 
-`Properties → View` 同时提供 `Studio IBL`（`##ibl`）会话预览开关，经 `EditorApp::iblEnabled()`（由 `AppSession` 持有，默认关闭）控制 PBR 材质是否启用固定棚拍 IBL（见 `assets/ibl/SOURCE.md`）；首次启用时按需经 `TextureLoader` 加载 `FloatTextureResource` 并由 `Renderer::prepareIblResources` 安装为会话共享绑定，随即释放 CPU 持有，关闭时不加载相关资产且不改变场景文件、脏状态或历史栈。
+`Properties → View → IBL`（`##ibl`）控制 PBR 环境光照预览。启用 IBL 或场景 `Skybox` 时，应用按需加载所选环境。`Environment (HDRI)` 列出 Assets 当前目录的 `.hdr` 文件，`Restore studio` 清空场景路径并选择内置棚拍环境。自定义环境读取或预计算失败时使用棚拍环境，同一路径持续选中期间只尝试一次。环境路径和 SSAO 参数保存到场景，可撤销和重做。
+
+聚光灯的 `Cast shadow` 随场景保存，按灯光列表顺序最多四盏有效聚光灯投射阴影。`Spot shadow size` 提供 `256`、`512`、`1024`、`2048` 四档分辨率，作为会话预览参数。
 
 `Properties → View` 同时展示由 `AppSession::lastFrameTime()` 与 `Renderer::lastViewportStats()` 提供的四项会话诊断指标：`CPU frame` 取主循环最近一帧 `FrameTime::delta`（毫秒）；`GPU viewport`、`Scene draws` 与 `Shadow draws` 来自同一份最近已完成的离屏视口帧槽样本（从可选阴影深度 Pass 前到显示 Pass 或 FXAA 结束，止于 ImGui 合成之前）。首帧样本未完成前显示 `--`；图形队列不支持时间戳时 `GPU viewport` 显示 `Unavailable`，`CPU frame` 与绘制项数仍正常更新。
 
@@ -264,6 +266,6 @@ Editor 接收深度偏移默认 0.003（控件范围 `[0, 0.01]`），法线偏�
 阴影预览参数均不写入场景 JSON、`SceneDescription` 或 `incubator.json`；打开或重新加载场景保留当前预览开关与参数，光线方向取新 Scene 的原始 Lighting，不另存第二份方向。
 
 首次存在有效独立视口且启用阴影时，会话经 ShaderResource 路由加载 `shadow.vert.spv` 及 `shadow_mask.vert.spv`、`shadow_mask.frag.spv`，
-准备成功即释放 CPU Resource；同样地，首次开启 `Properties → View → Studio IBL` 或在场景 Display 中开启 `Skybox` 时均按需加载固定棚拍 IBL 资源（`ibl/studio_{irradiance,prefiltered,brdf_lut}.ktx`），开启 `Skybox` 与 `Bloom` 时按需准备对应生产 Shader，失败报告 RENDER 并关闭会话。关闭或最小化视口不准备额外深度资源；
+准备成功即释放 CPU Resource。IBL 和天空盒共享当前场景环境与棚拍 BRDF LUT。`Skybox`、`Bloom` 与 `SSAO` 按需准备对应 Shader。关闭或最小化视口不准备额外深度资源；
 恢复、调整视口及场景文件切换复用已准备的 Shader、帧槽阴影图和模型缓存。
 无布局回调的原直接绘制消费者默认不启用阴影，显式启用仍按 Renderer 约定被拒绝。

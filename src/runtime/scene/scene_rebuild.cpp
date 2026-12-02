@@ -17,7 +17,7 @@ namespace Incubator::Scene
                 Error::Code::CONFIG,
                 fmt::format("entities[{}].parent: {}", hierarchyError->entityIndex, hierarchyError->reason));
         if (!description.valid())
-            throw Error::Exception(Error::Code::CONFIG, "Invalid scene lighting, display, clearColor or entity name");
+            throw Error::Exception(Error::Code::CONFIG, "Invalid scene lighting, display, environment path or other value");
         for (const auto& entity : description.entities)
         {
             if (!entity.model)
@@ -40,6 +40,7 @@ namespace Incubator::Scene
         scene->setCamera(description.camera);
         scene->setLighting(description.lighting);
         scene->setDisplay(description.display);
+        scene->setEnvironmentPath(description.environmentPath);
         std::vector<EntityId> createdIds;
         createdIds.reserve(description.entities.size());
         for (const auto& entity : description.entities)

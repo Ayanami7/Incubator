@@ -103,7 +103,7 @@ namespace
         };
         check(replace("\"version\": 1", "\"version\": 2"), "version");
         check(replace("\"version\": 1", "\"version\": 1.0"), "version");
-        check(replace("\"minorVersion\": 1", "\"minorVersion\": 4"), "minorVersion");
+        check(replace("\"minorVersion\": 1", "\"minorVersion\": 5"), "minorVersion");
         check(replace("\"minorVersion\": 1", "\"minorVersion\": -1"), "minorVersion");
         check(replace("\"minorVersion\": 1", "\"minorVersion\": 1.0"), "minorVersion");
         check(replace("\"visible\": false", "\"visible\": 0"), "visible");
@@ -564,6 +564,77 @@ namespace
         invalidDesc.entities[1].materialOverrides.push_back({0u});
         EXPECT_FALSE(invalidDesc.valid());
         EXPECT_THROW((void)Scene::encodeScene(invalidDesc), Error::Exception);
+    }
+
+    TEST(SceneFileTest, SceneVersion14UsesOnlyNewFieldsAndValidatesRoundTrip)
+    {
+        const auto isVersion = [](const std::string& json, int minor) {
+            return json.find("\"minorVersion\": " + std::to_string(minor)) != std::string::npos;
+        };
+        auto d = sample();
+        const auto old11 = Scene::encodeScene(d);
+        EXPECT_TRUE(isVersion(old11, 1));
+        EXPECT_TRUE(Scene::decodeScene(old11).environmentPath.empty());
+        d.entities[0].materialOverrides.push_back({0u, {0.8f, 0.5f, 0.3f}});
+        EXPECT_TRUE(isVersion(Scene::encodeScene(d), 2));
+        Render::LocalLight spot;
+        spot.type = Render::LocalLightType::Spot;
+        d.lighting.localLights = {spot};
+        const auto old13 = Scene::encodeScene(d);
+        EXPECT_TRUE(isVersion(old13, 3));
+        const auto restored13 = Scene::decodeScene(old13);
+        EXPECT_FALSE(restored13.lighting.localLights[0].castShadow);
+        EXPECT_EQ(restored13.display, d.display);
+
+        const auto expectRoundTrip = [&](const Scene::SceneDescription& input) {
+            const auto json = Scene::encodeScene(input);
+            EXPECT_TRUE(isVersion(json, 4));
+            const auto output = Scene::decodeScene(json);
+            compare(input, output);
+            EXPECT_EQ(output.environmentPath, input.environmentPath);
+            return json;
+        };
+        auto pathOnly = d;
+        pathOnly.environmentPath = "environments/夜景.hdr";
+        expectRoundTrip(pathOnly);
+        auto settingsOnly = d;
+        settingsOnly.display.ssaoBias = 0.125f;
+        expectRoundTrip(settingsOnly);
+        d.lighting.localLights[0].castShadow = true;
+        expectRoundTrip(d);
+
+        d.environmentPath = pathOnly.environmentPath;
+        d.display.ssaoEnabled = true;
+        d.display.ssaoRadius = 1.5f;
+        d.display.ssaoBias = 0.125f;
+        d.display.ssaoIntensity = 2.5f;
+        const auto json = expectRoundTrip(d);
+        const auto reject = [&](std::string_view field, std::string_view input, std::string_view replacement) {
+            auto invalid = json;
+            const auto at = invalid.find(input);
+            ASSERT_NE(at, std::string::npos);
+            invalid.replace(at, input.size(), replacement);
+            try
+            {
+                (void)Scene::decodeScene(invalid);
+                FAIL() << "Invalid scene 1.4 was accepted";
+            }
+            catch (const Error::Exception& ex)
+            {
+                EXPECT_EQ(ex.code(), Error::Code::IO);
+                EXPECT_NE(ex.message().find(field), std::string::npos);
+            }
+        };
+        reject("display.environmentPath", "\"environments/夜景.hdr\"", "\"../outside.hdr\"");
+        reject("display.environmentPath", "\"environments/夜景.hdr\"", "\"E:/outside.hdr\"");
+        reject("display.environmentPath", "\"environments/夜景.hdr\"", "true");
+        reject("display.ssaoEnabled", "\"ssaoEnabled\": true", "\"ssaoEnabled\": 1");
+        reject("display", "\"ssaoRadius\": 1.5", "\"ssaoRadius\": 5.1");
+        reject("display", "\"ssaoBias\": 0.125", "\"ssaoBias\": -0.1");
+        reject("display", "\"ssaoIntensity\": 2.5", "\"ssaoIntensity\": 4.1");
+        reject("castShadow", "\"castShadow\": true", "\"castShadow\": 1");
+        d.environmentPath = "/outside.hdr";
+        EXPECT_THROW(Scene::encodeScene(d), Error::Exception);
     }
 
     TEST(SceneFileTest, SceneVersion13LocalLightsAndPostprocessRoundTripAndValidation)

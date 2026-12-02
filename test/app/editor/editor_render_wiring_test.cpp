@@ -1,6 +1,7 @@
 #include "editor_test_fixture.h"
 
 #include "app/editor/viewport_screenshot.h"
+#include "support/hdr_fixture.h"
 
 namespace
 {
@@ -467,8 +468,9 @@ namespace
                      switch (step)
                      {
                          case 0:
-                             // 确保 Properties 滚动到底部使 Scene settings 显示控件可见。
-                             propWin->Scroll.y = propWin->ScrollMax.y;
+                             // 将色调映射与曝光滚入视区，保留面板末尾的 HDRI 和 SSAO 设置所占空间。
+                             propWin->Scroll.y =
+                                 std::max(0.0f, propWin->ScrollMax.y - 6.0f * ImGui::GetFrameHeightWithSpacing());
                              ++step;
                              break;
                          case 1: {
@@ -927,6 +929,93 @@ namespace
                  [&](auto& app) { editor.controller().requestClose(app); }});
             EXPECT_TRUE(done);
         }
+        cleanValidation();
+    }
+
+    TEST_F(EditorRenderWiringTest, CustomHdriSwitchesSkyboxAndMissingEnvironmentFallsBackOnce)
+    {
+        copyShowcaseModels();
+        constexpr std::string_view custom = "warm.hdr";
+        constexpr std::string_view missing = "missing-environment.hdr";
+        const auto bytes = makeHdrFixture({192, 0, 0, 128}, {192, 0, 0, 128});
+        {
+            std::ofstream out("assets/warm.hdr", std::ios::binary);
+            out.write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
+            ASSERT_TRUE(out.good());
+        }
+        std::ostringstream logs;
+        auto sink = std::make_shared<spdlog::sinks::ostream_sink_mt>(logs);
+        sink->set_pattern("%n|%l|%v");
+        Log::Registry::addSink(sink);
+        {
+            Editor::EditorApp session(options(false, 1024, 768));
+            Editor::EditorScene editor;
+            std::vector<uint8_t> studio;
+            Render::FrameExtent studioExtent{};
+            int frames = 0;
+            int step = 0;
+            session.run(
+                {[&](auto& app) {
+                     editor.initialize(app, "assets/scenes/mixed.json");
+                     app.scene().clear();
+                     editor.debugOptions() = {false, false, false, false, false};
+                     auto display = app.scene().display();
+                     display.skyboxEnabled = true;
+                     display.toneMapping = Render::ToneMappingMode::Off;
+                     app.scene().setDisplay(display);
+                     EXPECT_FALSE(app.iblEnabled());
+                 },
+                 [&](auto& app, const auto&) {
+                     if (++frames > 50)
+                     {
+                         ADD_FAILURE() << "HDRI transition timed out at step " << step;
+                         app.requestExit();
+                         return;
+                     }
+                     // 等待默认停靠布局生效，再捕获稳态天空盒基线。
+                     if (frames < 5)
+                         return;
+                     const auto pixels = app.renderer().captureLastSceneViewport();
+                     if (!pixels)
+                         return;
+                     if (step == 0)
+                     {
+                         studio = pixels->rgba8;
+                         studioExtent = pixels->extent;
+                         EXPECT_TRUE(editor.controller().setEnvironmentPath(app, custom));
+                     }
+                     else if (step == 1)
+                     {
+                         ASSERT_FALSE(pixels->rgba8.empty());
+                         EXPECT_GT(pixels->rgba8[0], 215u);
+                         EXPECT_EQ(pixels->rgba8[1], 0u);
+                         EXPECT_EQ(pixels->rgba8[2], 0u);
+                         EXPECT_NE(pixels->rgba8, studio);
+                         EXPECT_TRUE(editor.controller().setEnvironmentPath(app, missing));
+                     }
+                     else
+                     {
+                         EXPECT_EQ(pixels->extent, studioExtent);
+                         EXPECT_EQ(pixels->rgba8, studio);
+                         EXPECT_EQ(app.scene().environmentPath(), missing);
+                         if (step == 5)
+                             app.requestExit();
+                     }
+                     ++step;
+                 },
+                 [&](auto& app) { editor.ui(app); },
+                 [&](auto& app) { editor.controller().cancelInteraction(app); },
+                 [&](auto& app, auto extent, const auto& input) { editor.input(app, extent, input); },
+                 [&](auto& app) { editor.layout(app); },
+                 [&](auto& app) { editor.controller().requestClose(app); }});
+            EXPECT_EQ(step, 6);
+        }
+        Log::Registry::removeSink(sink);
+        const auto messages = logs.str();
+        const auto marker = "resource|error|load: loader threw: '" + std::string(missing) + "'";
+        const auto first = messages.find(marker);
+        ASSERT_NE(first, std::string::npos);
+        EXPECT_EQ(messages.find(marker, first + marker.size()), std::string::npos);
         cleanValidation();
     }
 

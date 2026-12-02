@@ -586,6 +586,19 @@ namespace Incubator::Editor
         return setDisplay(app.scene(), app.clearColor(), display);
     }
 
+    bool EditorController::setEnvironmentPath(Scene::Scene& scene, std::array<float, 4>& clearColor,
+                                              std::string_view path)
+    {
+        cancelGizmoDrag(scene, clearColor);
+        commitPanelTransactions(scene, clearColor);
+        return operations_.setEnvironmentPath(scene, clearColor, path);
+    }
+
+    bool EditorController::setEnvironmentPath(EditorApp& app, std::string_view path)
+    {
+        return setEnvironmentPath(app.scene(), app.clearColor(), path);
+    }
+
     bool EditorController::setLighting(Scene::Scene& scene, std::array<float, 4>& clearColor,
                                        Render::Lighting lighting)
     {

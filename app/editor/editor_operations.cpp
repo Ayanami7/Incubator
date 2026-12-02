@@ -43,11 +43,12 @@ namespace Incubator::Editor
 
         bool sameSnapshotState(const std::vector<Scene::Entity>& beforeEntities, const Render::Lighting& beforeLighting,
                                const Render::DisplaySettings& beforeDisplay,
+                               std::string_view beforeEnvironmentPath,
                                const std::array<float, 4>& beforeClearColor, const Scene::Scene& scene,
                                const std::array<float, 4>& clearColor)
         {
             if (!(beforeLighting == scene.lighting()) || !(beforeDisplay == scene.display()) ||
-                beforeClearColor != clearColor)
+                beforeEnvironmentPath != scene.environmentPath() || beforeClearColor != clearColor)
                 return false;
             const auto entities = scene.entities();
             if (beforeEntities.size() != entities.size())
@@ -67,7 +68,7 @@ namespace Incubator::Editor
     {
         const auto entities = scene.entities();
         return {std::vector<Scene::Entity>(entities.begin(), entities.end()), scene.lighting(), scene.display(),
-                clearColor, selection_, revision};
+                scene.environmentPath(), clearColor, selection_, revision};
     }
 
     void EditorOperations::pushUndoSnapshot(HistorySnapshot before)
@@ -91,6 +92,7 @@ namespace Incubator::Editor
         scene.restoreEntities(snapshot.entities);
         scene.setLighting(snapshot.lighting);
         scene.setDisplay(snapshot.display);
+        scene.setEnvironmentPath(snapshot.environmentPath);
         clearColor = snapshot.clearColor;
         selection.pruneMissing(scene);
         selection_ = std::move(selection);
@@ -110,7 +112,8 @@ namespace Incubator::Editor
             return false;
         auto before = std::move(*transaction_);
         transaction_.reset();
-        if (sameSnapshotState(before.entities, before.lighting, before.display, before.clearColor, scene, clearColor))
+        if (sameSnapshotState(before.entities, before.lighting, before.display, before.environmentPath,
+                              before.clearColor, scene, clearColor))
             return false;
         pushUndoSnapshot(std::move(before));
         return true;
@@ -516,6 +519,23 @@ namespace Incubator::Editor
         }
         auto before = captureSnapshot(scene, clearColor, currentRevision_);
         scene.setDisplay(display);
+        pushUndoSnapshot(std::move(before));
+        return true;
+    }
+
+    bool EditorOperations::setEnvironmentPath(Scene::Scene& scene, const std::array<float, 4>& clearColor,
+                                              std::string_view path)
+    {
+        const auto normalized = Scene::normalizeEnvironmentPath(path);
+        if (scene.environmentPath() == normalized)
+            return true;
+        if (transaction_)
+        {
+            scene.setEnvironmentPath(normalized);
+            return true;
+        }
+        auto before = captureSnapshot(scene, clearColor, currentRevision_);
+        scene.setEnvironmentPath(normalized);
         pushUndoSnapshot(std::move(before));
         return true;
     }

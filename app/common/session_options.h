@@ -41,5 +41,8 @@ namespace Incubator::App
         std::array<float, 4> clearColor{0.12f, 0.16f, 0.22f, 1};
         std::string ssaoFragmentShader = "shaders/ssao.frag.spv";
         std::string ssaoBlurFragmentShader = "shaders/ssao_blur.frag.spv";
+        std::string iblEquirectFragmentShader = "shaders/ibl_equirect_to_cube.frag.spv";
+        std::string iblIrradianceFragmentShader = "shaders/ibl_irradiance.frag.spv";
+        std::string iblPrefilterFragmentShader = "shaders/ibl_prefilter.frag.spv";
     };
 }  // namespace Incubator::App

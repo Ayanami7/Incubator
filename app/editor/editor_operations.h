@@ -90,6 +90,7 @@ namespace Incubator::Editor
         bool clear(Scene::Scene& scene, const std::array<float, 4>& clearColor);
         bool setLighting(Scene::Scene& scene, const std::array<float, 4>& clearColor, Render::Lighting lighting);
         bool setDisplay(Scene::Scene& scene, const std::array<float, 4>& clearColor, Render::DisplaySettings display);
+        bool setEnvironmentPath(Scene::Scene& scene, const std::array<float, 4>& clearColor, std::string_view path);
         bool setClearColor(const Scene::Scene& scene, std::array<float, 4>& clearColor,
                            const std::array<float, 4>& newColor);
 
@@ -158,6 +159,7 @@ namespace Incubator::Editor
             std::vector<Scene::Entity> entities;
             Render::Lighting lighting{};
             Render::DisplaySettings display{};
+            std::string environmentPath;
             std::array<float, 4> clearColor{0.12f, 0.16f, 0.22f, 1.0f};
             EditorSelection selection;
             uint64_t revision = 0;

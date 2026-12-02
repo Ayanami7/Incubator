@@ -1,5 +1,8 @@
 #include "runtime/scene/scene.h"
 
+#include "runtime/core/utils/utf8.h"
+#include "runtime/resource/resource_id.h"
+
 #include <algorithm>
 #include <cstdint>
 #include <glm/mat3x3.hpp>
@@ -424,6 +427,28 @@ namespace Incubator::Scene
     const Render::DisplaySettings& Scene::display() const
     {
         return display_;
+    }
+
+    std::string normalizeEnvironmentPath(std::string_view path)
+    {
+        if (path.empty())
+            return {};
+        const auto invalid = [] {
+            throw Error::Exception(Error::Code::CONFIG, "Environment path must be a relative UTF-8 asset path");
+        };
+        if (path.front() == '/' || path.front() == '\\' || path.back() == '/' || path.back() == '\\' ||
+            path.find(':') != std::string_view::npos || path.find('\0') != std::string_view::npos ||
+            !Utils::Utf8::isValid(path))
+            invalid();
+        auto key = Resource::canonicalizeResourceKey(path);
+        if (key.empty() || key == ".")
+            invalid();
+        return key;
+    }
+
+    void Scene::setEnvironmentPath(std::string_view path)
+    {
+        environmentPath_ = normalizeEnvironmentPath(path);
     }
 
     void Scene::setDisplay(Render::DisplaySettings display)

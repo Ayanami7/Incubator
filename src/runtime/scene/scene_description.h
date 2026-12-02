@@ -46,6 +46,7 @@ namespace Incubator::Scene
         Render::Lighting lighting;
         Render::DisplaySettings display;
         std::array<float, 4> clearColor{0.12f, 0.16f, 0.22f, 1.0f};
+        std::string environmentPath;
 
         /// @brief 检查可直接修改的光照、背景及实体名称。
         bool valid() const noexcept;

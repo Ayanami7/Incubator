@@ -15,6 +15,7 @@
 #include "runtime/core/utils/utf8.h"
 #include "runtime/platform/fileio/fileio.h"
 #include "runtime/scene/entity.h"
+#include "runtime/scene/scene.h"
 
 namespace Incubator::Scene
 {
@@ -185,7 +186,12 @@ namespace Incubator::Scene
             d.display.bloomEnabled != defaultDisplay.bloomEnabled ||
             d.display.bloomThreshold != defaultDisplay.bloomThreshold ||
             d.display.bloomIntensity != defaultDisplay.bloomIntensity;
-        const int minorVersion = hasV13Features ? 3 : (hasMaterialOverrides ? 2 : 1);
+        const bool hasV14Features = !d.environmentPath.empty() || d.display.ssaoEnabled ||
+                                    d.display.ssaoRadius != defaultDisplay.ssaoRadius ||
+                                    d.display.ssaoBias != defaultDisplay.ssaoBias ||
+                                    d.display.ssaoIntensity != defaultDisplay.ssaoIntensity ||
+                                    std::ranges::any_of(d.lighting.localLights, &Render::LocalLight::castShadow);
+        const int minorVersion = hasV14Features ? 4 : (hasV13Features ? 3 : (hasMaterialOverrides ? 2 : 1));
         rapidjson::StringBuffer buffer;
         Writer w(buffer);
         w.StartObject();
@@ -329,6 +335,11 @@ namespace Incubator::Scene
                 w.Double(light.innerConeAngle);
                 key(w, "outerConeAngle");
                 w.Double(light.outerConeAngle);
+                if (minorVersion >= 4)
+                {
+                    key(w, "castShadow");
+                    w.Bool(light.castShadow);
+                }
                 w.EndObject();
             }
             w.EndArray();
@@ -352,6 +363,19 @@ namespace Incubator::Scene
             w.Double(d.display.bloomThreshold);
             key(w, "bloomIntensity");
             w.Double(d.display.bloomIntensity);
+        }
+        if (minorVersion >= 4)
+        {
+            key(w, "environmentPath");
+            text(w, d.environmentPath);
+            key(w, "ssaoEnabled");
+            w.Bool(d.display.ssaoEnabled);
+            key(w, "ssaoRadius");
+            w.Double(d.display.ssaoRadius);
+            key(w, "ssaoBias");
+            w.Double(d.display.ssaoBias);
+            key(w, "ssaoIntensity");
+            w.Double(d.display.ssaoIntensity);
         }
         w.EndObject();
         key(w, "clearColor");
@@ -380,8 +404,8 @@ namespace Incubator::Scene
         int minorVersion = 0;
         if (const auto minorIt = doc.FindMember("minorVersion"); minorIt != doc.MemberEnd())
         {
-            if (!minorIt->value.IsInt() || minorIt->value.GetInt() < 0 || minorIt->value.GetInt() > 3)
-                fail("minorVersion", "expected integer 0, 1, 2 or 3");
+            if (!minorIt->value.IsInt() || minorIt->value.GetInt() < 0 || minorIt->value.GetInt() > 4)
+                fail("minorVersion", "expected integer in [0, 4]");
             minorVersion = minorIt->value.GetInt();
         }
         const auto& entities = member(doc, "entities", "root");
@@ -515,6 +539,9 @@ namespace Incubator::Scene
                     light.range = number(member(li, "range", lp), lp + ".range");
                     light.innerConeAngle = number(member(li, "innerConeAngle", lp), lp + ".innerConeAngle");
                     light.outerConeAngle = number(member(li, "outerConeAngle", lp), lp + ".outerConeAngle");
+                    if (minorVersion >= 4)
+                        if (const auto cast = li.FindMember("castShadow"); cast != li.MemberEnd())
+                            light.castShadow = boolean(cast->value, lp + ".castShadow");
                     if (!light.valid())
                         fail(lp, "invalid local light parameters");
                     result.lighting.localLights.push_back(light);
@@ -547,13 +574,28 @@ namespace Incubator::Scene
                                                 {{"off", Render::ToneMappingMode::Off},
                                                  {"reinhard", Render::ToneMappingMode::Reinhard}});
         }
+        if (minorVersion >= 4)
+        {
+            if (const auto path = disp.FindMember("environmentPath"); path != disp.MemberEnd())
+                result.environmentPath = checked("display.environmentPath", [&] {
+                    return normalizeEnvironmentPath(str(path->value, "display.environmentPath"));
+                });
+            if (const auto enabled = disp.FindMember("ssaoEnabled"); enabled != disp.MemberEnd())
+                result.display.ssaoEnabled = boolean(enabled->value, "display.ssaoEnabled");
+            if (const auto radius = disp.FindMember("ssaoRadius"); radius != disp.MemberEnd())
+                result.display.ssaoRadius = number(radius->value, "display.ssaoRadius");
+            if (const auto bias = disp.FindMember("ssaoBias"); bias != disp.MemberEnd())
+                result.display.ssaoBias = number(bias->value, "display.ssaoBias");
+            if (const auto intensity = disp.FindMember("ssaoIntensity"); intensity != disp.MemberEnd())
+                result.display.ssaoIntensity = number(intensity->value, "display.ssaoIntensity");
+        }
         result.display.exposureEv = number(member(disp, "exposureEv", "display"), "display.exposureEv");
         if (!std::isfinite(result.display.exposureEv) ||
             result.display.exposureEv < -Render::DisplaySettings::MAX_EXPOSURE_EV ||
             result.display.exposureEv > Render::DisplaySettings::MAX_EXPOSURE_EV)
             fail("display.exposureEv", "must be in [-8, 8]");
         if (!result.display.valid())
-            fail("display", "invalid bloom or display settings");
+            fail("display", "invalid Bloom or SSAO settings");
         result.clearColor = array<4>(member(doc, "clearColor", "root"), "clearColor");
         if (!result.valid())
             fail("clearColor", "values must be in [0, 1]");

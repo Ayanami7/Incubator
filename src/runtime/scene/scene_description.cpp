@@ -51,6 +51,15 @@ namespace Incubator::Scene
 
     bool SceneDescription::valid() const noexcept
     {
+        try
+        {
+            if (normalizeEnvironmentPath(environmentPath) != environmentPath)
+                return false;
+        }
+        catch (const Error::Exception&)
+        {
+            return false;
+        }
         const auto validEntity = [](const EntityDescription& entity) {
             if (!validEntityName(entity.name))
                 return false;
@@ -80,6 +89,7 @@ namespace Incubator::Scene
         result.camera = scene.camera();
         result.lighting = scene.lighting();
         result.display = scene.display();
+        result.environmentPath = scene.environmentPath();
         result.clearColor = clearColor;
         if (!result.valid())
             throw Error::Exception(Error::Code::CONFIG, "Scene background must contain finite values in [0, 1]");

@@ -784,6 +784,45 @@ namespace
         EXPECT_EQ(scene.find(child)->transform.position(), glm::vec3(1.0f, 0.0f, 0.0f));
     }
 
+    TEST(EditorControllerTest, EnvironmentSsaoAndSpotShadowChangesRoundTripThroughHistory)
+    {
+        Scene::Scene scene;
+        std::array<float, 4> clearColor{0.1f, 0.1f, 0.1f, 1.0f};
+        Editor::EditorController controller;
+        auto lighting = scene.lighting();
+        lighting.localLights.emplace_back().type = Render::LocalLightType::Spot;
+        scene.setLighting(lighting);
+        auto io = FileIO::createPlatformFileIO();
+        const auto saved = "cpu-scene14-history.json";
+        ASSERT_TRUE(controller.operations().save(*io, scene, clearColor, saved));
+        ASSERT_TRUE(controller.setEnvironmentPath(scene, clearColor, "Sky/./STUDIO.HDR"));
+        EXPECT_TRUE(controller.isDirty());
+        EXPECT_EQ(scene.environmentPath(), "sky/studio.hdr");
+        auto display = scene.display();
+        display.ssaoEnabled = true;
+        display.ssaoRadius = 1.0f;
+        display.ssaoBias = 0.05f;
+        display.ssaoIntensity = 2.0f;
+        ASSERT_TRUE(controller.setDisplay(scene, clearColor, display));
+        lighting.localLights[0].castShadow = true;
+        ASSERT_TRUE(controller.setLighting(scene, clearColor, lighting));
+        ASSERT_TRUE(controller.undo(scene, clearColor));
+        EXPECT_FALSE(scene.lighting().localLights[0].castShadow);
+        ASSERT_TRUE(controller.undo(scene, clearColor));
+        EXPECT_EQ(scene.display(), Render::DisplaySettings{});
+        ASSERT_TRUE(controller.undo(scene, clearColor));
+        EXPECT_FALSE(controller.isDirty());
+        EXPECT_TRUE(scene.environmentPath().empty());
+        ASSERT_TRUE(controller.redo(scene, clearColor));
+        ASSERT_TRUE(controller.redo(scene, clearColor));
+        ASSERT_TRUE(controller.redo(scene, clearColor));
+        EXPECT_TRUE(controller.isDirty());
+        EXPECT_EQ(scene.lighting(), lighting);
+        EXPECT_EQ(scene.display(), display);
+        EXPECT_EQ(scene.environmentPath(), "sky/studio.hdr");
+        std::filesystem::remove(saved);
+    }
+
     TEST(EditorControllerTest, LocalLightsAddEditRemoveUndoRedoAndPngWriteValidation)
     {
         Scene::Scene scene;

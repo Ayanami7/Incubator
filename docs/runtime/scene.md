@@ -87,7 +87,7 @@ Scene 只暴露只读实体视图，状态修改通过其 ID 接口，输入 Tra
 ## 场景 JSON 文件
 
 `runtime/scene/scene_file.h` 提供 `encodeScene`、`decodeScene` 以及显式接收 FileIO 的
-`readScene` / `writeScene`。文本为 UTF-8、无 BOM 的 JSON，按实际使用特性自动选择写出版本号：仅包含层级字段时写出 **1.1**，含实体材质覆盖且未使用多光源或 1.3 显示项时写出 **1.2**，使用 `lighting.localLights` 或 `1.3` 显示特性（`ACES`、`skyboxEnabled`、`bloomEnabled`、非默认 `bloomThreshold`/`bloomIntensity`）时写出 **1.3**；同时兼容读取平铺 **1.0**（省略 `minorVersion` 或为 `0`，全部实体视为根且无覆盖）、**1.1**、**1.2** 与 **1.3**。
+`readScene` / `writeScene`。文本为 UTF-8、无 BOM 的 JSON，按使用的特性写出最低版本。层级写出 **1.1**，材质覆盖需要 **1.2**，局部光源、ACES、天空盒或非默认 Bloom 设置需要 **1.3**。自定义环境路径、非默认 SSAO 设置或开启局部光源投影需要 **1.4**（`"version": 1, "minorVersion": 4`）。读取兼容 **1.0–1.4**。1.0 省略 `minorVersion` 或置为 `0` 时，全部实体视为根且无材质覆盖。
 
 ```json
 {
@@ -112,6 +112,8 @@ Scene 只暴露只读实体视图，状态修改通过其 ID 接口，输入 Tra
 ```
 
 `1.3` 版本在 `lighting` 下增加 `localLights` 数组（`type` 为 `"point"`/`"spot"`，含 `enabled`、`position`、`direction`、`color`、`intensity`、`range`、`innerConeAngle`、`outerConeAngle`），在 `display` 下支持 `toneMapping: "aces"` 以及 `skyboxEnabled`、`bloomEnabled`、`bloomThreshold`、`bloomIntensity`。JSON v1 的 `name` 为可选字符串，旧文件缺省时为空；新文件保存所有实体的名称。非字符串、非法 UTF-8 或内嵌 NUL 会导致读取失败。
+
+`1.4` 在 `display` 下增加 `environmentPath`、`ssaoEnabled`、`ssaoRadius`、`ssaoBias` 和 `ssaoIntensity`，在 `lighting.localLights[]` 下增加布尔值 `castShadow`。缺省值分别为空串、`false`、`0.5`、`0.025`、`1.0` 和 `false`，旧版本读取时采用这些值。场景环境路径按资产根内的相对 UTF-8 虚拟路径规范化，空串选择内置棚拍环境。SSAO 半径、偏移和强度分别限于 `[0.05, 5]`、`[0, 0.5]` 和 `[0, 4]`。
 
 字段在对应版本契约下校验，`model` 可为 `null`；四元数顺序为 xyzw，FOV 使用弧度。枚举区分大小写：
 `mipMode` 为 `baseLevel/fullChain`，min/mag 过滤为 `nearest/linear`，mip 过滤为

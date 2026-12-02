@@ -3,6 +3,7 @@
 #include <array>
 #include <functional>
 #include <memory>
+#include <optional>
 #include <span>
 #include <string>
 #include <utility>
@@ -170,6 +171,7 @@ namespace Incubator::App
         void ensureDebugLineResources();
         void ensureOutlineResources();
         void ensureFrameResources(const Scene::SceneFrame& frame, bool hasLayout);
+        void ensureEnvironment(std::string_view path);
         void close() noexcept;
 
         struct PreparedResources
@@ -177,6 +179,7 @@ namespace Incubator::App
             bool shadow = false;
             bool fxaa = false;
             bool ibl = false;
+            bool iblPrecompute = false;
             bool skybox = false;
             bool bloom = false;
             bool ssao = false;
@@ -190,6 +193,12 @@ namespace Incubator::App
         std::unique_ptr<Resource::AssetSource> assetSource_;
         std::unique_ptr<Window::Window> window_;
         std::unique_ptr<Render::Renderer> renderer_;
+        Render::Texture studioIrradiance_;
+        Render::Texture studioPrefiltered_;
+        Render::Texture brdfLut_;
+        Render::GpuResources customIblResources_;
+        std::string activeEnvironmentPath_;
+        std::optional<std::string> requestedEnvironmentPath_;
         std::unique_ptr<Scene::Scene> scene_;
         std::array<float, 4> clearColor_;
         Render::ShadowSettings shadowSettings_{};

@@ -19,6 +19,26 @@ namespace
     using Incubator::Scene::Scene;
     using Incubator::Scene::Transform;
 
+    TEST(SceneTest, EnvironmentPathNormalizesAndSurvivesCaptureAndRebuild)
+    {
+        Scene scene;
+        scene.setEnvironmentPath("Environments/./夜景.HDR");
+        EXPECT_EQ(scene.environmentPath(), "environments/夜景.hdr");
+        for (const std::string_view invalid : {"../a.hdr", "x/../../a.hdr", "/a.hdr", "C:a.hdr", "C:/a.hdr",
+                                               "\\\\server\\a.hdr", "env.hdr/", ".", "\xff"})
+        {
+            EXPECT_THROW(scene.setEnvironmentPath(invalid), Incubator::Error::Exception);
+            EXPECT_EQ(scene.environmentPath(), "environments/夜景.hdr");
+        }
+        const auto snapshot = Incubator::Scene::captureScene(scene, {0, 0, 0, 1});
+        ASSERT_TRUE(snapshot.valid());
+        EXPECT_EQ(snapshot.environmentPath, scene.environmentPath());
+        const auto rebuilt = Incubator::Scene::rebuildScene(snapshot, {});
+        EXPECT_EQ(rebuilt.scene->environmentPath(), scene.environmentPath());
+        scene.setEnvironmentPath("");
+        EXPECT_TRUE(scene.environmentPath().empty());
+    }
+
     TEST(ScenePickingTest, EmptyOrModelFreeSceneHasNoHit)
     {
         Scene scene;

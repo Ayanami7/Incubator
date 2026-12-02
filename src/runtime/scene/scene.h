@@ -13,6 +13,8 @@
 
 namespace Incubator::Scene
 {
+    /// @brief 规范化相对资产虚拟路径，空串表示内置棚拍环境，路径非法时抛 CONFIG。
+    std::string normalizeEnvironmentPath(std::string_view path);
     /// @brief 由线段查询得到的实体 ID 和 [0, 1] 命中参数；值不持有实体。
     struct PickHit
     {
@@ -112,6 +114,10 @@ namespace Incubator::Scene
         /// @brief 整体替换场景显示设置。
         /// @throws Error::Exception 模式非法或曝光超出 [-8, +8] EV / 非有限时抛出 CONFIG，且不改变原值。
         void setDisplay(Render::DisplaySettings display);
+        /// @brief 返回场景的规范化环境资产路径，空串选择内置棚拍环境。
+        const std::string& environmentPath() const noexcept { return environmentPath_; }
+        /// @brief 设置环境资产路径，按虚拟资源键规范化并拒绝绝对路径及越根路径。
+        void setEnvironmentPath(std::string_view path);
 
     private:
         Entity* findMutable(EntityId id);
@@ -120,5 +126,6 @@ namespace Incubator::Scene
         Camera camera_;
         Render::Lighting lighting_{};
         Render::DisplaySettings display_{};
+        std::string environmentPath_;
     };
 }  // namespace Incubator::Scene
