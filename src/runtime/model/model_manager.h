@@ -30,6 +30,9 @@ namespace Incubator::Model
         /// @brief 复用既有模型或同步准备；失败不安装部分模型，原有缓存保持有效。
         std::shared_ptr<const PreparedModel> resolve(const ModelReference& reference);
 
+        /// @brief 查询已准备的指定变体；未缓存时返回空，不触发加载。
+        std::shared_ptr<const PreparedModel> find(const ModelReference& reference) const;
+
         /// @brief 从磁盘重新准备指定变体，成功后替换缓存或加入新条目。
         /// @throws LoadError 模型或依赖仍有 CPU 载荷，或重新准备失败。
         std::shared_ptr<const PreparedModel> reload(const ModelReference& reference);

@@ -3,6 +3,7 @@ set(TARGET_NAME Editor)
 
 # 编辑工具自身的头文件与源文件。
 set(EDITOR_HEADERS
+    asset_thumbnail_cache.h
     editor_app.h
     editor_controller.h
     editor_log_buffer.h
@@ -17,6 +18,7 @@ set(EDITOR_HEADERS
     workspace.h
 )
 set(EDITOR_SOURCES
+    asset_thumbnail_cache.cpp
     editor_app.cpp
     editor_controller.cpp
     editor_controller_assets.cpp

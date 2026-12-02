@@ -68,11 +68,12 @@ Avocado 的基色 PNG 在 GPU 上生成完整 mip 链；Teapot 的共享 1×1 �
 | Snap / Steps... | 在顶部工具栏开关吸附，使用 `Steps...` 选择平移、旋转和缩放的预设步长或输入自定义值。拖拽时按住 `Ctrl` 临时反转开关 |
 | Name | 编辑选中实体名称，允许重名和空名；连续输入在确认/失焦后折叠为单步历史；名称不影响实体身份或模型缓存 |
 | Objects：New model / Create object | 选择 Avocado 或 Teapot，在画面中央按该模型的创建预设添加共享实体，并选中 |
-| Assets：面包屑导航 / Up / Refresh | 点击面包屑直接跳转，使用 `Up` 返回上级，使用 `Refresh` 重新列出当前目录；列表按 `[DIR]` / `[MODEL]` / `[TEX]` / `[DEP]` 展示 |
+| Assets：面包屑导航 / Up / Refresh | 点击面包屑直接跳转，使用 `Up` 返回上级，使用 `Refresh` 重新列出当前目录并清除缩略图缓存 |
+| Assets：List / Grid | 在列表和 64×64 缩略图网格间切换。支持预览 PNG/JPEG 和 OBJ/glTF/GLB，类型标签在两种视图中均可查看 |
 | Assets：Import... | 从 Windows 文件选择框选取外部 OBJ、glTF 或 GLB，复制主文件与所需依赖并定位到导入项 |
 | Assets：Add | 对 OBJ/glTF/GLB 候选文件按需准备，成功后加入场景并选中 |
-| Assets：Reload | 从磁盘重新读取指定模型及所需贴图，同步更新已缓存变体、场景实体和 Undo/Redo 快照 |
-| Assets：Clear unused models | 显式移出没有外部模型持有的缓存项；待 Undo/Redo 恢复的历史引用与在途 GPU 资源保持有效，覆盖/淘汰或打开场景清空历史栈后可回收 |
+| Assets：Reload | 从磁盘重新读取指定模型及所需贴图，同步更新已缓存变体、场景实体和 Undo/Redo 快照，并使关联缩略图失效 |
+| Assets：Clear unused models | 移出没有外部模型持有的缓存项并清空缩略图缓存；历史引用与在途 GPU 资源按各自的持有期回收 |
 | File：Save / Save As / Open / Recent Scenes | Save（`Ctrl+S`）写当前文件（无关联时转 Save As）；Recent Scenes 记录最近 8 个打开或保存的场景路径（持久化至独立 `incubator-editor-recent.txt`）；Open 和 Save As 弹窗内置可视化 `.json` 场景文件浏览器（自动扫描 `assets/scenes` 及当前关联目录），同时支持手动输入路径；成功后清除脏标记并清空历史栈 |
 | File：Export Screenshot... | 弹出系统保存对话框并调用 `Renderer::captureLastSceneViewport` 将最近完成的离屏场景图像（含 HDR/阴影/后处理，不含 ImGui 界面）保存为 PNG |
 | 未保存修改确认 | 文档处于脏状态（状态栏显示 `*`）时触发 `Open`、`Clear scene`、`Exit` 或窗口关闭按钮将弹出确认弹窗，支持 `Save`（无关联时衔接 `Save As` 成功再继续，取消则中止原操作）、`Discard` 与 `Cancel` |
@@ -102,6 +103,8 @@ Avocado 的基色 PNG 在 GPU 上生成完整 mip 链；Teapot 的共享 1×1 �
 创建及场景重建共用 Runtime ModelManager；Editor 不再维护单独的模型缓存实现。
 资产列表通过 ResourceManager 获取单层目录，显示根内虚拟路径；不创建递归索引，不进入目录链接。
 PNG/JPEG、bin/mtl 和未知文件分别显示类型，扩展名只代表候选类别，不证明内容可加载。
+缩略图每帧最多尝试生成一个，仅处理当前目录中滚动区域可见的条目。贴图按原比例缩至最长边不超过 128 像素，静态模型按包围盒自动取景并用固定方向光渲染。
+编辑会话最多保留 64 张缩略图，超出容量时淘汰最久未访问的条目。失败项显示 `!`，刷新、清理缓存或重载对应资产后可重试。
 新模型路径不需要加入内置模型表；Assets 的 Add 使用单位 Transform，保持模型原有单位，必要时通过属性缩放或聚焦观察。
 准备选项沿用 FullChain、线性 min/mag/mip 和 Lambert，并随虚拟来源一起保存，不写物理资产根或 GPU 引用。
 加载失败时 Assets 和状态栏显示本次调用的模型路径及具体依赖或解析原因，保留原场景、选择和文件关联；修复文件后再次 Add 即可。

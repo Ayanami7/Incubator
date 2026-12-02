@@ -139,6 +139,9 @@ namespace Incubator::Model
                     throw LoadError(fmt::format("Cannot prepare model '{}': texture '{}': {}", virtualPath, *path,
                                                 textureHolds.back().failure()->reason));
                 textureRequests.push_back({texture, nullptr, colorSpace});
+                auto canonicalPath = Resource::canonicalizeResourceKey(*path);
+                if (std::ranges::find(result->texturePaths_, canonicalPath) == result->texturePaths_.end())
+                    result->texturePaths_.push_back(std::move(canonicalPath));
             }
             return entry->second;
         };

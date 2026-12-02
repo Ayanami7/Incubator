@@ -6,6 +6,7 @@
 #include <vector>
 
 #include "app/common/app_session.h"
+#include "asset_thumbnail_cache.h"
 
 namespace Incubator::Editor
 {
@@ -62,6 +63,11 @@ namespace Incubator::Editor
         Resource::AssetSource& assetSource()
         {
             return session_.assetSource();
+        }
+        /// @brief 获取本次编辑会话的 Assets 缩略图缓存。
+        AssetThumbnailCache& thumbnails() noexcept
+        {
+            return thumbnails_;
         }
         /// @brief 打开外部模型文件选择框，取消时返回空值。
         /// @throws Error::Exception 系统对话框失败时抛出 IO。
@@ -153,6 +159,7 @@ namespace Incubator::Editor
         }
 
     private:
+        AssetThumbnailCache thumbnails_;
         App::AppSession session_;
     };
 }  // namespace Incubator::Editor

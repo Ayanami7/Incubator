@@ -27,8 +27,9 @@ namespace Incubator::Render
     Renderer::Impl::~Impl()
     {
         // 先沿原有关闭路径完成 GPU 工作，再撤销外部组；设备和材质布局此时仍有效。
-        imguiRenderer_.reset();
         scheduler_.reset();
+        uiTextures_.clear();
+        imguiRenderer_.reset();
         for (auto& entry : resourceGroups_)
             if (auto group = entry.lock())
             {
@@ -59,6 +60,8 @@ namespace Incubator::Render
         if (!prepareFrame())
             return std::nullopt;
         imguiRenderer_->beginFrame();
+        // 上一轮 UI 绘制数据已失效，提交过的绑定由相应帧槽继续持有。
+        std::erase_if(uiTextures_, [](const auto& entry) { return entry.second->retired; });
         const auto extent = swapchain_->extent();
         return FrameExtent{extent.width, extent.height};
     }
@@ -248,6 +251,8 @@ namespace Incubator::Render
         if (input.extent != FrameExtent{extent.width, extent.height})
             return;
         const auto draws = resolveDraws(input, inFlightResources, scenePipelines_);
+        if (recordUi)
+            retainUiTextures(inFlightResources);
 
         const uint32_t frameIndex = scheduler_->currentFrameIndex();
         scheduler_->waitForCurrentFrame();
@@ -419,6 +424,8 @@ namespace Incubator::Render
             bindingSet_->setShadowImage(index, shadow ? &shadow->image() : nullptr);
         resources.push_back(target);
         resources.push_back(uniformBuffers_[index]);
+        if (ui)
+            retainUiTextures(resources);
         VkClearColorValue clear{};
         std::copy(clearColor.begin(), clearColor.end(), clear.float32);
         const Vulkan::VulkanDisplayParams displayParams{
@@ -625,6 +632,27 @@ namespace Incubator::Render
         if (!impl_)
             throw Error::Exception(Error::Code::RENDER, "Renderer has been moved from");
         return impl_->sceneImage(output);
+    }
+
+    uint64_t Renderer::registerUiTexture(const Texture& texture)
+    {
+        if (!impl_)
+            throw Error::Exception(Error::Code::RENDER, "Renderer has been moved from");
+        return impl_->registerUiTexture(texture);
+    }
+
+    void Renderer::unregisterUiTexture(uint64_t textureId) noexcept
+    {
+        if (impl_)
+            impl_->unregisterUiTexture(textureId);
+    }
+
+    std::optional<Texture> Renderer::renderThumbnail(GpuResources& resources, const FrameInput& input,
+                                                      const std::array<float, 4>& clearColor, FrameExtent extent)
+    {
+        if (!impl_)
+            throw Error::Exception(Error::Code::RENDER, "Renderer has been moved from");
+        return impl_->renderThumbnail(impl_->checkResources(resources), input, clearColor, extent);
     }
 
     ViewportStats Renderer::lastViewportStats() const noexcept

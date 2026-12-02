@@ -410,8 +410,15 @@ namespace Incubator::App
         }
     }
 
+    void AppSession::setGpuCleanup(std::function<void()> cleanup)
+    {
+        gpuCleanup_ = std::move(cleanup);
+    }
+
     void AppSession::close() noexcept
     {
+        if (auto cleanup = std::move(gpuCleanup_))
+            cleanup();
         debugLineBuilder_ = {};
         selectedEntitiesProvider_ = {};
         debugLines_.clear();

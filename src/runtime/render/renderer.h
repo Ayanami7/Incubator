@@ -205,6 +205,15 @@ namespace Incubator
                                  const std::function<void(void*)>& recordUi = {});
             /// @brief 返回当前槽场景图像的 UI 纹理标识，供 Integration 消费。
             uint64_t sceneImage(const SceneOutput& output);
+            /// @brief 注册本 Renderer 的二维纹理，返回供 ImGui 采样的纹理标识。
+            uint64_t registerUiTexture(const Texture& texture);
+            /// @brief 注销纹理标识。当前帧和在途帧仍可使用已记录的引用。
+            void unregisterUiTexture(uint64_t textureId) noexcept;
+            /// @brief 同步渲染独立的 LDR 缩略图，由调用方的资源组持有。
+            /// @note 使用输入的相机、绘制项、光照、色调映射和曝光；零尺寸返回空值。
+            std::optional<Texture> renderThumbnail(GpuResources& resources, const FrameInput& input,
+                                                   const std::array<float, 4>& clearColor,
+                                                   FrameExtent extent = {128, 128});
             /// @brief 返回最近一次已完成的离屏视口帧统计样本（非等待读取）。
             ViewportStats lastViewportStats() const noexcept;
             /// @brief 显式同步等待并回读最近一次成功提交的离屏视口 LDR 图像（含色调映射与可选 FXAA 结果）。

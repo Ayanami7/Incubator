@@ -85,6 +85,7 @@ namespace Incubator::Editor
         void consolePanel();
 
         EditorController controller_;
+        bool assetsGrid_ = false;
         EditorLogBuffer logBuffer_{512};
         ExternalModelPicker pickExternalModel_;
         ScreenshotPathPicker pickScreenshotPath_;

@@ -23,7 +23,12 @@ namespace Incubator::Editor
     void EditorScene::assets(Editor::EditorApp& app)
     {
         ImGui::SetNextWindowSize({ImGui::GetFontSize() * 22, ImGui::GetFontSize() * 22}, ImGuiCond_FirstUseEver);
-        ImGui::Begin("Assets");
+        if (!ImGui::Begin("Assets"))
+        {
+            ImGui::End();
+            return;
+        }
+        app.thumbnails().beginFrame();
         // 可点击路径面包屑导航栏
         std::string breadcrumbTarget;
         bool hasBreadcrumbTarget = false;
@@ -87,7 +92,15 @@ namespace Incubator::Editor
         }
         ImGui::SameLine();
         if (ImGui::Button("Refresh"))
+        {
+            app.thumbnails().clear();
             controller_.browseDirectory(controller_.assetDirectory());
+        }
+        if (ImGui::RadioButton("List", !assetsGrid_))
+            assetsGrid_ = false;
+        ImGui::SameLine();
+        if (ImGui::RadioButton("Grid", assetsGrid_))
+            assetsGrid_ = true;
         ImGui::Text("Listed: %zu | Cached: %zu", controller_.assetEntries().size(), controller_.cachedModels());
         if (ImGui::IsItemHovered())
             ImGui::SetTooltip(
@@ -95,7 +108,10 @@ namespace Incubator::Editor
                 "Neither count represents CPU loads or live GPU objects.\n"
                 "Submitted frames retain GPU resources until completion.");
         if (ImGui::Button("Clear unused models", {-1, 0}))
+        {
             controller_.collectUnusedModels();
+            app.thumbnails().clear();
+        }
         if (!controller_.assetError().empty())
         {
             ImGui::PushStyleColor(ImGuiCol_Text, EditorTheme::errorColor());
@@ -109,14 +125,117 @@ namespace Incubator::Editor
             ImGui::PopStyleColor();
         }
         std::string enter;
+        const auto drawPreview = [&](const Resource::AssetEntry& entry, float size) {
+            const ImVec2 dimensions{size, size};
+            const bool visible = ImGui::IsRectVisible(dimensions);
+            ImGui::Dummy(dimensions);
+            if (!visible)
+                return;
+            const auto preview = controller_.assetThumbnail(app, entry);
+            const auto min = ImGui::GetItemRectMin(), max = ImGui::GetItemRectMax();
+            auto* draw = ImGui::GetWindowDrawList();
+            draw->AddRectFilled(min, max, ImGui::GetColorU32(ImGuiCol_FrameBg), 3.0f);
+            if (preview.state == AssetThumbnailState::Ready)
+            {
+                const auto extent = preview.extent;
+                const float scale = size / std::max(extent.width, extent.height);
+                const ImVec2 inset{(size - scale * extent.width) / 2, (size - scale * extent.height) / 2};
+                draw->AddImage(static_cast<ImTextureID>(preview.textureId), {min.x + inset.x, min.y + inset.y},
+                               {max.x - inset.x, max.y - inset.y});
+                return;
+            }
+            const bool failed = preview.state == AssetThumbnailState::Failed;
+            const char* symbol = failed ? "!" :
+                                 entry.kind == Resource::AssetKind::Directory ? "/" :
+                                 entry.kind == Resource::AssetKind::Dependency ? "-" : "...";
+            const auto label = ImGui::CalcTextSize(symbol);
+            draw->AddText({min.x + (size - label.x) / 2, min.y + (size - label.y) / 2},
+                          ImGui::GetColorU32(failed ? EditorTheme::errorColor() : EditorTheme::mutedTextColor()),
+                          symbol);
+            if (failed && ImGui::IsItemHovered())
+                ImGui::SetTooltip("Preview failed. Refresh or reload to retry.");
+        };
+        const auto drawName = [&](const Resource::AssetEntry& entry, bool focused) {
+            const char* kind = "File";
+            const char* badge = "[FILE]";
+            ImVec4 badgeColor = EditorTheme::mutedTextColor();
+            if (entry.kind == Resource::AssetKind::Directory)
+            {
+                kind = "Directory";
+                badge = "[DIR]";
+                badgeColor = EditorTheme::badgeDirColor();
+            }
+            else if (entry.kind == Resource::AssetKind::Model)
+            {
+                kind = "Model candidate";
+                badge = "[MODEL]";
+                badgeColor = EditorTheme::badgeModelColor();
+            }
+            else if (entry.kind == Resource::AssetKind::Texture)
+            {
+                kind = "Texture";
+                badge = "[TEX]";
+                badgeColor = EditorTheme::badgeTextureColor();
+            }
+            else if (entry.kind == Resource::AssetKind::Dependency)
+            {
+                kind = "Dependency";
+                badge = "[DEP]";
+            }
+            if (focused && assetsGrid_)
+                ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_HeaderHovered));
+            ImGui::PushStyleColor(ImGuiCol_Text, badgeColor);
+            ImGui::TextUnformatted(badge);
+            ImGui::PopStyleColor();
+            ImGui::SameLine(0.0f, 6.0f);
+            ImGui::TextUnformatted(entry.name.c_str());
+            if (focused && assetsGrid_)
+                ImGui::PopStyleColor();
+            if (focused && revealImported)
+                ImGui::SetScrollHereY();
+            if (ImGui::IsItemHovered())
+                ImGui::SetTooltip("%s\n%s", entry.path.c_str(), kind);
+        };
+        const auto drawActions = [&](const Resource::AssetEntry& entry) {
+            if (entry.kind == Resource::AssetKind::Directory && ImGui::Button("Enter"))
+                enter = entry.path;
+            if (entry.kind == Resource::AssetKind::Model)
+            {
+                if (ImGui::Button("Add"))
+                    controller_.addModel(app, entry.path);
+                ImGui::SameLine();
+                if (ImGui::Button("Reload"))
+                    controller_.reloadAsset(app, entry.path);
+            }
+        };
         const ImGuiTableFlags tableFlags = ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersInnerH |
                                            ImGuiTableFlags_ScrollY | ImGuiTableFlags_SizingStretchProp;
-        if (ImGui::BeginTable("##assets", 2, tableFlags))
+        const auto& style = ImGui::GetStyle();
+        const auto actionsWidth = ImGui::CalcTextSize("Add").x + ImGui::CalcTextSize("Reload").x +
+                                  4 * style.FramePadding.x + style.ItemSpacing.x;
+        if (assetsGrid_)
+        {
+            const auto cardWidth = std::max(120.0f, actionsWidth + 2 * style.CellPadding.x);
+            const auto columns = std::clamp(static_cast<int>(ImGui::GetContentRegionAvail().x / cardWidth), 1, 64);
+            if (ImGui::BeginTable("##asset-grid", columns, ImGuiTableFlags_ScrollY |
+                                                            ImGuiTableFlags_SizingStretchSame |
+                                                            ImGuiTableFlags_BordersInner))
+            {
+                for (const auto& entry : controller_.assetEntries())
+                {
+                    ImGui::TableNextColumn();
+                    ImGui::PushID(entry.path.c_str());
+                    drawPreview(entry, 64.0f);
+                    drawName(entry, entry.path == controller_.focusedAssetPath());
+                    drawActions(entry);
+                    ImGui::PopID();
+                }
+                ImGui::EndTable();
+            }
+        }
+        else if (ImGui::BeginTable("##assets", 2, tableFlags))
         {
             ImGui::TableSetupColumn("Name / type", ImGuiTableColumnFlags_WidthStretch);
-            const auto& style = ImGui::GetStyle();
-            const auto actionsWidth = ImGui::CalcTextSize("Add").x + ImGui::CalcTextSize("Reload").x +
-                                      4 * style.FramePadding.x + style.ItemSpacing.x;
             ImGui::TableSetupColumn("Action", ImGuiTableColumnFlags_WidthFixed, actionsWidth);
             ImGui::TableHeadersRow();
             for (const auto& entry : controller_.assetEntries())
@@ -127,52 +246,11 @@ namespace Incubator::Editor
                 const bool focused = entry.path == controller_.focusedAssetPath();
                 if (focused)
                     ImGui::TableSetBgColor(ImGuiTableBgTarget_RowBg0, ImGui::GetColorU32(ImGuiCol_Header));
-                const char* kind = "File";
-                const char* badge = "[FILE]";
-                ImVec4 badgeColor = EditorTheme::mutedTextColor();
-                if (entry.kind == Resource::AssetKind::Directory)
-                {
-                    kind = "Directory";
-                    badge = "[DIR]";
-                    badgeColor = EditorTheme::badgeDirColor();
-                }
-                else if (entry.kind == Resource::AssetKind::Model)
-                {
-                    kind = "Model candidate";
-                    badge = "[MODEL]";
-                    badgeColor = EditorTheme::badgeModelColor();
-                }
-                else if (entry.kind == Resource::AssetKind::Texture)
-                {
-                    kind = "Texture";
-                    badge = "[TEX]";
-                    badgeColor = EditorTheme::badgeTextureColor();
-                }
-                else if (entry.kind == Resource::AssetKind::Dependency)
-                {
-                    kind = "Dependency";
-                    badge = "[DEP]";
-                }
-                ImGui::PushStyleColor(ImGuiCol_Text, badgeColor);
-                ImGui::TextUnformatted(badge);
-                ImGui::PopStyleColor();
-                ImGui::SameLine(0.0f, 6.0f);
-                ImGui::TextUnformatted(entry.name.c_str());
-                if (focused && revealImported)
-                    ImGui::SetScrollHereY();
-                if (ImGui::IsItemHovered())
-                    ImGui::SetTooltip("%s\n%s", entry.path.c_str(), kind);
+                drawPreview(entry, 24.0f);
+                ImGui::SameLine();
+                drawName(entry, focused);
                 ImGui::TableNextColumn();
-                if (entry.kind == Resource::AssetKind::Directory && ImGui::Button("Enter"))
-                    enter = entry.path;
-                if (entry.kind == Resource::AssetKind::Model)
-                {
-                    if (ImGui::Button("Add"))
-                        controller_.addModel(app, entry.path);
-                    ImGui::SameLine();
-                    if (ImGui::Button("Reload"))
-                        controller_.reloadAsset(app, entry.path);
-                }
+                drawActions(entry);
                 ImGui::PopID();
             }
             ImGui::EndTable();

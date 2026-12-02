@@ -106,6 +106,8 @@ namespace Incubator::App
         bool iblEnabled() const;
         /// @brief 注册离屏视口 3D 调试辅助线每帧生成器（在 UI 更新与帧提取后调用；为空时零开销）。
         void setDebugLineBuilder(std::function<void(std::vector<Render::DebugLine>&)> builder);
+        /// @brief 注册会话关闭时在 Renderer 销毁前执行的 GPU 清理操作；回调不得抛出。
+        void setGpuCleanup(std::function<void()> cleanup);
         /// @brief 注册离屏视口选中集合提供器，返回的借用数据须在帧提取期间有效。
         void setSelectedEntitiesProvider(std::function<std::span<const Scene::EntityId>()> provider);
         /// @brief 返回本轮布局准备的场景输出引用，供同一帧采样与提交共用。
@@ -191,6 +193,7 @@ namespace Incubator::App
         bool iblEnabled_ = false;
         PreparedResources prepared_{};
         std::function<void(std::vector<Render::DebugLine>&)> debugLineBuilder_;
+        std::function<void()> gpuCleanup_;
         std::function<std::span<const Scene::EntityId>()> selectedEntitiesProvider_;
         std::vector<Render::DebugLine> debugLines_;
         Render::FrameExtent sceneExtent_{};

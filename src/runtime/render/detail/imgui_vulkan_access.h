@@ -22,6 +22,8 @@ namespace Incubator::Render
                                          uint32_t imageCount);
             static uint64_t sceneImage(Integration::ImGuiRenderer& imgui, uint32_t slot, VkImageView image,
                                        bool fxaa = false);
+            static uint64_t registerTexture(Integration::ImGuiRenderer& imgui, VkImageView image);
+            static void unregisterTexture(Integration::ImGuiRenderer& imgui, uint64_t textureId) noexcept;
         };
     }  // namespace Detail
 }  // namespace Incubator::Render

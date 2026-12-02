@@ -6,6 +6,11 @@ namespace Incubator
 {
     namespace Render
     {
+        namespace Detail
+        {
+            struct RendererReviewAccess;
+        }
+
         enum class TextureMipMode
         {
             BaseLevel,
@@ -34,6 +39,7 @@ namespace Incubator
         private:
             friend class Renderer;
             friend class Material;
+            friend struct Detail::RendererReviewAccess;
             struct Impl;
             explicit Texture(const std::shared_ptr<Impl>& impl) : impl_(impl) {}
             bool isUnset() const noexcept

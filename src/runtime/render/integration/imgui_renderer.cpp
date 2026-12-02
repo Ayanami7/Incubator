@@ -90,6 +90,10 @@ namespace Incubator
                 ~Impl()
                 {
                     shutdownVulkan();
+                    if (sceneSampler_)
+                        vkDestroySampler(descriptorDevice_, sceneSampler_, nullptr);
+                    if (descriptorPool_)
+                        vkDestroyDescriptorPool(descriptorDevice_, descriptorPool_, nullptr);
                     if (glfwInitialized_)
                         ImGui_ImplGlfw_Shutdown();
                     if (contextCreated_)
@@ -208,7 +212,25 @@ namespace Incubator
                     info.Device = device_;
                     info.QueueFamily = queueFamily_;
                     info.Queue = queue_;
-                    info.DescriptorPoolSize = 128;
+                    // 池与纹理采样器跨交换链重建保留，普通 UI 纹理标识仍可使用。
+                    if (!descriptorPool_)
+                    {
+                        constexpr uint32_t DESCRIPTOR_COUNT = 256;
+                        const VkDescriptorPoolSize poolSize{VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, DESCRIPTOR_COUNT};
+                        VkDescriptorPoolCreateInfo poolInfo{VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO};
+                        poolInfo.flags = VK_DESCRIPTOR_POOL_CREATE_FREE_DESCRIPTOR_SET_BIT;
+                        poolInfo.maxSets = DESCRIPTOR_COUNT;
+                        poolInfo.poolSizeCount = 1;
+                        poolInfo.pPoolSizes = &poolSize;
+                        if (vkCreateDescriptorPool(device_, &poolInfo, nullptr, &descriptorPool_) != VK_SUCCESS)
+                            throw Error::Exception(Error::Code::RENDER, "Cannot create UI descriptor pool");
+                        descriptorDevice_ = device_;
+                    }
+                    info.DescriptorPool = descriptorPool_;
+                    info.CheckVkResultFn = [](VkResult result) {
+                        if (result < VK_SUCCESS)
+                            throw Error::Exception(Error::Code::RENDER, fmt::format("ImGui Vulkan error {}", int(result)));
+                    };
                     info.MinImageCount = 2;
                     info.ImageCount = imageCount_;
                     info.MSAASamples = VK_SAMPLE_COUNT_1_BIT;
@@ -217,13 +239,19 @@ namespace Incubator
                     info.PipelineRenderingCreateInfo.colorAttachmentCount = 1;
                     info.PipelineRenderingCreateInfo.pColorAttachmentFormats = &colorFormat_;
                     info.PipelineRenderingCreateInfo.depthAttachmentFormat = depthFormat_;
-                    if (!ImGui_ImplVulkan_Init(&info))
-                        throw Error::Exception(Error::Code::RENDER, "Failed to initialize ImGui Vulkan backend");
-                    vulkanInitialized_ = true;
-                    if (!ImGui_ImplVulkan_CreateFontsTexture())
+                    try
                     {
+                        if (!ImGui_ImplVulkan_Init(&info))
+                            throw Error::Exception(Error::Code::RENDER, "Failed to initialize ImGui Vulkan backend");
+                        vulkanInitialized_ = true;
+                        if (!ImGui_ImplVulkan_CreateFontsTexture())
+                            throw Error::Exception(Error::Code::RENDER, "Failed to upload ImGui font texture");
+                    }
+                    catch (...)
+                    {
+                        vulkanInitialized_ = ImGui::GetIO().BackendRendererUserData != nullptr;
                         shutdownVulkan();
-                        throw Error::Exception(Error::Code::RENDER, "Failed to upload ImGui font texture");
+                        throw;
                     }
                     Log::Registry::get("render").debug(
                         "Initialized ImGui Vulkan backend: {} images, color format {}, depth format {}, queue family {}",
@@ -234,6 +262,22 @@ namespace Incubator
                 {
                     if (!vulkanInitialized_ || slot >= sceneBindings_.size() || !image)
                         throw Error::Exception(Error::Code::RENDER, "Invalid UI scene image");
+                    auto& binding = sceneBindings_[slot][fxaa ? 1u : 0u];
+                    if (binding.image != image)
+                    {
+                        if (binding.set)
+                            ImGui_ImplVulkan_RemoveTexture(binding.set);
+                        binding = {};
+                        binding.set = textureDescriptor(image);
+                        binding.image = image;
+                    }
+                    return reinterpret_cast<uint64_t>(binding.set);
+                }
+
+                VkDescriptorSet textureDescriptor(VkImageView image)
+                {
+                    if (!vulkanInitialized_ || !image)
+                        throw Error::Exception(Error::Code::RENDER, "Invalid UI texture image");
                     if (!sceneSampler_)
                     {
                         VkSamplerCreateInfo info{VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO};
@@ -241,19 +285,17 @@ namespace Incubator
                         info.addressModeU = info.addressModeV = info.addressModeW =
                             VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
                         if (vkCreateSampler(device_, &info, nullptr, &sceneSampler_) != VK_SUCCESS)
-                            throw Error::Exception(Error::Code::RENDER, "Cannot create scene image sampler");
+                            throw Error::Exception(Error::Code::RENDER, "Cannot create UI image sampler");
                     }
-                    auto& binding = sceneBindings_[slot][fxaa ? 1u : 0u];
-                    if (binding.image != image)
-                    {
-                        if (binding.set)
-                            ImGui_ImplVulkan_RemoveTexture(binding.set);
-                        binding = {};
-                        binding.set =
-                            ImGui_ImplVulkan_AddTexture(sceneSampler_, image, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
-                        binding.image = image;
-                    }
-                    return reinterpret_cast<uint64_t>(binding.set);
+                    return ImGui_ImplVulkan_AddTexture(sceneSampler_, image, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+                }
+
+                void unregisterTexture(VkDescriptorSet set) noexcept
+                {
+                    if (vulkanInitialized_)
+                        ImGui_ImplVulkan_RemoveTexture(set);
+                    else
+                        vkFreeDescriptorSets(descriptorDevice_, descriptorPool_, 1, &set);
                 }
 
                 void releaseSceneImage(uint32_t slot)
@@ -276,9 +318,6 @@ namespace Incubator
                                                                  static_cast<int>(idleResult));
                         for (uint32_t slot = 0; slot < sceneBindings_.size(); ++slot)
                             releaseSceneImage(slot);
-                        if (sceneSampler_)
-                            vkDestroySampler(device_, sceneSampler_, nullptr);
-                        sceneSampler_ = VK_NULL_HANDLE;
                         ImGui_ImplVulkan_Shutdown();
                     }
                     vulkanInitialized_ = false;
@@ -296,6 +335,8 @@ namespace Incubator
                            Vulkan::VulkanFrameScheduler::FRAME_COUNT>
                     sceneBindings_{};
                 VkSampler sceneSampler_ = VK_NULL_HANDLE;
+                VkDescriptorPool descriptorPool_ = VK_NULL_HANDLE;
+                VkDevice descriptorDevice_ = VK_NULL_HANDLE;
                 Window::Window& window_;
                 std::function<void()> styleCallback_;
                 std::vector<uint8_t> fontData_;
@@ -373,6 +414,16 @@ namespace Incubator
                                                    bool fxaa)
             {
                 return imgui.impl_->sceneImage(slot, image, fxaa);
+            }
+
+            uint64_t ImGuiVulkanAccess::registerTexture(Integration::ImGuiRenderer& imgui, VkImageView image)
+            {
+                return reinterpret_cast<uint64_t>(imgui.impl_->textureDescriptor(image));
+            }
+
+            void ImGuiVulkanAccess::unregisterTexture(Integration::ImGuiRenderer& imgui, uint64_t textureId) noexcept
+            {
+                imgui.impl_->unregisterTexture(reinterpret_cast<VkDescriptorSet>(textureId));
             }
         }  // namespace Detail
     }      // namespace Render

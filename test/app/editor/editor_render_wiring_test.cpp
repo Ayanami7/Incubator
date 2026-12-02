@@ -1,5 +1,7 @@
 #include "editor_test_fixture.h"
 
+#include "app/editor/viewport_screenshot.h"
+
 namespace
 {
     using namespace Incubator;
@@ -10,6 +12,81 @@ namespace
 
     class EditorRenderWiringTest : public EditorAppTest
     {};
+
+    TEST_F(EditorRenderWiringTest, AssetsListAndGridGeneratePreviewsAndReloadInvalidatesRelatedImages)
+    {
+        copyShowcaseModels();
+        constexpr const char* directory = "models/avocado/gltf";
+        constexpr const char* model = "models/avocado/gltf/avocado.gltf";
+        constexpr const char* base = "models/avocado/gltf/avocado_basecolor.png";
+        constexpr const char* broken = "models/avocado/gltf/y-broken.obj";
+        constexpr const char* wide = "models/avocado/gltf/avocado_preview.png";
+        std::ofstream("assets/models/avocado/gltf/y-broken.obj") << "invalid geometry";
+        Editor::EditorScene editor;
+        Editor::EditorApp session(options(false, 1024, 768));
+        using enum Editor::AssetThumbnailState;
+        int frame = 0;
+        session.run({[&](auto& app) {
+                         const std::vector<uint8_t> rgba(256u * 32u * 4u, 255u);
+                         Editor::writeRgba8Png(app.fileIO(), "assets/models/avocado/gltf/avocado_preview.png",
+                                               256, 32, rgba);
+                         editor.initialize(app, "");
+                         EXPECT_TRUE(editor.controller().browseDirectory(directory));
+                     },
+                     [&](auto&, const auto&) { ++frame; },
+                     [&](auto& app) {
+                         if (frame == 2)
+                         {
+                             ImGui::SetWindowPos("Assets", {12, 12});
+                             ImGui::SetWindowSize("Assets", {640, 650});
+                         }
+                         if (frame == 4)
+                             activateWindowButton("Assets", "Grid");
+                         if (frame == 13)
+                             activateWindowButton("Assets", "Refresh");
+                         const auto before = app.thumbnails().size();
+                         editor.ui(app);
+                         EXPECT_LE(app.thumbnails().size(), before + 1);
+                         if (frame == 3)
+                         {
+                             EXPECT_EQ(app.thumbnails().find(model).state, Ready);
+                             EXPECT_EQ(app.thumbnails().find(base).state, Ready);
+                             EXPECT_EQ(app.thumbnails().find(wide).state, Missing);
+                             EXPECT_EQ(editor.controller().cachedModels(), 0u);
+                             EXPECT_TRUE(app.scene().entities().empty());
+                         }
+                         if (frame == 10)
+                         {
+                             auto* window = ImGui::FindWindowByName("Assets");
+                             ASSERT_NE(window, nullptr);
+                             const auto* grid = ImGui::TableFindByID(window->GetID("##asset-grid"));
+                             ASSERT_NE(grid, nullptr);
+                             EXPECT_EQ(grid->LastFrameActive, ImGui::GetFrameCount());
+                             EXPECT_EQ(app.thumbnails().find(broken).state, Failed);
+                             const auto widePreview = app.thumbnails().find(wide);
+                             EXPECT_EQ(widePreview.state, Ready);
+                             EXPECT_EQ(widePreview.extent, (Render::FrameExtent{128, 16}));
+                             EXPECT_TRUE(editor.controller().addModel(app, model));
+                             EXPECT_TRUE(editor.controller().reloadAsset(app, model));
+                             EXPECT_EQ(app.thumbnails().find(model).state, Missing);
+                             EXPECT_EQ(app.thumbnails().find(base).state, Missing);
+                             EXPECT_EQ(app.thumbnails().find(wide).textureId, widePreview.textureId);
+                             EXPECT_EQ(app.thumbnails().find(broken).state, Failed);
+                         }
+                         if (frame == 12)
+                         {
+                             EXPECT_EQ(app.thumbnails().find(model).state, Ready);
+                             EXPECT_EQ(app.thumbnails().find(base).state, Ready);
+                         }
+                         if (frame >= 15)
+                         {
+                             EXPECT_EQ(app.thumbnails().find(broken).state, Missing);
+                             app.requestExit();
+                         }
+                     }});
+        EXPECT_EQ(session.thumbnails().size(), 0u);
+        cleanValidation();
+    }
 
 
     TEST_F(EditorRenderWiringTest, ShadowPreviewUsesCurrentFrameAndSurvivesFilesAndWindowRecovery)

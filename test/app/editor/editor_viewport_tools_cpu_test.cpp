@@ -1,4 +1,5 @@
 // 编译期确认控制器、操作接口与 Gizmo 头文件独立于 ImGui 与 Vulkan。
+#include "app/editor/asset_thumbnail_cache.h"
 #include "app/editor/editor_controller.h"
 #include "app/editor/editor_log_buffer.h"
 #include "app/editor/editor_operations.h"
@@ -37,6 +38,86 @@ namespace
 {
     using namespace Incubator;
     namespace fs = std::filesystem;
+
+    Editor::AssetThumbnailImage thumbnail(uint64_t id, std::vector<std::string> dependencies = {})
+    {
+        return {{}, {Editor::AssetThumbnailState::Ready, id, {128, 128}}, std::move(dependencies)};
+    }
+
+    TEST(AssetThumbnailCacheTest, NormalizesPathsAndLimitsGenerationToOneAttemptPerFrame)
+    {
+        using enum Editor::AssetThumbnailState;
+        std::vector<uint64_t> released;
+        Editor::AssetThumbnailCache cache(2, [&](uint64_t id) { released.push_back(id); });
+        int attempts = 0;
+        const auto generate = [&] {
+            ++attempts;
+            return thumbnail(1);
+        };
+        cache.beginFrame();
+        EXPECT_EQ(cache.request("Models/../Textures/Color.PNG", generate).state, Ready);
+        EXPECT_EQ(cache.request("/textures\\COLOR.png", generate).textureId, 1u);
+        EXPECT_EQ(cache.request("models/other.obj", generate).state, Missing);
+        EXPECT_EQ(attempts, 1);
+        cache.beginFrame();
+        EXPECT_EQ(cache.request("models/broken.obj", [] { return std::nullopt; }).state, Failed);
+        EXPECT_EQ(cache.request("models/other.obj", generate).state, Missing);
+        cache.beginFrame();
+        EXPECT_EQ(cache.request("MODELS/BROKEN.OBJ", generate).state, Failed);
+        EXPECT_EQ(attempts, 1);
+        cache.invalidate("models/broken.obj");
+        EXPECT_EQ(cache.request("models/broken.obj", [] { return thumbnail(2); }).state, Ready);
+        cache.clear();
+        EXPECT_EQ(released, (std::vector<uint64_t>{2, 1}));
+    }
+
+    TEST(AssetThumbnailCacheTest, EvictsLeastRecentlyUsedAndKeepsEntriesUsedInCurrentFrame)
+    {
+        using enum Editor::AssetThumbnailState;
+        std::vector<uint64_t> released;
+        Editor::AssetThumbnailCache cache(2, [&](uint64_t id) { released.push_back(id); });
+        cache.beginFrame();
+        EXPECT_EQ(cache.request("a.png", [] { return thumbnail(1); }).state, Ready);
+        cache.beginFrame();
+        EXPECT_EQ(cache.request("b.jpg", [] { return thumbnail(2); }).state, Ready);
+        cache.beginFrame();
+        EXPECT_EQ(cache.request("a.png", [] { return std::nullopt; }).textureId, 1u);
+        EXPECT_EQ(cache.request("c.obj", [] { return thumbnail(3); }).state, Ready);
+        EXPECT_EQ(cache.size(), 2u);
+        EXPECT_EQ(cache.find("b.jpg").state, Missing);
+        EXPECT_EQ(released, (std::vector<uint64_t>{2}));
+        cache.beginFrame();
+        EXPECT_EQ(cache.request("c.obj", [] { return std::nullopt; }).textureId, 3u);
+        EXPECT_EQ(cache.request("a.png", [] { return std::nullopt; }).textureId, 1u);
+        EXPECT_EQ(cache.request("d.glb", [] { return thumbnail(4); }).state, Missing);
+        EXPECT_EQ(cache.size(), 2u);
+    }
+
+    TEST(AssetThumbnailCacheTest, InvalidatesSharedDependenciesAndPreservesUnrelatedPreviews)
+    {
+        using enum Editor::AssetThumbnailState;
+        std::vector<uint64_t> released;
+        Editor::AssetThumbnailCache cache(Editor::AssetThumbnailCache::CAPACITY,
+                                          [&](uint64_t id) { released.push_back(id); });
+        cache.beginFrame();
+        cache.request("paint.png", [] { return thumbnail(1); });
+        cache.beginFrame();
+        cache.request("a.obj", [] { return thumbnail(2, {"paint.png"}); });
+        cache.beginFrame();
+        cache.request("b.glb", [] { return thumbnail(3, {"paint.png"}); });
+        cache.beginFrame();
+        cache.request("other.jpg", [] { return thumbnail(4); });
+        cache.beginFrame();
+        cache.request("new.png", [] { return std::nullopt; });
+        const std::array textures{std::string("NEW.PNG")};
+        cache.invalidate("/A.OBJ", textures);
+        EXPECT_EQ(released, (std::vector<uint64_t>{3, 2, 1}));
+        EXPECT_EQ(cache.find("paint.png").state, Missing);
+        EXPECT_EQ(cache.find("a.obj").state, Missing);
+        EXPECT_EQ(cache.find("b.glb").state, Missing);
+        EXPECT_EQ(cache.find("new.png").state, Missing);
+        EXPECT_EQ(cache.find("other.jpg").textureId, 4u);
+    }
 
 
     TEST(EditorSelectionOverlayTest, ClipHomogeneousSegmentHandlesNearFarBehindCameraOffscreenAndNonFinite)

@@ -2,6 +2,17 @@
 
 namespace Incubator::Render
 {
+    void Detail::RendererReviewAccess::withTexture(
+        Renderer& renderer, const Texture& texture,
+        const std::function<void(const Vulkan::VulkanDevice&, const Vulkan::VulkanImage&)>& record)
+    {
+        const auto source = texture.impl_.lock();
+        if (!source || source->owner != &renderer.impl_->device_)
+            throw Error::Exception(Error::Code::RENDER, "Cannot review a missing or foreign texture");
+        renderer.impl_->waitForFrames();
+        record(*source->owner, *source->image);
+    }
+
     Detail::RendererReviewAccess::ResourceCounts Renderer::Impl::resourceCounts() const
     {
         const auto live = [](const auto& entries) {

@@ -10,6 +10,88 @@ namespace
     class VulkanPostprocessTest : public VulkanReviewTest
     {};
 
+    TEST_F(VulkanPostprocessTest, ThumbnailDisplayIsIndependentAndUiDeletionWaitsForSubmittedFrames)
+    {
+        auto window = createWindow();
+        SceneAssets assets;
+        Texture thumbnail, retainedUntilClose;
+        {
+            Renderer renderer(*window, RendererValidationMode::Required);
+            renderer.prepareSceneResources(*assets.vertex, *assets.fragment);
+            renderer.prepareDisplayResources(*assets.displayVertex, *assets.displayFragment);
+            const Resource::TextureResource white({}, 1, 1, {255, 255, 255, 255});
+            const auto base = renderer.createTexture(white, TextureMipMode::BaseLevel, TextureColorSpace::Srgb);
+            const auto plane = createLitPlane(renderer);
+            const auto red = renderer.createMaterial({base, {1.0f, 0.02f, 0.01f}});
+            const std::array draws{DrawItem{plane, red, glm::mat4(1)}};
+            ASSERT_TRUE(renderer.beginUiFrame());
+            const auto viewport = renderer.prepareSceneTarget({96, 64});
+            renderer.imgui().endFrame();
+            renderer.drawSceneTarget(viewport, controlledFrame({96, 64}, draws), {0, 0.4f, 0, 1});
+            const auto before = renderer.captureLastSceneViewport();
+            ASSERT_TRUE(before);
+            const auto samples = Detail::RendererReviewAccess::completedViewportSampleCount(renderer);
+            const auto statistics = renderer.lastViewportStats();
+            ASSERT_TRUE(statistics.hasCompletedSample);
+
+            const auto ui = renderer.beginUiFrame();
+            ASSERT_TRUE(ui);
+            auto resources = renderer.createResources();
+            constexpr FrameExtent extent{64, 32};
+            auto frame = controlledFrame(extent, draws);
+            frame.display.bloomEnabled = true;
+            const std::array<float, 4> blue{0.0f, 0.0f, 0.5f, 1.0f};
+            EXPECT_FALSE(renderer.renderThumbnail(resources, frame, blue, {0, 32}));
+            const auto preview = renderer.renderThumbnail(resources, frame, blue, extent);
+            ASSERT_TRUE(preview);
+            thumbnail = *preview;
+            Detail::RendererReviewAccess::withTexture(renderer, thumbnail, [&](const auto& device, const auto& image) {
+                EXPECT_EQ(image.format(), VK_FORMAT_R8G8B8A8_UNORM);
+                EXPECT_EQ(image.extent().width, extent.width);
+                EXPECT_EQ(image.extent().height, extent.height);
+                const auto pixels = TextureGpuReview::captureMip(device, image, 0, {extent.width, extent.height});
+                ASSERT_EQ(pixels.size(), size_t(extent.width) * extent.height * 4);
+                const size_t center = (extent.height / 2 * extent.width + extent.width / 2) * 4;
+                EXPECT_GT(pixels[center], 180);
+                EXPECT_LT(pixels[center + 1], 80);
+                EXPECT_EQ(pixels[0], 0);
+                EXPECT_NEAR(pixels[2], 128, 1);
+            });
+            const auto after = renderer.captureLastSceneViewport();
+            ASSERT_TRUE(after);
+            EXPECT_EQ(after->extent, before->extent);
+            EXPECT_EQ(after->rgba8, before->rgba8);
+            EXPECT_EQ(Detail::RendererReviewAccess::completedViewportSampleCount(renderer), samples);
+            EXPECT_EQ(renderer.lastViewportStats().gpuTimeMs, statistics.gpuTimeMs);
+            EXPECT_EQ(renderer.lastViewportStats().sceneDrawCount, statistics.sceneDrawCount);
+
+            const uint64_t id = renderer.registerUiTexture(thumbnail);
+            ASSERT_NE(id, 0u);
+            retainedUntilClose = renderer.createTexture(resources, white);
+            EXPECT_NE(renderer.registerUiTexture(retainedUntilClose), 0u);
+            resources.reset();
+            EXPECT_TRUE(thumbnail.valid());
+            ImGui::SetNextWindowPos({8, 8});
+            ImGui::SetNextWindowSize({128, 96});
+            ImGui::Begin("Thumbnail lifecycle");
+            ImGui::Image(static_cast<ImTextureID>(id), {64, 32});
+            ImGui::End();
+            renderer.unregisterUiTexture(id);
+            renderer.imgui().endFrame();
+            auto* data = renderer.imgui().drawData();
+            renderer.drawFrame(controlledFrame(*ui, {}), {0, 0, 0, 1},
+                               [&](void* cmd) { renderer.imgui().recordDrawData(data, cmd); });
+            ASSERT_TRUE(renderer.beginUiFrame());
+            EXPECT_TRUE(thumbnail.valid());
+            renderer.imgui().endFrame();
+            Detail::RendererReviewAccess::waitForFrames(renderer);
+            EXPECT_FALSE(thumbnail.valid());
+            EXPECT_TRUE(retainedUntilClose.valid());
+        }
+        EXPECT_FALSE(retainedUntilClose.valid());
+        expectCleanValidation();
+    }
+
 
     TEST_F(VulkanPostprocessTest, LinearHdrSceneTargetPreservesSuperBrightValuesAndDepth)
     {

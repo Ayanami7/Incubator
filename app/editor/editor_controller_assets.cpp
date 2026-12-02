@@ -83,7 +83,36 @@ namespace Incubator::Editor
 
     bool EditorController::reloadAsset(EditorApp& app, std::string_view virtualPath)
     {
-        return reloadAsset(app.scene(), virtualPath);
+        const auto result = operations_.reloadModel(app.scene(), virtualPath);
+        if (!result)
+            return false;
+        app.thumbnails().invalidate(virtualPath, result->affectedTexturePaths);
+        return true;
+    }
+
+    AssetThumbnailPreview EditorController::assetThumbnail(EditorApp& app, const Resource::AssetEntry& entry)
+    {
+        if (entry.kind != Resource::AssetKind::Texture && entry.kind != Resource::AssetKind::Model)
+            return {};
+        return app.thumbnails().request(entry.path, [&]() -> std::optional<AssetThumbnailImage> {
+            try
+            {
+                if (entry.kind == Resource::AssetKind::Texture)
+                    return makeTextureThumbnail(app.renderer(), entry.path);
+                return makeModelThumbnail(app.renderer(), *operations_.thumbnailModel(entry.path));
+            }
+            catch (const Model::LoadError&)
+            {
+                // 模型加载边界已记录诊断。
+                return std::nullopt;
+            }
+            catch (const Error::Exception& error)
+            {
+                Log::Registry::get("editor").warn("Cannot generate thumbnail for '{}': {}", entry.path,
+                                                  error.message());
+                return std::nullopt;
+            }
+        });
     }
 
     void EditorController::refreshSceneFiles(FileIO::FileIO& fileIO)

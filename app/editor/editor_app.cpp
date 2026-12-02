@@ -25,8 +25,11 @@
 namespace Incubator::Editor
 {
     EditorApp::EditorApp(App::SessionOptions options, std::unique_ptr<FileIO::FileIO> fileIO)
-        : session_("EditorApp", options, std::move(fileIO))
-    {}
+        : thumbnails_(AssetThumbnailCache::CAPACITY, [this](uint64_t id) { renderer().unregisterUiTexture(id); }),
+          session_("EditorApp", options, std::move(fileIO))
+    {
+        session_.setGpuCleanup([this] { thumbnails_.clear(); });
+    }
 
     std::optional<std::filesystem::path> EditorApp::pickExternalModelFile()
     {

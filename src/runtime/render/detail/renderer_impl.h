@@ -11,6 +11,7 @@
 #include <optional>
 #include <span>
 #include <string_view>
+#include <unordered_map>
 #include <utility>
 #include <vector>
 
@@ -124,6 +125,10 @@ namespace Incubator::Render
 
     struct Texture::Impl
     {
+        Impl(const Vulkan::VulkanDevice& device, std::shared_ptr<Vulkan::VulkanImage> displayImage)
+            : owner(&device), colorSpace(TextureColorSpace::Linear), image(std::move(displayImage))
+        {}
+
         Impl(const Vulkan::VulkanDevice& device, const Resource::TextureResource& texture, TextureMipMode mipMode,
              TextureColorSpace space)
             : owner(&device), colorSpace(space)
@@ -311,6 +316,11 @@ namespace Incubator::Render
             const std::function<void(const Vulkan::VulkanDevice&, const Vulkan::VulkanImage&)>& record);
         SceneOutput prepareSceneTarget(FrameExtent extent, bool fxaa = false);
         uint64_t sceneImage(const SceneOutput& output);
+        uint64_t registerUiTexture(const Texture& texture);
+        void unregisterUiTexture(uint64_t textureId) noexcept;
+        std::optional<Texture> renderThumbnail(const std::shared_ptr<GpuResources::Impl>& resources,
+                                               const FrameInput& input, const std::array<float, 4>& clearColor,
+                                               FrameExtent extent);
         void drawSceneTarget(const SceneOutput& output, const FrameInput& input,
                              const std::array<float, 4>& clearColor, const std::function<void(void*)>& ui);
         std::optional<CapturedViewportImage> captureLastSceneViewport();
@@ -319,12 +329,31 @@ namespace Incubator::Render
         Integration::ImGuiRenderer& imgui();
 
     private:
+        friend struct Detail::RendererReviewAccess;
+
+        struct UiTextureBinding
+        {
+            Integration::ImGuiRenderer* backend;
+            std::shared_ptr<Texture::Impl> texture;
+            uint64_t id = 0;
+            bool retired = false;
+
+            ~UiTextureBinding()
+            {
+                if (id)
+                    Detail::ImGuiVulkanAccess::unregisterTexture(*backend, id);
+            }
+        };
+
+        void retainUiTextures(std::vector<std::shared_ptr<void>>& resources) const;
         bool rebuild(int width, int height, const char* reason);
 
         Window::Window& window_;
         Vulkan::VulkanInstance instance_;
         Vulkan::GlfwSurface surface_;
         Vulkan::VulkanDevice device_;
+        std::shared_ptr<Vulkan::VulkanBuffer> thumbnailUniform_;
+        std::unique_ptr<Vulkan::VulkanBindingSet> thumbnailBindings_;
         std::vector<uint32_t> vertexShader_;
         std::vector<uint32_t> fragmentShader_;
         std::vector<uint32_t> shadowVertexShader_;
@@ -367,6 +396,7 @@ namespace Incubator::Render
         PipelinePair shadowMaskPipelines_;
         std::unique_ptr<Vulkan::VulkanFrameScheduler> scheduler_;
         std::unique_ptr<Integration::ImGuiRenderer> imguiRenderer_;
+        std::unordered_map<uint64_t, std::shared_ptr<UiTextureBinding>> uiTextures_;
         VkFormat depthFormat_ = VK_FORMAT_UNDEFINED;
         int requestedWidth_ = 0;
         int requestedHeight_ = 0;

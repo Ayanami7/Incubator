@@ -2,6 +2,74 @@
 
 namespace Incubator::Render
 {
+    uint64_t Renderer::Impl::registerUiTexture(const Texture& texture)
+    {
+        auto source = texture.impl_.lock();
+        if (!source || source->owner != &device_ || source->isCubemap)
+            throw Error::Exception(Error::Code::RENDER, "UI texture must be a live 2D texture from this Renderer");
+        auto binding = std::make_shared<UiTextureBinding>();
+        binding->backend = imguiRenderer_.get();
+        binding->texture = std::move(source);
+        const auto id = Detail::ImGuiVulkanAccess::registerTexture(*binding->backend, binding->texture->image->view());
+        binding->id = id;
+        uiTextures_.emplace(id, std::move(binding));
+        return id;
+    }
+
+    void Renderer::Impl::unregisterUiTexture(uint64_t textureId) noexcept
+    {
+        if (const auto it = uiTextures_.find(textureId); it != uiTextures_.end())
+            it->second->retired = true;
+    }
+
+    void Renderer::Impl::retainUiTextures(std::vector<std::shared_ptr<void>>& resources) const
+    {
+        for (const auto& entry : uiTextures_)
+            resources.push_back(entry.second);
+    }
+
+    std::optional<Texture> Renderer::Impl::renderThumbnail(const std::shared_ptr<GpuResources::Impl>& resources,
+                                                            const FrameInput& input,
+                                                            const std::array<float, 4>& clearColor, FrameExtent extent)
+    {
+        if (!extent.width || !extent.height)
+            return std::nullopt;
+        if (!bindingSet_ || !displayPass_ || !input.display.valid())
+            throw Error::Exception(Error::Code::RENDER, "Thumbnail requires scene shaders and valid display settings");
+
+        auto thumbnail = input;
+        thumbnail.extent = extent;
+        thumbnail.shadow.reset();
+        thumbnail.iblEnabled = false;
+        const auto frame = Vulkan::makeFrameUniform(thumbnail);
+        ensureHdrPipelines();
+        std::vector<std::shared_ptr<void>> retained;
+        const auto draws = resolveDraws(thumbnail, retained, hdrPipelines_);
+        if (!thumbnailBindings_)
+        {
+            const std::array buffers{std::make_shared<Vulkan::VulkanBuffer>(
+                device_, sizeof(frame), VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT,
+                VK_MEMORY_PROPERTY_HOST_COHERENT_BIT)};
+            thumbnailBindings_ = std::make_unique<Vulkan::VulkanBindingSet>(device_, buffers);
+            thumbnailUniform_ = buffers[0];
+        }
+        thumbnailUniform_->write(0, std::as_bytes(std::span(&frame, 1)));
+        Vulkan::VulkanSceneTarget target(device_, {extent.width, extent.height}, depthFormat_,
+                                         VK_FORMAT_R8G8B8A8_UNORM, true);
+        const Vulkan::VulkanDisplayParams display{clearColor, static_cast<uint32_t>(input.display.toneMapping),
+                                                  std::exp2(input.display.exposureEv), 0, 0};
+        device_.executeImmediate([&](VkCommandBuffer commands) {
+            target.record(commands, *displayPass_, display, [&](VkCommandBuffer scene) {
+                recordHdrSceneDraws(scene, thumbnailBindings_->descriptorSet(0), draws, false);
+            });
+        });
+        auto image = std::make_shared<Texture::Impl>(device_, target.takeDisplayColor());
+        std::erase_if(textures_, [](const auto& entry) { return entry.object.expired(); });
+        textures_.push_back({image, nullptr});
+        resources->objects.push_back(image);
+        return Texture(image);
+    }
+
     GpuResources Renderer::Impl::createResources()
     {
         auto group = std::make_shared<GpuResources::Impl>();

@@ -38,6 +38,7 @@ namespace Incubator::Scene
 namespace Incubator::Editor
 {
     class EditorApp;
+    struct AssetThumbnailPreview;
 
     /// @brief 当前待确认的文件对话框动作类型。
     enum class FileAction
@@ -160,6 +161,8 @@ namespace Incubator::Editor
         /// @brief 显式重载此次会话已缓存的模型变体，返回操作是否成功。
         bool reloadAsset(Scene::Scene& scene, std::string_view virtualPath);
         bool reloadAsset(EditorApp& app, std::string_view virtualPath);
+        /// @brief 获取可见资产的缩略图，并在本帧有预算时尝试生成。
+        AssetThumbnailPreview assetThumbnail(EditorApp& app, const Resource::AssetEntry& entry);
 
         /// @brief 使用统一预览选项准备模型，成功后才创建并选中实体；失败保留原场景和文件关联。
         bool addModel(Scene::Scene& scene, const std::array<float, 4>& clearColor, std::string_view path,

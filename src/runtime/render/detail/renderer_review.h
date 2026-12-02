@@ -35,6 +35,10 @@ namespace Incubator::Render::Detail
         static void waitForFrames(Renderer& renderer);
         /// @brief 返回当前已完成并消费的离屏视口样本累计次数。
         static uint64_t completedViewportSampleCount(Renderer& renderer);
+        /// @brief 借用纹理的 GPU 图像，供同步回读复核。
+        static void withTexture(
+            Renderer& renderer, const Texture& texture,
+            const std::function<void(const Vulkan::VulkanDevice&, const Vulkan::VulkanImage&)>& record);
         static void withSceneOutput(
             Renderer& renderer, const SceneOutput& output,
             const std::function<void(const Vulkan::VulkanDevice&, const Vulkan::VulkanImage&)>& record);

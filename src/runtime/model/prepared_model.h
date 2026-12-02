@@ -115,6 +115,11 @@ namespace Incubator
             {
                 return textures_;
             }
+            /// @brief 返回模型已使用的外部贴图虚拟路径，便于关联预览失效。
+            const std::vector<std::string>& texturePaths() const noexcept
+            {
+                return texturePaths_;
+            }
             const std::vector<Resource::ModelPart>& parts() const noexcept
             {
                 return parts_;
@@ -169,6 +174,7 @@ namespace Incubator
             std::vector<Render::Material> materials_;
             std::vector<PreparedMaterialSlot> materialSlots_;
             std::vector<Render::Texture> textures_;
+            std::vector<std::string> texturePaths_;
             std::vector<Resource::ModelPart> parts_;
             std::vector<Resource::ModelNode> nodes_;
             uint32_t rootNode_ = 0;

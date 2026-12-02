@@ -8,13 +8,18 @@ namespace Incubator::Model
 {
     std::shared_ptr<const PreparedModel> ModelManager::resolve(const ModelReference& reference)
     {
-        const auto found =
-            std::ranges::find_if(models_, [&](const auto& model) { return model->source() == reference; });
-        if (found != models_.end())
-            return *found;
+        if (auto model = find(reference))
+            return model;
         auto model = prepareModel(renderer_, reference.path(), reference.options());
         models_.push_back(model);
         return model;
+    }
+
+    std::shared_ptr<const PreparedModel> ModelManager::find(const ModelReference& reference) const
+    {
+        const auto found =
+            std::ranges::find_if(models_, [&](const auto& model) { return model->source() == reference; });
+        return found == models_.end() ? nullptr : *found;
     }
 
     std::shared_ptr<const PreparedModel> ModelManager::prepareReload(const ModelReference& reference)

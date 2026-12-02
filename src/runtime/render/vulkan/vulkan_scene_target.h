@@ -4,6 +4,7 @@
 #include <cstdint>
 #include <functional>
 #include <memory>
+#include <utility>
 #include <vector>
 
 #include "runtime/render/vulkan/vulkan_command_list.h"
@@ -118,6 +119,8 @@ namespace Incubator::Render::Vulkan
 
         const VulkanImage& color(bool fxaa = false) const;
         const VulkanImage& hdrColor() const { return *hdrColor_; }
+        /// @brief 在独立目标完成录制后取出 LDR 图像；调用后该目标只能析构。
+        std::shared_ptr<VulkanImage> takeDisplayColor() noexcept { return std::move(ldrColor_); }
 
     private:
         void ensureDescriptorPool();

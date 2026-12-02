@@ -646,6 +646,13 @@ namespace Incubator::Editor
         return removed;
     }
 
+    std::shared_ptr<const Model::PreparedModel> EditorOperations::thumbnailModel(std::string_view virtualPath)
+    {
+        if (auto model = cache_->find(Model::ModelReference(virtualPath, PREVIEW_OPTIONS)))
+            return model;
+        return Model::prepareModel(*renderer_, virtualPath, PREVIEW_OPTIONS);
+    }
+
     std::optional<ModelReloadReport> EditorOperations::reloadModel(Scene::Scene& scene, std::string_view virtualPath)
     {
         if (inTransaction())
@@ -671,6 +678,15 @@ namespace Incubator::Editor
             {
                 cache_->reloadByPath(virtualPath, [&](std::span<const Model::ReloadedModel> variants) {
                     report.reloadedVariants = variants.size();
+                    for (const auto& variant : variants)
+                    {
+                        for (const auto* model : {variant.previous.get(), variant.current.get()})
+                        {
+                            const auto& paths = model->texturePaths();
+                            report.affectedTexturePaths.insert(report.affectedTexturePaths.end(), paths.begin(),
+                                                               paths.end());
+                        }
+                    }
                     const auto prepare = [&](const Scene::Entity& entity, Scene::Entity* snapshotEntity) {
                         const auto variant = std::ranges::find(variants, entity.model, &Model::ReloadedModel::previous);
                         if (variant == variants.end())
