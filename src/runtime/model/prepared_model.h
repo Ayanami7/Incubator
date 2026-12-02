@@ -13,7 +13,6 @@
 #include "runtime/render/frame_input.h"
 #include "runtime/render/gpu_resources.h"
 #include "runtime/render/material.h"
-#include "runtime/render/sampler.h"
 #include "runtime/render/texture.h"
 #include "runtime/resource/loader/model_resource.h"
 
@@ -46,9 +45,9 @@ namespace Incubator
         struct PreparedPickMesh
         {
             std::vector<glm::vec3> positions;  ///< 网格局部顶点位置。
-            std::vector<uint32_t> indices;    ///< 每三个索引组成一个三角形。
-            glm::mat4 modelMatrix;            ///< 包含源根节点的累积模型矩阵。
-            Math::Aabb bounds;                ///< 网格局部包围盒。
+            std::vector<uint32_t> indices;     ///< 每三个索引组成一个三角形。
+            glm::mat4 modelMatrix;             ///< 包含源根节点的累积模型矩阵。
+            Math::Aabb bounds;                 ///< 网格局部包围盒。
         };
 
         /// @brief 为 PreparedModel 指定源材质槽构建不可变覆盖材质，复用原模型贴图，由独立资源组持有。
@@ -164,8 +163,8 @@ namespace Incubator
             }
 
         private:
-            friend std::shared_ptr<const PreparedModel> prepareModel(Render::Renderer&, std::string_view, PrepareOptions,
-                                                                      ModelReadMode);
+            friend std::shared_ptr<const PreparedModel> prepareModel(Render::Renderer&, std::string_view,
+                                                                     PrepareOptions, ModelReadMode);
             explicit PreparedModel(ModelReference source) : source_(std::move(source)) {}
 
             ModelReference source_;
