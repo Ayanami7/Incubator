@@ -48,6 +48,7 @@ protected:
         desc.title  = "WindowTest";
         desc.width  = 640;
         desc.height = 480;
+        desc.visible = false;
 
         try
         {
@@ -84,101 +85,55 @@ protected:
 //  工厂与生命周期测试（通过测试夹具）
 // ============================================================
 
-TEST_F(WindowTest, ShouldCloseInitiallyFalse)
+TEST_F(WindowTest, ShouldCloseRoundTrip)
 {
     ASSERT_NE(window_, nullptr);
     EXPECT_FALSE(window_->shouldClose());
-}
-
-TEST_F(WindowTest, SetShouldCloseTrue)
-{
-    ASSERT_NE(window_, nullptr);
 
     window_->setShouldClose(true);
     EXPECT_TRUE(window_->shouldClose());
-}
 
-TEST_F(WindowTest, SetShouldCloseFalse)
-{
-    ASSERT_NE(window_, nullptr);
-
-    window_->setShouldClose(true);
     window_->setShouldClose(false);
     EXPECT_FALSE(window_->shouldClose());
 }
 
-TEST_F(WindowTest, PollEventsDoesNotCrash)
+TEST_F(WindowTest, BasicStateAndEventPollingWork)
 {
     ASSERT_NE(window_, nullptr);
 
     for (int i = 0; i < 10; ++i)
-    {
         window_->pollEvents();
-    }
-}
 
-TEST_F(WindowTest, GetFramebufferSizeReturnsPositiveValues)
-{
-    ASSERT_NE(window_, nullptr);
+    int fbWidth = 0;
+    int fbHeight = 0;
+    window_->getFramebufferSize(fbWidth, fbHeight);
+    EXPECT_GT(fbWidth, 0);
+    EXPECT_GT(fbHeight, 0);
 
-    int width  = 0;
-    int height = 0;
-    window_->getFramebufferSize(width, height);
+    int winWidth = 0;
+    int winHeight = 0;
+    window_->getWindowSize(winWidth, winHeight);
+    EXPECT_EQ(winWidth, 640);
+    EXPECT_EQ(winHeight, 480);
 
-    EXPECT_GT(width, 0);
-    EXPECT_GT(height, 0);
-}
-
-TEST_F(WindowTest, GetWindowSizeMatchesRequested)
-{
-    ASSERT_NE(window_, nullptr);
-
-    int width  = 0;
-    int height = 0;
-    window_->getWindowSize(width, height);
-
-    EXPECT_EQ(width, 640);
-    EXPECT_EQ(height, 480);
-}
-
-TEST_F(WindowTest, GetNativeHandleReturnsNonNull)
-{
-    ASSERT_NE(window_, nullptr);
-
-    void* handle = window_->getNativeHandle();
-    EXPECT_NE(handle, nullptr);
+    EXPECT_NE(window_->getNativeHandle(), nullptr);
 }
 
 #ifdef _WIN32
-TEST_F(WindowTest, SetTitleUsesSubstringLength)
+TEST_F(WindowTest, SetTitleHandlesSlicesEmptyAndUtf8)
 {
     const std::string backing = "Title trailing text";
-
     window_->setTitle(std::string_view(backing).substr(0, 5));
-
     EXPECT_EQ(getWindowTitle(), L"Title");
-}
 
-TEST_F(WindowTest, SetTitleAcceptsNonNullTerminatedBuffer)
-{
     const char title[] = {'T', 'i', 't', 'l', 'e'};
-
     window_->setTitle(std::string_view(title, sizeof(title)));
-
     EXPECT_EQ(getWindowTitle(), L"Title");
-}
 
-TEST_F(WindowTest, SetTitleAcceptsEmptyView)
-{
     window_->setTitle(std::string_view{});
-
     EXPECT_EQ(getWindowTitle(), L"");
-}
 
-TEST_F(WindowTest, SetTitlePreservesUtf8Chinese)
-{
     window_->setTitle("纹理加载窗口");
-
     EXPECT_EQ(getWindowTitle(), L"纹理加载窗口");
 }
 #endif

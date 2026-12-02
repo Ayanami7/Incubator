@@ -26,7 +26,7 @@ namespace
 
         copyShowcaseModels();
         {
-            Editor::EditorApp session(options(true, 1280, 800));
+            Editor::EditorApp session(options(false, 1280, 800));
             Editor::EditorScene editor;
             int frame = 0;
             int step = 0;

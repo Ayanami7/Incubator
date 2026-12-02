@@ -198,7 +198,7 @@ f 1 4 5 6
     TEST_F(EditorInteractionTest, ViewportClickSelectsSharedInstancesAndPopupBlocksSelection)
     {
         copyShowcaseModels();
-        Editor::EditorApp session(options(true, 1280, 800));
+        Editor::EditorApp session(options(false, 1280, 800));
         Editor::EditorScene editor;
         std::array<glm::vec2, 3> points{};
         std::array<bool, 3> found{};
@@ -366,7 +366,7 @@ f 1 4 5 6
     TEST_F(EditorInteractionTest, SelectionOverlayFollowsSameFrameEditsOrderAndSavesReviewCaptures)
     {
         copyShowcaseModels();
-        Editor::EditorApp session(options(true, 1280, 800));
+        Editor::EditorApp session(options(false, 1280, 800));
         auto editor = std::make_shared<Editor::EditorScene>();
         Render::SceneOutput previous;
         WindowCapture::Image unselectedScene, selectedScene;
@@ -456,7 +456,7 @@ f 1 4 5 6
     {
         copyShowcaseModels();
         auto state = std::make_shared<Lifetime>();
-        Editor::EditorApp session(options(true, 1280, 800), std::make_unique<TrackedFileIO>(state));
+        Editor::EditorApp session(options(false, 1280, 800), std::make_unique<TrackedFileIO>(state));
         Editor::EditorScene editor;
         std::array<glm::vec2, 2> points{};
         std::array<bool, 2> found{};

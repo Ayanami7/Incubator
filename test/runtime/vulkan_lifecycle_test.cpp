@@ -14,7 +14,7 @@ namespace
     TEST_F(VulkanLifecycleTest, IndependentTexturesShareUploadsAndExpireAfterRendererMoveAndClose)
     {
         Log::Registry::get("render.vulkan").setLevel(Log::Level::DEBUG);
-        auto window = createWindow(true, 640, 480);
+        auto window = createWindow(false, 640, 480);
         Texture reference, direction;
         const std::string texturePath = "textures/资源入口 方向 🧪.png";
         struct TemporaryTexture
@@ -53,12 +53,8 @@ namespace
                          Error::Exception);
             const auto data = Demo::makePlaneMesh();
             const std::array draws{DrawItem{moved.createMesh(data.vertices, data.indices), material, glm::mat4(1)}};
-            for (int f = 0; f < 6; ++f)
-            {
-                submitControlledScene(*window, moved, draws);
-                glfwWaitEventsTimeout(0.025);
-            }
-            const auto image = WindowCapture::capture(*window);
+            const WindowCapture::Image image{
+                384, 256, TextureGpuReview::captureFrame(moved, controlledFrame({384, 256}, draws))};
             const auto b = WindowCapture::bounds(image);
             ASSERT_GT(b[2] - b[0], 100);
             const size_t offset =

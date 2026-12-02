@@ -140,7 +140,7 @@ namespace
         const auto textureId = textureHold.id();
         const auto* cpu = modelHold.get<ModelResource>();
         const auto* pixels = textureHold.get<TextureResource>();
-        auto native = window(true);
+        auto native = window();
         std::shared_ptr<const Model::PreparedModel> model;
         {
             Renderer renderer(*native, RendererValidationMode::Required);
@@ -160,15 +160,17 @@ namespace
             textureHold.reset();
             released(ResourceType::MODEL, "models/shared.gltf");
             released(ResourceType::TEXTURE, PNG);
-            for (int frame = 0; frame < 6; ++frame)
-            {
-                draw(*native, renderer, *model, 2);
-                glfwWaitEventsTimeout(0.06);
-            }
-            const auto image = WindowCapture::capture(*native);
-            const auto center = (static_cast<size_t>(image.height / 2) * image.width + image.width / 2) * 4;
+            const auto& item = model->parts()[2];
+            const std::array draws{
+                DrawItem{model->meshes()[item.geometry], model->materials()[item.material], glm::mat4(1)}};
+            auto projection = glm::orthoRH_ZO(-1.5f, 1.5f, -1.0f, 1.0f, 0.1f, 10.0f);
+            projection[1][1] *= -1;
+            const auto view = glm::lookAtRH(glm::vec3(0, 0, 3), glm::vec3(0), glm::vec3(0, 1, 0));
+            const auto captured = TextureGpuReview::captureFrame(renderer, {{384, 256}, {view, projection}, draws});
+            ASSERT_EQ(captured.size(), 384u * 256 * 4);
+            const size_t center = (size_t(128) * 384 + 192) * 4;
             for (int channel = 0; channel < 3; ++channel)
-                EXPECT_NEAR(image.rgba[center + channel], 188, 12);
+                EXPECT_NEAR(captured[center + channel], 188, 2);
             EXPECT_EQ(occurrences(messages_.str(), "Uploaded mesh:"), 1u);
             EXPECT_EQ(TextureGpuReview::countSceneTextureUploads(messages_.str()), 2u);
             EXPECT_EQ(occurrences(messages_.str(), "Created material:"), 4u);
@@ -713,7 +715,7 @@ namespace
 
     TEST_F(ModelPreparationLifecycleTest, ImportedSnapshotSubmitsAfterSceneClear)
     {
-        auto native = window(true);
+        auto native = window();
         Scene::Scene scene;
         scene.setCamera(Scene::Camera({0, 0, 1}, {1, 0, 0, 0}, {glm::radians(90.0f), 0.1f, 10}));
         {
@@ -727,24 +729,20 @@ namespace
             released(ResourceType::MODEL, GLTF);
             released(ResourceType::MODEL, OBJ);
             released(ResourceType::TEXTURE, PNG);
-            native->pollEvents();
-            const auto extent = renderer.beginUiFrame();
-            ASSERT_TRUE(extent);
-            auto retained = Scene::extractSceneFrame(scene, *extent);
+            constexpr uint32_t width = 384, height = 256;
+            auto retained = Scene::extractSceneFrame(scene, {width, height});
             ASSERT_TRUE(retained && retained->draws.size() == 6u);
             scene.clear();
-            renderer.imgui().endFrame();
-            renderer.drawFrame(retained->input(), {0.2f, 0.24f, 0.28f, 1});
+            const auto pixels = TextureGpuReview::captureFrame(renderer, retained->input());
             retained.reset();
-            std::this_thread::sleep_for(std::chrono::milliseconds(60));
-            const auto image = WindowCapture::capture(*native);
+            ASSERT_EQ(pixels.size(), size_t(width) * height * 4);
             for (const auto& pt : {std::array{-0.510897f, 0.567851f}, std::array{0.86f, -0.608333f}})
             {
-                const int px = image.width / 2 + int(pt[0] * image.height / 2);
-                const int py = image.height / 2 - int(pt[1] * image.height / 2);
-                EXPECT_NEAR(image.rgba[(size_t(py) * image.width + px) * 4 + 0], 188, 12);
-                EXPECT_NEAR(image.rgba[(size_t(py) * image.width + px) * 4 + 1], 255, 12);
-                EXPECT_NEAR(image.rgba[(size_t(py) * image.width + px) * 4 + 2], 188, 12);
+                const int px = int(width / 2) + int(pt[0] * height / 2);
+                const int py = int(height / 2) - int(pt[1] * height / 2);
+                EXPECT_NEAR(pixels[(size_t(py) * width + px) * 4 + 0], 188, 2);
+                EXPECT_NEAR(pixels[(size_t(py) * width + px) * 4 + 1], 255, 2);
+                EXPECT_NEAR(pixels[(size_t(py) * width + px) * 4 + 2], 188, 2);
             }
         }
         cleanValidation();

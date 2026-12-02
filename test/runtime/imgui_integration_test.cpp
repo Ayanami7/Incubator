@@ -102,12 +102,9 @@ namespace
 
     TEST_F(ImGuiIntegrationTest, DpiRoundTripRebuildsOnlyOnChangeAndRendersCommonChinese)
     {
-        auto native = window(true);
-        glfwSetWindowPos(static_cast<GLFWwindow*>(native->getNativeHandle()), 40, 40);
+        auto native = window();
         DpiWindow controlled(*native);
         controlled.scale = 1;
-        const auto output = std::filesystem::current_path().parent_path() / "review/task01-imgui";
-        std::filesystem::create_directories(output);
         {
             Demo::SceneAssets assets;
             Render::Renderer renderer(controlled, Render::RendererValidationMode::Required);
@@ -141,8 +138,6 @@ namespace
                     render(renderer);
                 EXPECT_EQ(io.Fonts->TexID, texture);
                 EXPECT_EQ(messages_.str(), log);
-                WindowCapture::save(WindowCapture::capture(*native),
-                                    output / ("simulated-" + std::to_string(int(scale * 100)) + ".ppm"));
             }
         }
         EXPECT_EQ(messages_.str().find("error|"), std::string::npos) << messages_.str();
@@ -193,8 +188,7 @@ namespace
 
     TEST_F(ImGuiIntegrationTest, CustomStyleCallbackSurvivesDpiRoundTripAndScalesSizes)
     {
-        auto native = window(true);
-        glfwSetWindowPos(static_cast<GLFWwindow*>(native->getNativeHandle()), 40, 40);
+        auto native = window();
         DpiWindow controlled(*native);
         controlled.scale = 1.0f;
         {

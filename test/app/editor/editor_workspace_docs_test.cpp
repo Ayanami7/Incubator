@@ -224,7 +224,7 @@ namespace
     TEST_F(EditorWorkspaceDocsTest, UnsavedChangesDialogGuardsDirtyStateOpenClearExitAndWindowClose)
     {
         copyShowcaseModels();
-        const auto cfg = options(true, 1280, 800);
+        const auto cfg = options(false, 1280, 800);
         {
             Editor::EditorApp session(cfg);
             Editor::EditorScene editor;
@@ -450,7 +450,7 @@ namespace
         copyShowcaseModels();
         for (int pass = 0; pass < 2; ++pass)
         {
-            Editor::EditorApp session(options(true, pass ? 1280 : 1920, pass ? 720 : 1080));
+            Editor::EditorApp session(options(false, pass ? 1280 : 1920, pass ? 720 : 1080));
             auto demo = std::make_shared<Editor::EditorScene>();
             int frame = 0;
             session.run({[demo](auto& app) { demo->initialize(app); demo->controller().select(app.scene().entities()[0].id); },
@@ -637,7 +637,7 @@ namespace
         text.erase(uri, 6);
         std::ofstream(modelFile, std::ios::binary) << text;
 
-        Editor::EditorApp session(options(true, 1280, 800));
+        Editor::EditorApp session(options(false, 1280, 800));
         int pickerCalls = 0;
         Editor::EditorScene editor([&](Editor::EditorApp&) -> std::optional<fs::path> {
             if (++pickerCalls == 1)
@@ -764,12 +764,11 @@ namespace
     {
         copyShowcaseModels();
         {
-            Editor::EditorApp session(options(true, 1280, 800));
+            Editor::EditorApp session(options(false, 1280, 800));
             Editor::EditorScene editor;
             Scene::EntityId firstId, secondId;
             int step = 0, totalFrames = 0;
             bool done = false;
-            WindowCapture::Image tImg, rImg, sImg;
 
             session.run(
                 {[&](auto& app) {
@@ -784,7 +783,6 @@ namespace
                          Scene::Transform({2.0f, 3.0f, 4.0f},
                                           glm::angleAxis(0.6f, glm::vec3(0.0f, 1.0f, 0.0f)),
                                           {2.0f, 2.0f, 2.0f}));
-                     fs::create_directories("review");
                  },
                  [&](auto& app, const auto&) {
                      if (++totalFrames > 160)
@@ -803,23 +801,17 @@ namespace
                      switch (step)
                      {
                          case 0:
-                             // 采集 Translate 模式布局截图并点击工具栏 Rotate (E)。
-                             tImg = WindowCapture::capture(app.window());
-                             WindowCapture::save(tImg, "review/ui-translate.ppm");
+                             // 点击工具栏 Rotate (E)。
                              ImGui::ActivateItemByID(toolbarWin->GetID("Rotate (E)"));
                              ++step;
                              break;
                          case 1:
                              EXPECT_EQ(editor.controller().gizmoMode(), Editor::GizmoMode::Rotate);
-                             rImg = WindowCapture::capture(app.window());
-                             WindowCapture::save(rImg, "review/ui-rotate.ppm");
                              ImGui::ActivateItemByID(toolbarWin->GetID("Scale (R)"));
                              ++step;
                              break;
                          case 2:
                              EXPECT_EQ(editor.controller().gizmoMode(), Editor::GizmoMode::Scale);
-                             sImg = WindowCapture::capture(app.window());
-                             WindowCapture::save(sImg, "review/ui-scale.ppm");
                              // 验证 Properties 分项重置按钮（R##reset-pos/rot/scale）。
                              ImGui::ActivateItemByID(propsWin->GetID("R##reset-pos"));
                              ++step;
@@ -901,7 +893,7 @@ namespace
                  [&](auto& app, auto extent, const auto& input) { editor.input(app, extent, input); },
                  [&](auto& app) { editor.layout(app); },
                  [&](auto& app) { editor.controller().requestClose(app); }});
-            EXPECT_TRUE(done && tImg.width > 0 && rImg.width > 0 && sImg.width > 0);
+            EXPECT_TRUE(done);
         }
         cleanValidation();
     }
@@ -973,7 +965,7 @@ namespace
         constexpr const char* importedPath = "models/extended_pbr/extended_pbr.glb";
 
         {
-            Editor::EditorApp session(options(true, 1280, 800));
+            Editor::EditorApp session(options(false, 1280, 800));
             Editor::EditorScene editor([&](Editor::EditorApp&) -> std::optional<fs::path> { return externalGlb; });
             int frame = 0, step = 0;
             bool done = false;

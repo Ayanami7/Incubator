@@ -11,7 +11,6 @@
 #include "runtime/core/log/logger.h"
 #include "runtime/resource/resource_manager.h"
 #include "runtime/resource/resource_registry.h"
-#include "support/window_capture.h"
 
 namespace
 {
@@ -67,7 +66,7 @@ namespace
 
     TEST_F(DemoShowcaseTest, StaticSceneCameraLightingAndShadowControlsKeepModelSharing)
     {
-        Demo::DemoApp app(options(true));
+        Demo::DemoApp app(options());
         auto showcase = std::make_shared<Demo::Showcase>();
         auto callbacks = Demo::makeCallbacks();
         callbacks.initialize = [showcase](auto& session) { showcase->initialize(session); };
@@ -113,11 +112,6 @@ namespace
             EXPECT_FLOAT_EQ(session.scene().lighting().intensity, 0.75f);
             for (size_t i = 0; i < models.size(); ++i)
                 EXPECT_EQ(entities[i].model, models[i]);
-            if (uiFrames == 5)
-            {
-                glfwWaitEventsTimeout(0.03);
-                WindowCapture::save(WindowCapture::capture(session.window()), "review/demo-minimal.ppm");
-            }
         };
         app.run(std::move(callbacks));
         EXPECT_FALSE(Resource::ResourceRegistry::instance()

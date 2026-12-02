@@ -546,9 +546,7 @@ namespace
         write("models/场景😀-obj/材质😀/颜色.mtl", mtl);
         write(pngPath, read(PNG));
 
-        auto native = window(true);
-        ASSERT_TRUE(SetWindowPos(glfwGetWin32Window(static_cast<GLFWwindow*>(native->getNativeHandle())), HWND_TOPMOST,
-                                 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE));
+        auto native = window();
         std::array<std::shared_ptr<const Model::PreparedModel>, 2> models;
         {
             Renderer renderer(*native, RendererValidationMode::Required);
@@ -601,7 +599,7 @@ namespace
         constexpr std::string_view normalPng = "models/avocado/glTF/Avocado_normal.png";
         constexpr std::string_view mrPng = "models/avocado/glTF/Avocado_roughnessMetallic.png";
 
-        auto native = window(true);
+        auto native = window();
         {
             Renderer renderer(*native, RendererValidationMode::Required);
             shaders(renderer);

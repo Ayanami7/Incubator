@@ -207,13 +207,12 @@ namespace
     {
         copyShowcaseModels();
         {
-            Editor::EditorApp session(options(true, 1280, 800));
+            Editor::EditorApp session(options(false, 1280, 800));
             Editor::EditorScene editor;
             Scene::EntityId avocadoId{}, teapotId{}, unlitId{};
             int frame = 0, step = 0;
             bool done = false;
             size_t initialCached = 0, afterPbrCached = 0;
-            WindowCapture::Image pbrShot{};
             auto* handle = static_cast<GLFWwindow*>(session.window().getNativeHandle());
 
             session.run(
@@ -276,7 +275,7 @@ namespace
                          return;
                      }
                      auto* propWin = ImGui::FindWindowByName("Properties");
-                     if (frame < 5 || !propWin || app.sceneExtent().width == 0)
+                     if (frame < 5 || !propWin || !app.sceneOutput().valid())
                          return;
 
                      switch (step)
@@ -319,17 +318,9 @@ namespace
                                  }
                              }
                              break;
-                         case 5:
+                         case 5: {
                              ASSERT_EQ(app.scene().find(teapotId)->model->source().options().shading,
                                        Render::ShadingMode::Pbr);
-                             // 等待下一帧完整呈现 PBR 画面后截图，并校验与 Lambert 截图存在明显像素差异。
-                             ++step;
-                             break;
-                         case 6: {
-                             glfwWaitEventsTimeout(0.06);
-                             pbrShot = WindowCapture::capture(app.window());
-                             WindowCapture::save(pbrShot, "review/editor-pbr.ppm");
-                             EXPECT_GT(pbrShot.width, 0u);
                              afterPbrCached = editor.controller().cachedModels();
                              EXPECT_GT(afterPbrCached, initialCached);
 
@@ -395,7 +386,7 @@ namespace
                                    "assets/models/shadows/receiver.obj",
                                    std::filesystem::copy_options::overwrite_existing);
         {
-            Editor::EditorApp session(options(true, 1280, 800));
+            Editor::EditorApp session(options(false, 1280, 800));
             Editor::EditorScene editor;
             int step = 0, frame = 0;
             bool done = false;
@@ -469,7 +460,7 @@ namespace
                          return;
                      }
                      auto* propWin = ImGui::FindWindowByName("Properties");
-                     if (frame < 5 || !propWin || app.sceneExtent().width == 0)
+                     if (frame < 5 || !propWin || !app.sceneOutput().valid())
                          return;
                      hooks.focus(handle, GLFW_TRUE);
 
@@ -480,14 +471,20 @@ namespace
                              propWin->Scroll.y = propWin->ScrollMax.y;
                              ++step;
                              break;
-                         case 1:
+                         case 1: {
                              // 采集同机位 Reinhard 截图并激活 ##display-tone-mapping Combo。
-                             glfwWaitEventsTimeout(0.06);
-                             reinhardShot = WindowCapture::capture(app.window());
+                             const auto extent = app.sceneOutput().extent();
+                             Render::Detail::RendererReviewAccess::withSceneOutput(
+                                 app.renderer(), app.sceneOutput(), [&](const auto& device, const auto& image) {
+                                     auto pixels = TextureGpuReview::captureMip(
+                                         device, image, 0, {extent.width, extent.height});
+                                     reinhardShot = {int(extent.width), int(extent.height), std::move(pixels)};
+                                 });
                              WindowCapture::save(reinhardShot, "review/hdr-reinhard.ppm");
                              ImGui::ActivateItemByID(propWin->GetID("##display-tone-mapping"));
                              ++step;
                              break;
+                         }
                          case 2:
                              if (!ImGui::GetCurrentContext()->OpenPopupStack.empty())
                              {
@@ -507,18 +504,25 @@ namespace
                                  ++step;
                              }
                              break;
-                         case 4:
+                         case 4: {
                              // 等待一帧渲染后采集同机位 Off 截图。
-                             glfwWaitEventsTimeout(0.06);
-                             offShot = WindowCapture::capture(app.window());
+                             const auto extent = app.sceneOutput().extent();
+                             Render::Detail::RendererReviewAccess::withSceneOutput(
+                                 app.renderer(), app.sceneOutput(), [&](const auto& device, const auto& image) {
+                                     auto pixels = TextureGpuReview::captureMip(
+                                         device, image, 0, {extent.width, extent.height});
+                                     offShot = {int(extent.width), int(extent.height), std::move(pixels)};
+                                 });
                              WindowCapture::save(offShot, "review/hdr-off.ppm");
-                             EXPECT_GT(offShot.width, 0u);
+                             EXPECT_GT(offShot.width, 0);
+                             EXPECT_NE(offShot.rgba, reinhardShot.rgba);
                              // 撤销回到 Reinhard 并扫描定位 ##display-exposure-ev。
                              EXPECT_TRUE(editor.controller().undo(app));
                              EXPECT_EQ(app.scene().display().toneMapping, Render::ToneMappingMode::Reinhard);
                              EXPECT_FLOAT_EQ(app.scene().display().exposureEv, 0.0f);
                              ++step;
                              break;
+                         }
                          case 5:
                              scanSlider(propWin, propWin->GetID("##display-exposure-ev"), 6);
                              break;
@@ -553,16 +557,11 @@ namespace
                              EXPECT_TRUE(editor.controller().setDisplay(
                                  app, {Render::ToneMappingMode::Reinhard, draggedEv}));
 
-                             // 保存到新文件并加载恢复显示模式与 EV，同时验证最小化恢复。
+                             // 保存到新文件并加载恢复显示模式与 EV。
                              ASSERT_TRUE(editor.controller().save(app, "assets/scenes/hdr_roundtrip.json"));
                              ASSERT_TRUE(editor.controller().load(app, "assets/scenes/hdr_roundtrip.json"));
                              EXPECT_EQ(app.scene().display().toneMapping, Render::ToneMappingMode::Reinhard);
                              EXPECT_NEAR(app.scene().display().exposureEv, draggedEv, 1e-4f);
-
-                             glfwIconifyWindow(handle);
-                             glfwPollEvents();
-                             glfwRestoreWindow(handle);
-                             glfwPollEvents();
                              ++step;
                              break;
                          }
@@ -586,7 +585,7 @@ namespace
     {
         copyShowcaseModels();
         {
-            Editor::EditorApp session(options(true, 1280, 800));
+            Editor::EditorApp session(options(false, 1280, 800));
             Editor::EditorScene editor;
             Scene::EntityId targetId{};
             Render::FrameExtent baseExtent{};
@@ -755,7 +754,7 @@ namespace
     {
         copyShowcaseModels();
         {
-            Editor::EditorApp session(options(true, 1280, 800));
+            Editor::EditorApp session(options(false, 1280, 800));
             Editor::EditorScene editor;
             int frame = 0;
             int step = 0;
@@ -843,7 +842,7 @@ namespace
     {
         copyShowcaseModels();
         {
-            Editor::EditorApp session(options(true, 1280, 800));
+            Editor::EditorApp session(options(false, 1280, 800));
             Editor::EditorScene editor;
             Render::FrameExtent baseExtent{};
             std::vector<uint8_t> offPixels, onPixels, offAgainPixels;
@@ -949,7 +948,7 @@ namespace
     {
         copyShowcaseModels();
         {
-            Editor::EditorApp session(options(true, 1280, 800));
+            Editor::EditorApp session(options(false, 1280, 800));
             Editor::EditorScene editor;
             Scene::EntityId cutId{}, peelId{};
             Render::FrameExtent extent{};

@@ -219,7 +219,7 @@ namespace
 
     TEST_F(VulkanShadingTest, UInt32IndexDrawUsesVertexAboveUint16Range)
     {
-        auto window = createWindow(true, 640, 480);
+        auto window = createWindow(false, 640, 480);
         SceneAssets assets;
         {
             Renderer renderer(*window, RendererValidationMode::Required);
@@ -232,9 +232,9 @@ namespace
             const auto mesh = renderer.createMesh(vertices, std::array<uint32_t, 3>{0, 1, 65536});
             releaseCpuAssets(assets);
             const std::array draws{DrawItem{mesh, material, glm::mat4(1)}};
-            for (int f = 0; f < 6; ++f, glfwWaitEventsTimeout(0.025))
-                submitControlledScene(*window, renderer, draws);
-            const auto bounds = WindowCapture::bounds(WindowCapture::capture(*window));
+            const WindowCapture::Image image{
+                384, 256, TextureGpuReview::captureFrame(renderer, controlledFrame({384, 256}, draws))};
+            const auto bounds = WindowCapture::bounds(image);
             EXPECT_GT(bounds[2] - bounds[0], 100);
             EXPECT_GT(bounds[3] - bounds[1], 100);
         }
@@ -399,7 +399,7 @@ namespace
     {
         Log::Registry::get("render").setLevel(Log::Level::DEBUG);
         Log::Registry::get("render.vulkan").setLevel(Log::Level::DEBUG);
-        auto window = createWindow(true, 640, 480);
+        auto window = createWindow(false, 640, 480);
         FileAudit referenceAudit{referenceSceneAssetPaths()}, directionAudit{referenceSceneAssetPaths()};
         directionAudit.paths.texture = "textures/direction_rgba.png";
         Texture textureObserver;
@@ -437,11 +437,11 @@ namespace
             const auto pd = Demo::makePlaneMesh();
             auto plane = renderer.createMesh(pd.vertices, pd.indices);
             auto present = [&](const Material& selected) {
-                for (int f = 0; f < 6; ++f, glfwWaitEventsTimeout(0.03))
-                    submitControlledScene(*window, renderer, std::array{DrawItem{plane, selected, glm::mat4(1)}});
-                return WindowCapture::capture(*window);
+                return WindowCapture::Image{
+                    384, 256,
+                    TextureGpuReview::captureFrame(
+                        renderer, controlledFrame({384, 256}, std::array{DrawItem{plane, selected, glm::mat4(1)}}))};
             };
-            (void)present(white);
             const auto original = present(white);
             white = half = direction = {};
             expectInteriorEqual(original, present(observers[0]));
@@ -460,10 +460,9 @@ namespace
                     {plane, observers[2], glm::translate(glm::mat4(1), {0.65f, -0.45f, 0}) * glm::scale(glm::mat4(1), glm::vec3(0.65f))}};
                 if (sw)
                     std::reverse(draws.begin(), draws.end());
-                submitControlledScene(*window, renderer, draws, true);
+                const WindowCapture::Image img{
+                    384, 256, TextureGpuReview::captureFrame(renderer, controlledFrame({384, 256}, draws))};
                 draws.clear();
-                glfwWaitEventsTimeout(0.06);
-                const auto img = WindowCapture::capture(*window);
                 const auto px = [&](float x, float y, int c) {
                     return img.rgba[(size_t(img.height / 2 - int(y * img.height / 2)) * img.width + img.width / 2 +
                                      int(x * img.height / 2)) * 4 + c];
@@ -686,7 +685,7 @@ namespace
     TEST_F(VulkanShadingTest, LambertFrameSlotsShareLightingAndRejectInvalidValuesCleanly)
     {
         Log::Registry::get("render").setLevel(Log::Level::DEBUG);
-        auto native = createWindow(true, 768, 512);
+        auto native = createWindow(false, 768, 512);
         DeferredFramebufferWindow window(*native);
         window.drawable = true;
         SceneAssets assets;
@@ -695,6 +694,7 @@ namespace
         {
             Renderer renderer(window, RendererValidationMode::Required);
             renderer.prepareSceneResources(*assets.vertex, *assets.fragment);
+            renderer.prepareDisplayResources(*assets.displayVertex, *assets.displayFragment);
             auto data = Demo::makePlaneMesh();
             for (auto& vertex : data.vertices)
                 vertex.normal[2] = 1;
@@ -706,8 +706,6 @@ namespace
                  ShadingMode::Lambert});
             releaseCpuAssets(assets);
             Renderer moved(std::move(renderer));
-            for (int f = 0; f < 4; ++f, glfwWaitEventsTimeout(0.02))
-                submitControlledScene(window, moved, {}, true);
             std::array draws{
                 DrawItem{meshObserver, materialObserver, glm::translate(glm::mat4(1), glm::vec3(-0.6f, 0, 0))},
                 DrawItem{meshObserver, materialObserver, glm::translate(glm::mat4(1), glm::vec3(0.6f, 0, 0))}};
@@ -716,21 +714,26 @@ namespace
                 window.pollEvents();
                 const auto extent = moved.beginUiFrame();
                 ASSERT_TRUE(extent);
+                const auto output = moved.prepareSceneTarget(*extent);
                 moved.imgui().endFrame();
                 auto frame = controlledFrame(*extent, draws);
+                frame.display = {ToneMappingMode::Off, 0.0f};
                 frame.lighting = index % 2 ? Lighting{{0, 0, 1}, {1, 0.2f, 0.5f}, 1, 0.3f}
                                            : Lighting{{0, 0, -2}, {0.4f, 0.6f, 1}, 0.8f, 0.1f};
                 const auto expected =
                     glm::vec3(0.25f, 0.5f, 0.75f) *
                     (glm::vec3(frame.lighting.ambient) + (index % 2 ? glm::vec3(0) : frame.lighting.color * 0.8f));
-                moved.drawFrame(frame, {0, 0, 0, 1});
+                moved.drawSceneTarget(output, frame, {0, 0, 0, 1});
                 frame.lighting = {{1, 0, 0}, {0, 0, 0}, 0, 0};
-                glfwWaitEventsTimeout(0.06);
-                const auto image = WindowCapture::capture(window);
+                std::vector<uint8_t> pixels;
+                Detail::RendererReviewAccess::withSceneOutput(
+                    moved, output, [&](const auto& device, const auto& image) {
+                        pixels = TextureGpuReview::captureMip(device, image, 0, {extent->width, extent->height});
+                    });
                 const float aspect = float(extent->width) / extent->height;
                 for (const float x : {-0.6f, 0.6f})
-                    expectLinearPixel(image.rgba, expected, static_cast<uint32_t>((x / aspect + 1) * image.width * 0.5f),
-                                      image.height / 2, image.width);
+                    expectLinearPixel(pixels, expected, static_cast<uint32_t>((x / aspect + 1) * extent->width * 0.5f),
+                                      extent->height / 2, extent->width);
             }
             window.throwOnSize = true;
             auto badFrame = Demo::makeSceneFrame({640, 360}, draws);
