@@ -11,6 +11,189 @@ namespace
     class EditorInteractionTest : public EditorAppTest
     {};
 
+    TEST_F(EditorInteractionTest, PrecisionSelectionSnappedGroupEditingAndAssetReloadUnderValidation)
+    {
+        constexpr const char* MODEL = "models/picking/corner.obj";
+        fs::create_directories("assets/models/picking");
+        std::ofstream("assets/models/picking/corner.obj") << R"(v -0.7 -0.7 0
+v 0.7 -0.7 0
+v 0.7 0 0
+v 0 0 0
+v 0 0.7 0
+v -0.7 0.7 0
+f 1 2 3 4
+f 1 4 5 6
+)";
+        Editor::EditorScene editor;
+        Editor::EditorApp session(options(false, 1440, 900));
+        auto& controller = editor.controller();
+        const std::array origins{glm::vec3(-1.15f, 0, 0), glm::vec3(1.15f, 0, 0)};
+        std::array<Scene::EntityId, 2> entities;
+        std::array<glm::vec3, 2> moved;
+        std::optional<Render::CapturedViewportImage> unselected;
+        glm::vec2 boxEnd{}, dragEnd{};
+        int step = 0, frames = 0;
+        bool reloaded = false, done = false;
+        session.run({
+            [&](auto& app) {
+                editor.initialize(app, "");
+                editor.debugOptions() = {false, false, false, true};
+                for (const auto& origin : origins)
+                    ASSERT_TRUE(controller.addModel(app, MODEL, Scene::Transform(origin, {1, 0, 0, 0}, {1, 1, 1})));
+                app.scene().setCamera(Scene::Camera({0, 0, 6}));
+                ASSERT_TRUE(controller.save(app, "picking-session.json"));
+                ASSERT_TRUE(controller.load(app, "picking-session.json"));
+                ASSERT_EQ(app.scene().entities().size(), entities.size());
+                for (size_t i = 0; i < entities.size(); ++i)
+                    entities[i] = app.scene().entities()[i].id;
+                controller.select(app, {});
+                controller.setSnapSettings({true, 0.25f});
+                ASSERT_TRUE(controller.browseDirectory("models/picking"));
+                hookWindowCallbacks(static_cast<GLFWwindow*>(app.window().getNativeHandle()));
+            },
+            [&](auto& app, const auto&) {
+                if (++frames > 100)
+                {
+                    ADD_FAILURE() << "编辑闭环超时，交互步骤 " << step << "，重载完成 " << reloaded;
+                    app.requestExit();
+                }
+            },
+            [&](auto& app) {
+                editor.ui(app);
+                if (step != 8)
+                    return;
+                ImGui::SetWindowFocus("Assets");
+                using enum Editor::AssetThumbnailState;
+                const auto preview = app.thumbnails().find(MODEL);
+                if (preview.state != Ready)
+                    return;
+                if (!reloaded)
+                {
+                    ASSERT_TRUE(controller.reloadAsset(app, MODEL));
+                    EXPECT_EQ(app.thumbnails().find(MODEL).state, Missing);
+                    reloaded = true;
+                    return;
+                }
+                EXPECT_NE(preview.textureId, 0u);
+                done = true;
+                app.requestExit();
+            },
+            [&](auto& app) { controller.cancelInteraction(app); },
+            [&](auto& app, auto extent, const auto&) {
+                const auto& region = app.viewportRegion();
+                if (frames <= 3 || step >= 8 || !extent.width || !extent.height)
+                    return;
+                const auto camera = app.scene().camera().matrices(extent);
+                const auto project = [&](const glm::vec3& point) {
+                    const auto p = camera.projection * camera.view * glm::vec4(point, 1);
+                    const glm::vec2 origin(region.origin.x, region.origin.y);
+                    const glm::vec2 size(region.size.x, region.size.y);
+                    return origin + (glm::vec2(p) / p.w * 0.5f + 0.5f) * size;
+                };
+                const auto send = [&](glm::vec2 position, bool pressed, bool down, bool released) {
+                    editor.input(app, extent, makeViewportInput(region, position, false, pressed, down, released));
+                };
+                const auto checkSelection = [&] {
+                    EXPECT_EQ(controller.selectedEntities().size(), entities.size());
+                    for (const auto id : entities)
+                        EXPECT_NE(std::ranges::find(controller.selectedEntities(), id),
+                                  controller.selectedEntities().end());
+                };
+                switch (step)
+                {
+                    case 0: {
+                        const auto notch = project(origins[0] + glm::vec3(0.4f, 0.4f, 0));
+                        send(notch, true, true, false);
+                        send(notch, false, false, true);
+                        EXPECT_TRUE(controller.selectedEntities().empty());
+                        break;
+                    }
+                    case 1: {
+                        unselected = app.renderer().captureLastSceneViewport();
+                        ASSERT_TRUE(unselected);
+                        const auto surface = project(origins[0] + glm::vec3(-0.4f, 0.4f, 0));
+                        send(surface, true, true, false);
+                        send(surface, false, false, true);
+                        EXPECT_EQ(controller.selected(), entities[0]);
+                        break;
+                    }
+                    case 2: {
+                        const auto boxStart = project({-2.15f, 1.0f, 0});
+                        boxEnd = project({2.15f, -1.0f, 0});
+                        send(boxStart, true, true, false);
+                        send(boxEnd, false, true, false);
+                        EXPECT_EQ(controller.selectedEntities().size(), 1u);
+                        break;
+                    }
+                    case 3:
+                        send(boxEnd, false, false, true);
+                        checkSelection();
+                        break;
+                    case 4: {
+                        const auto outlined = app.renderer().captureLastSceneViewport();
+                        ASSERT_TRUE(outlined && outlined->extent == unselected->extent);
+                        std::array<size_t, 2> outlinePixels{};
+                        for (size_t i = 0; i < outlined->rgba8.size(); i += 4)
+                        {
+                            const auto* pixel = &outlined->rgba8[i];
+                            if (pixel[0] > 240 && pixel[1] > 150 && pixel[1] < 225 && pixel[2] < 90 &&
+                                !std::equal(pixel, pixel + 4, &unselected->rgba8[i]))
+                                ++outlinePixels[i / 4 % extent.width >= extent.width / 2];
+                        }
+                        EXPECT_GT(outlinePixels[0], 20u);
+                        EXPECT_GT(outlinePixels[1], 20u);
+                        const auto gizmo = Editor::projectGizmo(app.scene(), controller.selectedEntities(),
+                                                               controller.selected(), controller.gizmoMode(),
+                                                               extent, region);
+                        ASSERT_TRUE(gizmo.visible);
+                        EXPECT_EQ(gizmo.origin, (origins[0] + origins[1]) / 2.0f);
+                        const auto axis = std::ranges::find(gizmo.segments, Editor::GizmoAxis::X,
+                                                            &Editor::GizmoSegment::axis);
+                        ASSERT_NE(axis, gizmo.segments.end());
+                        const auto start = (axis->segment.start + axis->segment.end) * 0.5f;
+                        dragEnd = start + project({0.6f, 0, 0}) - project({0, 0, 0});
+                        send(start, true, true, false);
+                        EXPECT_TRUE(controller.gizmoDragging());
+                        break;
+                    }
+                    case 5:
+                        send(dragEnd, false, true, false);
+                        for (size_t i = 0; i < entities.size(); ++i)
+                        {
+                            const auto* entity = app.scene().find(entities[i]);
+                            ASSERT_NE(entity, nullptr);
+                            moved[i] = entity->transform.position();
+                            EXPECT_EQ(moved[i], origins[i] + glm::vec3(0.5f, 0, 0));
+                        }
+                        break;
+                    case 6:
+                        send(dragEnd, false, false, true);
+                        ASSERT_TRUE(controller.undo(app));
+                        EXPECT_FALSE(controller.canUndo());
+                        checkSelection();
+                        for (size_t i = 0; i < entities.size(); ++i)
+                            EXPECT_EQ(app.scene().find(entities[i])->transform.position(), origins[i]);
+                        ASSERT_TRUE(controller.redo(app));
+                        checkSelection();
+                        for (size_t i = 0; i < entities.size(); ++i)
+                            EXPECT_EQ(app.scene().find(entities[i])->transform.position(), moved[i]);
+                        break;
+                    case 7:
+                        controller.deleteSelected(app);
+                        EXPECT_TRUE(app.scene().entities().empty());
+                        ASSERT_TRUE(controller.undo(app));
+                        checkSelection();
+                        ASSERT_TRUE(controller.redo(app));
+                        EXPECT_TRUE(app.scene().entities().empty());
+                        break;
+                }
+                ++step;
+            },
+            [&](auto& app) { editor.layout(app); }});
+        EXPECT_TRUE(done);
+        EXPECT_EQ(session.thumbnails().size(), 0u);
+        cleanValidation();
+    }
 
     TEST_F(EditorInteractionTest, ViewportClickSelectsSharedInstancesAndPopupBlocksSelection)
     {

@@ -100,6 +100,7 @@ Renderer 在提交时由最终 DrawItem::model 计算法线逆转置，包含实
 | `materials()` | 被使用源材质对应的不可变 Material 紧凑数组 |
 | `materialSlots()` / `findMaterialSlot(idx)` | 与 `materials()` 一一对应的 `PreparedMaterialSlot` 数组，保留源模型材质槽索引 `sourceMaterialIndex` 及含共享纹理引用在内的原始 `MaterialDesc` |
 | `textures()` | 去重后的贴图及可选共享白纹理 |
+| `texturePaths()` | 实际加载的外部贴图规范化虚拟路径，用于重载时查找关联预览 |
 | `parts()` | 自有 ModelPart 描述，geometry/material 分别索引结果的 meshes/materials |
 | `nodes()` | 自有 ModelNode 元数据；保留名称、局部矩阵、子节点顺序，parts 改为结果内部索引 |
 | `rootNode()` | 源根在 nodes 中的索引；保留源根及非单位局部矩阵 |
@@ -123,7 +124,9 @@ Incubator::Render::DrawItem draw{
 
 `worldMatrix` 应包含实例与从源根到该节点的变换。常规多实例绘制使用下述入口。
 
-拾取几何在同一次节点遍历中生成，由 `PreparedModel` 持有，并由引用该模型的实体共享。几何摘要在释放 `ModelResource` 后仍可查询。热重载重新准备模型，消费者替换模型引用后即使用新的拾取几何。
+拾取几何在同一次节点遍历中生成，由 `PreparedModel` 持有，并由引用该模型的实体共享。几何摘要在释放 `ModelResource` 后仍可查询。
+Editor 热重载成功时一并替换已缓存变体、场景实体和 Undo/Redo 快照中的模型引用，恢复历史时也使用更新后的拾取几何。
+Editor 准备缩略图时用 `ModelManager::find(reference)` 查询已有变体。缓存未命中时仅在生成期间持有临时模型。
 
 ### 模型整体边界
 

@@ -143,7 +143,8 @@ if (const auto extent = renderer.beginUiFrame())
 }
 ```
 
-`extractSceneFrame(const Scene&, Render::FrameExtent, bool frustumCulling = true, const Render::ShadowSettings& shadows = {})` 返回 `std::optional<SceneFrame>`。
+`extractSceneFrame(scene, extent, frustumCulling = true, shadows = {}, iblEnabled = false, selectedEntity = {})`
+返回 `std::optional<SceneFrame>`。第六个参数也可通过重载传入 `std::span<const EntityId>`。
 宽高任一为零时返回 nullopt，不计算投影或遍历实体；通常直接使用 beginUiFrame 给出的有效 extent。
 提取期间不修改同一 Scene，不加载文件、解码、上传、创建材质或重新验证 GPU 引用。
 
@@ -166,7 +167,8 @@ SceneFrame 是自有值，保存 `extent`、`Render::CameraMatrices camera`、`v
 有效尺寸下，无效阴影参数抛 CONFIG；零尺寸仍优先跳过。固定范围与坐标规则见 [阴影帧参数](render.md#阴影帧参数)。
 阴影设置属于消费者预览状态，不进入 Scene、SceneDescription、场景 JSON v1 或启动配置。
 
-第六个参数可传单个 `EntityId` 或 `std::span<const EntityId>`。提取时按场景遍历顺序将选中且进入主绘制的实体绘制项各追加一次到 `outlineDraws`，包括实体变换和材质覆盖。空集合产生空的描边列表。
+多选重载按场景遍历顺序将选中且进入主绘制的实体绘制项各追加一次到 `outlineDraws`，包括实体变换和材质覆盖。
+无效、隐藏、无模型及被裁剪的实体不产生描边项。单选入口沿用同一提取规则，空选中集合产生空的描边列表。
 
 关闭 `frustumCulling` 时恢复原有可见实体的完整展开语义，隐藏及无模型过滤始终保留。
 裁剪仅发生在本提取入口；直接调用 Renderer 提交不自动裁剪。

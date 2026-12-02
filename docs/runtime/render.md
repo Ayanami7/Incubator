@@ -404,6 +404,7 @@ ImGui 纹理标识，生成图像命令。Integration 按帧槽分别为原 LDR 
 默认尺寸为 128×128，零尺寸返回空值。缩略图使用传入相机、绘制项、光照、曝光和色调映射，禁用阴影、Bloom 和 FXAA，主视口图像及统计保持原值。
 
 `registerUiTexture(texture)` 在 UI 布局期间注册本 Renderer 的二维纹理，返回可直接传给 ImGui 的标识，交换链重建后标识仍有效。
+注册会独立持有底层纹理，调用方释放 `GpuResources` 后仍可使用有效的 UI 标识。
 `unregisterUiTexture(id)` 注销标识后应停止为后续 UI 帧生成该标识的命令。当前 UI 帧与已提交帧保留绑定和纹理，待对应 Fence 完成后回收。Renderer 关闭时释放剩余绑定。
 
 ## 阴影帧参数
