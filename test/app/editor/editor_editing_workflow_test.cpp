@@ -490,13 +490,13 @@ namespace
                              EXPECT_FALSE(editor.controller().gizmoDragging()); ++step; break;
                          case 3:
                              EXPECT_TRUE(s.x > 0 && s.hi == 0);
-                             ImGui::ActivateItemByID(ImGui::FindWindowByName("##toolbar")->GetID("Rotate (E)"));
+                             ImGui::ActivateItemByID(ImGui::FindWindowByName("Scene")->GetID("Rotate (E)"));
                              ++step; break;
                          case 4:
                              EXPECT_EQ(editor.controller().gizmoMode(), Editor::GizmoMode::Rotate);
                              rotateVertexCount = s.x + s.y + s.z;
                              EXPECT_GT(rotateVertexCount, translateVertexCount);
-                             ImGui::ActivateItemByID(ImGui::FindWindowByName("##toolbar")->GetID("Scale (R)"));
+                             ImGui::ActivateItemByID(ImGui::FindWindowByName("Scene")->GetID("Scale (R)"));
                              ++step; break;
                          case 5: EXPECT_EQ(editor.controller().gizmoMode(), Editor::GizmoMode::Scale); io.AddKeyEvent(ImGuiKey_W, true); ++step; break;
                          case 6: EXPECT_EQ(editor.controller().gizmoMode(), Editor::GizmoMode::Translate); io.AddKeyEvent(ImGuiKey_W, false); io.AddKeyEvent(ImGuiKey_R, true); ++step; break;

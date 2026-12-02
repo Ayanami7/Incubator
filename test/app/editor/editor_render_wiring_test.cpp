@@ -38,8 +38,9 @@ namespace
                      [&](auto& app) {
                          if (frame == 2)
                          {
+                             // 为浮动 Assets 留出完整工具行和多列网格所需的宽度。
                              ImGui::SetWindowPos("Assets", {12, 12});
-                             ImGui::SetWindowSize("Assets", {640, 650});
+                             ImGui::SetWindowSize("Assets", {900, 650});
                          }
                          if (frame == 4)
                              activateWindowButton("Assets", "Grid");
@@ -1494,9 +1495,6 @@ namespace
                              EXPECT_NE(inspectorItemId(*propsWin, InspectorTab::Scene, "##display-bloom"), 0u);
                              EXPECT_NE(inspectorItemId(*propsWin, InspectorTab::Scene, "##display-bloom-threshold"), 0u);
                              EXPECT_NE(inspectorItemId(*propsWin, InspectorTab::Scene, "##display-bloom-intensity"), 0u);
-                             EXPECT_NE(inspectorItemId(*propsWin, InspectorTab::Scene, "##debug-grid"), 0u);
-                             EXPECT_NE(inspectorItemId(*propsWin, InspectorTab::Scene, "##debug-selection-bounds"), 0u);
-                             EXPECT_NE(inspectorItemId(*propsWin, InspectorTab::Scene, "##debug-light-gizmos"), 0u);
                              EXPECT_NE(inspectorItemId(*propsWin, InspectorTab::Scene, "##local-light-add-point"), 0u);
                              EXPECT_NE(inspectorItemId(*propsWin, InspectorTab::Scene, "##local-light-add-spot"), 0u);
 

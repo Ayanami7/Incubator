@@ -22,8 +22,10 @@ namespace Incubator::Editor
 {
     void EditorScene::assets(Editor::EditorApp& app)
     {
+        if (!assetsOpen_)
+            return;
         ImGui::SetNextWindowSize({ImGui::GetFontSize() * 22, ImGui::GetFontSize() * 22}, ImGuiCond_FirstUseEver);
-        if (!ImGui::Begin("Assets"))
+        if (!ImGui::Begin("Assets", &assetsOpen_) || !assetsOpen_)
         {
             ImGui::End();
             return;
@@ -71,14 +73,25 @@ namespace Incubator::Editor
         if (hasBreadcrumbTarget)
             controller_.browseDirectory(breadcrumbTarget);
 
-        if (!controller_.assetDirectory().empty())
+        const auto& style = ImGui::GetStyle();
+        const auto buttonWidth = [&](const char* label) {
+            return ImGui::CalcTextSize(label).x + 2.0f * style.FramePadding.x;
+        };
+        const bool hasParent = !controller_.assetDirectory().empty();
+        const float viewWidth = ImGui::CalcTextSize("List").x + ImGui::CalcTextSize("Grid").x +
+                                2.0f * (ImGui::GetFrameHeight() + style.ItemInnerSpacing.x);
+        const float toolbarWidth = buttonWidth("Import...") + buttonWidth("Refresh") + buttonWidth("More...") +
+                                   viewWidth + 4.0f * style.ItemSpacing.x +
+                                   (hasParent ? buttonWidth("Up") + style.ItemSpacing.x : 0.0f);
+        const bool showAllTools = ImGui::GetContentRegionAvail().x >= toolbarWidth;
+        if (hasParent && showAllTools)
         {
-            if (ImGui::Button("Up"))
+            if (ImGui::SmallButton("Up"))
                 controller_.parentDirectory();
             ImGui::SameLine();
         }
         bool revealImported = false;
-        if (ImGui::Button("Import..."))
+        if (ImGui::SmallButton("Import..."))
         {
             try
             {
@@ -90,27 +103,46 @@ namespace Incubator::Editor
                 controller_.operations().setStatus(error.message(), true);
             }
         }
-        ImGui::SameLine();
-        if (ImGui::Button("Refresh"))
-        {
+        const auto refresh = [&] {
             app.thumbnails().clear();
             controller_.browseDirectory(controller_.assetDirectory());
-        }
-        if (ImGui::RadioButton("List", !assetsGrid_))
-            assetsGrid_ = false;
-        ImGui::SameLine();
-        if (ImGui::RadioButton("Grid", assetsGrid_))
-            assetsGrid_ = true;
-        ImGui::Text("Listed: %zu | Cached: %zu", controller_.assetEntries().size(), controller_.cachedModels());
-        if (ImGui::IsItemHovered())
-            ImGui::SetTooltip(
-                "Listed: directory entries only. Cached: prepared models.\n"
-                "Neither count represents CPU loads or live GPU objects.\n"
-                "Submitted frames retain GPU resources until completion.");
-        if (ImGui::Button("Clear unused models", {-1, 0}))
+        };
+        if (showAllTools)
         {
-            controller_.collectUnusedModels();
-            app.thumbnails().clear();
+            ImGui::SameLine();
+            if (ImGui::SmallButton("Refresh"))
+                refresh();
+            ImGui::SameLine();
+            if (ImGui::RadioButton("List", !assetsGrid_))
+                assetsGrid_ = false;
+            ImGui::SameLine();
+            if (ImGui::RadioButton("Grid", assetsGrid_))
+                assetsGrid_ = true;
+        }
+        ImGui::SameLine();
+        if (ImGui::SmallButton("More..."))
+            ImGui::OpenPopup("Asset options");
+        if (ImGui::BeginPopup("Asset options"))
+        {
+            if (!showAllTools)
+            {
+                if (ImGui::MenuItem("Refresh"))
+                    refresh();
+                if (ImGui::MenuItem("List", nullptr, !assetsGrid_))
+                    assetsGrid_ = false;
+                if (ImGui::MenuItem("Grid", nullptr, assetsGrid_))
+                    assetsGrid_ = true;
+                ImGui::Separator();
+            }
+            ImGui::Text("Listed: %zu | Cached: %zu", controller_.assetEntries().size(), controller_.cachedModels());
+            if (ImGui::IsItemHovered())
+                ImGui::SetTooltip("Listed: directory entries only. Cached: prepared models.");
+            if (ImGui::MenuItem("Clear unused models"))
+            {
+                controller_.collectUnusedModels();
+                app.thumbnails().clear();
+            }
+            ImGui::EndPopup();
         }
         if (!controller_.assetError().empty())
         {
@@ -210,7 +242,6 @@ namespace Incubator::Editor
         };
         const ImGuiTableFlags tableFlags = ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersInnerH |
                                            ImGuiTableFlags_ScrollY | ImGuiTableFlags_SizingStretchProp;
-        const auto& style = ImGui::GetStyle();
         const auto actionsWidth = ImGui::CalcTextSize("Add").x + ImGui::CalcTextSize("Reload").x +
                                   4 * style.FramePadding.x + style.ItemSpacing.x;
         if (assetsGrid_)
@@ -233,27 +264,32 @@ namespace Incubator::Editor
                 ImGui::EndTable();
             }
         }
-        else if (ImGui::BeginTable("##assets", 2, tableFlags))
+        else
         {
-            ImGui::TableSetupColumn("Name / type", ImGuiTableColumnFlags_WidthStretch);
-            ImGui::TableSetupColumn("Action", ImGuiTableColumnFlags_WidthFixed, actionsWidth);
-            ImGui::TableHeadersRow();
-            for (const auto& entry : controller_.assetEntries())
+            const bool showHeaders = ImGui::GetContentRegionAvail().y >= 2.0f * ImGui::GetFrameHeightWithSpacing();
+            if (ImGui::BeginTable("##assets", 2, tableFlags))
             {
-                ImGui::PushID(entry.path.c_str());
-                ImGui::TableNextRow();
-                ImGui::TableNextColumn();
-                const bool focused = entry.path == controller_.focusedAssetPath();
-                if (focused)
-                    ImGui::TableSetBgColor(ImGuiTableBgTarget_RowBg0, ImGui::GetColorU32(ImGuiCol_Header));
-                drawPreview(entry, 24.0f);
-                ImGui::SameLine();
-                drawName(entry, focused);
-                ImGui::TableNextColumn();
-                drawActions(entry);
-                ImGui::PopID();
+                ImGui::TableSetupColumn("Name / type", ImGuiTableColumnFlags_WidthStretch);
+                ImGui::TableSetupColumn("Action", ImGuiTableColumnFlags_WidthFixed, actionsWidth);
+                if (showHeaders)
+                    ImGui::TableHeadersRow();
+                for (const auto& entry : controller_.assetEntries())
+                {
+                    ImGui::PushID(entry.path.c_str());
+                    ImGui::TableNextRow();
+                    ImGui::TableNextColumn();
+                    const bool focused = entry.path == controller_.focusedAssetPath();
+                    if (focused)
+                        ImGui::TableSetBgColor(ImGuiTableBgTarget_RowBg0, ImGui::GetColorU32(ImGuiCol_Header));
+                    drawPreview(entry, 24.0f);
+                    ImGui::SameLine();
+                    drawName(entry, focused);
+                    ImGui::TableNextColumn();
+                    drawActions(entry);
+                    ImGui::PopID();
+                }
+                ImGui::EndTable();
             }
-            ImGui::EndTable();
         }
         if (!enter.empty())
             controller_.browseDirectory(enter);
@@ -262,7 +298,13 @@ namespace Incubator::Editor
 
     void EditorScene::objects(Editor::EditorApp& app)
     {
-        ImGui::Begin("Objects");
+        if (!objectsOpen_)
+            return;
+        if (!ImGui::Begin("Objects", &objectsOpen_) || !objectsOpen_)
+        {
+            ImGui::End();
+            return;
+        }
         ImGui::TextUnformatted("New model");
         ImGui::SetNextItemWidth(-1);
         int modelIndex = controller_.useObjModel() ? 1 : 0;

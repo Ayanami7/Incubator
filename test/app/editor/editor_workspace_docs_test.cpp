@@ -671,32 +671,57 @@ namespace
     TEST_F(EditorWorkspaceDocsTest, WorkspacePersistsDockingResetAndStartupCustomScene)
     {
         copyShowcaseModels();
+        float savedRightWidth = 0.0f;
         for (int pass = 0; pass < 2; ++pass)
         {
             Editor::EditorApp session(options(false, pass ? 1280 : 1920, pass ? 720 : 1080));
             auto demo = std::make_shared<Editor::EditorScene>();
             int frame = 0;
             session.run({[demo](auto& app) { demo->initialize(app); demo->controller().select(app.scene().entities()[0].id); },
-                         [&](auto& app, const auto&) { if (++frame >= 7) app.requestExit(); },
+                         [&](auto& app, const auto&) { if (++frame >= 8) app.requestExit(); },
                          [&, demo](auto& app) {
                              demo->ui(app);
                              if (frame == 2) ImGui::SetWindowFocus("Assets");
-                             for (const char* name : {"Objects", "Assets", "Properties", "Scene"})
+                             for (const char* name : {"Objects", "Assets", "Console", "Properties", "Scene"})
                              { const auto* p = ImGui::FindWindowByName(name); ASSERT_NE(p, nullptr); EXPECT_NE(p->DockId, 0u) << name; }
                              EXPECT_TRUE(ImGui::FindWindowByName("Files") == nullptr && ImGui::FindWindowByName("Status") == nullptr);
-                             if (frame >= 5)
+                             if (frame == 5 || (pass && frame > 5))
                              {
                                  const auto size = ImGui::GetMainViewport()->Size;
-                                 // 启用高 DPI 样式缩放后，720p 矮窗口上固定栏占比较 1080p 略高；按窗口档位校验居中视口占比。
-                                 const float minHeightRatio = pass ? 0.6f : 0.7f;
+                                 const auto* left = ImGui::FindWindowByName("Objects")->DockNode;
+                                 const auto* right = ImGui::FindWindowByName("Properties")->DockNode;
+                                 const auto* scene = ImGui::FindWindowByName("Scene")->DockNode;
+                                 const auto* bottom = ImGui::FindWindowByName("Assets")->DockNode;
+                                 ASSERT_TRUE(left && right && scene && bottom);
+                                 EXPECT_EQ(bottom, ImGui::FindWindowByName("Console")->DockNode);
+                                 EXPECT_EQ(scene->ParentNode, bottom->ParentNode);
+                                 EXPECT_LT(left->Pos.x, scene->Pos.x);
+                                 EXPECT_GT(right->Pos.x, scene->Pos.x);
+                                 EXPECT_GT(bottom->Pos.y, scene->Pos.y);
+                                 const auto workSize = ImGui::GetMainViewport()->WorkSize;
+                                 const auto split = Editor::defaultWorkspaceSplit(workSize.x, workSize.y);
+                                 EXPECT_NEAR(left->Size.x, workSize.x * split.left, 4.0f);
+                                 EXPECT_NEAR(right->Size.x, (workSize.x - left->Size.x) * split.right, 4.0f);
+                                 EXPECT_NEAR(bottom->Size.y, workSize.y * split.bottom, 4.0f);
+                                 const float minHeightRatio = pass ? 0.30f : 0.48f;
                                  EXPECT_TRUE(app.viewportRegion().size.y > size.y * minHeightRatio &&
                                              app.viewportRegion().size.x > size.x * 0.4f);
                              }
                              if (frame == 3)
                              {
+                                 if (pass)
+                                     EXPECT_NEAR(ImGui::FindWindowByName("Properties")->DockNode->Size.x,
+                                                 savedRightWidth, 2.0f);
                                  const auto n = app.scene().entities().size();
                                  demo->restoreLayout();
                                  EXPECT_EQ(app.scene().entities().size(), n);
+                             }
+                             if (!pass && frame == 6)
+                                 ImGui::FindWindowByName("Properties")->DockNode->SizeRef.x += 48.0f;
+                             if (frame == 7)
+                             {
+                                 if (!pass)
+                                     savedRightWidth = ImGui::FindWindowByName("Properties")->DockNode->Size.x;
                                  ImGui::SaveIniSettingsToDisk("incubator-editor-layout.ini");
                              }
                              glfwWaitEventsTimeout(0.04);
@@ -740,6 +765,137 @@ namespace
                          app.requestExit();
                      },
                      {}, {}});
+        cleanValidation();
+    }
+
+    TEST_F(EditorWorkspaceDocsTest, NarrowDockedViewportFitsToolbarAndKeepsDisplayActionsReachable)
+    {
+        copyShowcaseModels();
+        Editor::EditorApp session(options(false, 1280, 720));
+        Editor::EditorScene editor;
+        constexpr std::array actions{"Rotate (E)", "World (X)###gizmo-space", "Snap off###toolbar-snap",
+                                     "Grid", "Selection bounds", "Shadow bounds", "Wireframe"};
+        size_t action = 0;
+        int frame = 0;
+        bool narrowed = false;
+        bool activated = false;
+        bool verified = false;
+        session.run({[&](auto& app) { editor.initialize(app); },
+                     [&](auto& app, const auto&) {
+                         if (++frame > 55)
+                         {
+                             ADD_FAILURE() << "窄视口工具条测试超时，当前菜单项 " << action;
+                             app.requestExit();
+                             return;
+                         }
+                         auto* scene = ImGui::FindWindowByName("Scene");
+                         if (frame < 5 || !scene || !scene->DockNode || !app.sceneOutput().valid())
+                             return;
+
+                         const auto& region = app.viewportRegion();
+                         EXPECT_GT(region.size.x, 0.0);
+                         EXPECT_GT(region.size.y, 0.0);
+                         EXPECT_GT(region.origin.y, scene->WorkRect.Min.y + ImGui::GetFrameHeight() * 0.5f);
+                         EXPECT_LE(region.origin.x + region.size.x, scene->InnerRect.Max.x + 0.5f);
+                         EXPECT_EQ(app.sceneOutput().extent(), app.sceneExtent());
+                         if (!narrowed)
+                         {
+                             auto* properties = ImGui::FindWindowByName("Properties")->DockNode;
+                             ASSERT_NE(properties, nullptr);
+                             EXPECT_GT(scene->Size.x, 500.0f);
+                             // 将右栏的参照宽度增至拖动分隔条后的位置，观察停靠树重新分配中央剩余宽度。
+                             properties->SizeRef.x += scene->Size.x - 220.0f;
+                             narrowed = true;
+                             return;
+                         }
+                         if (scene->Size.x > 240.0f)
+                             return;
+                         if (activated)
+                         {
+                             activated = false;
+                             ++action;
+                         }
+                         if (action == actions.size())
+                         {
+                             EXPECT_FLOAT_EQ(scene->ScrollMax.x, 0.0f);
+                             EXPECT_FLOAT_EQ(scene->ScrollMax.y, 0.0f);
+                             EXPECT_EQ(editor.controller().gizmoMode(), Editor::GizmoMode::Rotate);
+                             EXPECT_EQ(editor.controller().gizmoSpace(), Editor::GizmoSpace::Local);
+                             EXPECT_TRUE(editor.controller().snapSettings().enabled);
+                             EXPECT_FALSE(editor.debugOptions().showGrid);
+                             EXPECT_FALSE(editor.debugOptions().showSelectionBounds);
+                             EXPECT_TRUE(editor.debugOptions().showShadowBounds);
+                             EXPECT_EQ(app.wireframeEnabled(), app.renderer().wireframeSupported());
+                             verified = true;
+                             app.requestExit();
+                             return;
+                         }
+                         auto& popups = ImGui::GetCurrentContext()->OpenPopupStack;
+                         if (popups.empty())
+                         {
+                             ImGui::ActivateItemByID(scene->GetID("###viewport-display"));
+                         }
+                         else if (auto* popup = popups.back().Window; popup && !popup->Hidden)
+                         {
+                             EXPECT_EQ(popups.back().PopupId, scene->GetID("Viewport display"));
+                             ImGui::ActivateItemByID(ImHashStr("", 0, popup->GetID(actions[action])));
+                             activated = true;
+                         }
+                     },
+                     [&](auto& app) { editor.ui(app); }, {},
+                     [&](auto& app, auto extent, const auto& input) { editor.input(app, extent, input); },
+                     [&](auto& app) { editor.layout(app); }});
+        EXPECT_TRUE(verified);
+        cleanValidation();
+    }
+
+    TEST_F(EditorWorkspaceDocsTest, ViewMenuClosesAndRestoresDockedBottomPanels)
+    {
+        copyShowcaseModels();
+        Editor::EditorApp session(options(false, 1280, 720));
+        Editor::EditorScene editor;
+        constexpr std::array actions{"Assets", "Console", "Assets", "Restore default layout"};
+        size_t action = 0;
+        int frame = 0;
+        bool dispatched = false;
+        session.run({[&](auto& app) { editor.initialize(app); },
+                     [&](auto& app, const auto&) {
+                         if (++frame > 50)
+                         {
+                             ADD_FAILURE() << "底栏开关测试超时，当前菜单项 " << action;
+                             app.requestExit();
+                             return;
+                         }
+                         auto* bar = ImGui::FindWindowByName("##MainMenuBar");
+                         auto* assets = ImGui::FindWindowByName("Assets");
+                         auto* console = ImGui::FindWindowByName("Console");
+                         if (frame < 5 || !bar || !assets || !console)
+                             return;
+                         if (dispatched)
+                         {
+                             dispatched = false;
+                             ++action;
+                             EXPECT_EQ(assets->Active, action >= 3);
+                             EXPECT_EQ(console->Active, action == 1 || action == 4);
+                         }
+                         if (action == actions.size())
+                         {
+                             EXPECT_NE(assets->DockId, 0u);
+                             EXPECT_EQ(assets->DockId, console->DockId);
+                             app.requestExit();
+                             return;
+                         }
+                         auto& popups = ImGui::GetCurrentContext()->OpenPopupStack;
+                         if (popups.empty())
+                             ImGui::ActivateItemByID(ImHashStr("", 0, ImHashStr("View", 0, bar->GetID("##MenuBar"))));
+                         else if (auto* popup = popups.back().Window; popup && !popup->Hidden)
+                         {
+                             ImGui::ActivateItemByID(ImHashStr("", 0, popup->GetID(actions[action])));
+                             dispatched = true;
+                         }
+                     },
+                     [&](auto& app) { editor.ui(app); }, {}, {}, [&](auto& app) { editor.layout(app); }});
+        EXPECT_EQ(action, actions.size());
         cleanValidation();
     }
 
@@ -1015,22 +1171,23 @@ namespace
                          return;
                      }
                      auto* toolbarWin = ImGui::FindWindowByName("##toolbar");
+                     auto* viewportWin = ImGui::FindWindowByName("Scene");
                      auto* propsWin = ImGui::FindWindowByName("Properties");
                      auto* objectsWin = ImGui::FindWindowByName("Objects");
                      auto* assetsWin = ImGui::FindWindowByName("Assets");
-                     if (!toolbarWin || !propsWin || !objectsWin || !assetsWin)
+                     if (!toolbarWin || !viewportWin || !propsWin || !objectsWin || !assetsWin)
                          return;
 
                      switch (step)
                      {
                          case 0:
-                             // 点击工具栏 Rotate (E)。
-                             ImGui::ActivateItemByID(toolbarWin->GetID("Rotate (E)"));
+                             // 点击视口工具条的旋转按钮。
+                             ImGui::ActivateItemByID(viewportWin->GetID("Rotate (E)"));
                              ++step;
                              break;
                          case 1:
                              EXPECT_EQ(editor.controller().gizmoMode(), Editor::GizmoMode::Rotate);
-                             ImGui::ActivateItemByID(toolbarWin->GetID("Scale (R)"));
+                             ImGui::ActivateItemByID(viewportWin->GetID("Scale (R)"));
                              ++step;
                              break;
                          case 2:

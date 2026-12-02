@@ -4,6 +4,7 @@
 #include <imgui_internal.h>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdio>
 #include <glm/matrix.hpp>
@@ -88,13 +89,13 @@ namespace Incubator::Editor
         toolbar(app);
         statusBar(app);
         workspace_.begin();
-        app.sceneViewport("Scene", &viewportOpen_);
+        app.sceneViewport("Scene", &viewportOpen_, [&] { viewportToolbar(app); });
         controller_.syncViewportExtent(app.sceneExtent());
     }
 
     void EditorScene::restoreLayout()
     {
-        propertiesOpen_ = true;
+        viewportOpen_ = objectsOpen_ = propertiesOpen_ = assetsOpen_ = consoleOpen_ = true;
         workspace_.reset();
     }
 
@@ -117,6 +118,7 @@ namespace Incubator::Editor
         if (workspace_.consumeJustBuilt())
         {
             ImGui::SetWindowFocus("Objects");
+            ImGui::SetWindowFocus("Assets");
             ImGui::SetWindowFocus("Properties");
         }
         if (controller_.pendingAction() != PendingAction::None && !controller_.pendingSaveAs())
@@ -344,10 +346,13 @@ namespace Incubator::Editor
         if (ImGui::BeginMenu("View"))
         {
             ImGui::MenuItem("Scene viewport", nullptr, &viewportOpen_);
+            ImGui::MenuItem("Objects", nullptr, &objectsOpen_);
+            ImGui::MenuItem("Properties", nullptr, &propertiesOpen_);
+            ImGui::MenuItem("Assets", nullptr, &assetsOpen_);
+            ImGui::MenuItem("Console", nullptr, &consoleOpen_);
+            ImGui::Separator();
             ImGui::MenuItem("Wireframe", nullptr, &app.wireframeEnabled(), app.renderer().wireframeSupported());
             ImGui::MenuItem("Shadow bounds", nullptr, &debugOptions_.showShadowBounds);
-            ImGui::MenuItem("Properties", nullptr, &propertiesOpen_);
-            ImGui::MenuItem("Console", nullptr, &consoleOpen_);
             if (ImGui::MenuItem("Restore default layout"))
                 restoreLayout();
             ImGui::EndMenu();
@@ -396,11 +401,59 @@ namespace Incubator::Editor
             ImGui::EndDisabled();
             if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
                 ImGui::SetTooltip("Redo (Ctrl+Y)");
+        }
+        ImGui::End();
+        ImGui::PopStyleColor();
+        ImGui::PopStyleVar();
+    }
 
-            verticalSeparator();
+    void EditorScene::viewportToolbar(Editor::EditorApp& app)
+    {
+        constexpr std::array modes{
+            std::pair{"Translate (W)", GizmoMode::Translate},
+            std::pair{"Rotate (E)", GizmoMode::Rotate},
+            std::pair{"Scale (R)", GizmoMode::Scale},
+        };
+        const bool isLocal = controller_.gizmoSpace() == GizmoSpace::Local;
+        const char* spaceLabel = isLocal ? "Local (X)###gizmo-space" : "World (X)###gizmo-space";
+        const bool snapEnabled = controller_.snapSettings().enabled;
+        const char* snapLabel = snapEnabled ? "Snap on###toolbar-snap" : "Snap off###toolbar-snap";
+        constexpr auto stepsLabel = "Steps...###toolbar-snap-steps";
+        constexpr auto displayLabel = "Display###viewport-display";
+        constexpr auto focusLabel = "Focus (F)";
+        constexpr auto resetLabel = "Reset view";
+        const auto& style = ImGui::GetStyle();
+        const auto buttonWidth = [&](const char* label) {
+            return ImGui::CalcTextSize(label, nullptr, true).x + 2.0f * style.FramePadding.x;
+        };
+        const float available = ImGui::GetContentRegionAvail().x;
+        const float gap = style.ItemSpacing.x;
+        float modeWidth = 0.0f;
+        for (const auto& [label, mode] : modes)
+            modeWidth += buttonWidth(label) + gap;
+        const auto spaceWidth = buttonWidth(spaceLabel) + gap;
+        const auto snapWidth = buttonWidth(snapLabel) + gap;
+        const auto stepsWidth = buttonWidth(stepsLabel) + gap;
+        const auto cameraWidth = buttonWidth(focusLabel) + buttonWidth(resetLabel) + 2.0f * gap;
+        const auto baseWidth = modeWidth + buttonWidth(displayLabel);
+        const bool showModes = available >= baseWidth;
+        const bool showSpace = available >= baseWidth + spaceWidth;
+        const bool showSnap = available >= baseWidth + spaceWidth + snapWidth;
+        const bool showSteps = available >= baseWidth + spaceWidth + snapWidth + stepsWidth;
+        const bool showCamera = available >= baseWidth + spaceWidth + snapWidth + stepsWidth + cameraWidth;
 
-            // Gizmo 模式切换组
-            const auto gizmoToolbarButton = [&](const char* label, GizmoMode mode) {
+        const bool canFocus = controller_.selectionFocusBounds(app.scene()).has_value();
+        const auto focus = [&] { controller_.focusSelected(app, controller_.lastExtent()); };
+        const auto toggleSnap = [&] {
+            auto settings = controller_.snapSettings();
+            settings.enabled = !settings.enabled;
+            controller_.setSnapSettings(settings);
+        };
+
+        if (showModes)
+        {
+            for (const auto& [label, mode] : modes)
+            {
                 const bool active = controller_.gizmoMode() == mode;
                 if (active)
                 {
@@ -411,60 +464,110 @@ namespace Incubator::Editor
                     controller_.setGizmoMode(mode);
                 if (active)
                     ImGui::PopStyleColor(2);
-            };
-            gizmoToolbarButton("Translate (W)", GizmoMode::Translate);
-            ImGui::SameLine();
-            gizmoToolbarButton("Rotate (E)", GizmoMode::Rotate);
-            ImGui::SameLine();
-            gizmoToolbarButton("Scale (R)", GizmoMode::Scale);
-            ImGui::SameLine();
-            const bool isLocal = controller_.gizmoSpace() == GizmoSpace::Local;
-            if (ImGui::Button(isLocal ? "Local (X)###gizmo-space" : "World (X)###gizmo-space"))
-                controller_.toggleGizmoSpace();
-            if (ImGui::IsItemHovered())
-                ImGui::SetTooltip("Toggle Gizmo Space (World / Local) [X]");
-            ImGui::SameLine();
-            snapToolbar();
-
-            verticalSeparator();
-
-            // 视图与阴影快捷组
-            ImGui::BeginDisabled(!controller_.selectionFocusBounds(app.scene()));
-            if (ImGui::Button("Focus (F)"))
-            {
-                const auto focusExtent = (controller_.lastExtent().width > 0 && controller_.lastExtent().height > 0)
-                                             ? controller_.lastExtent()
-                                             : app.sceneExtent();
-                controller_.focusSelected(app, focusExtent);
+                ImGui::SameLine();
             }
+        }
+        if (showSpace)
+        {
+            if (ImGui::Button(spaceLabel))
+                controller_.toggleGizmoSpace();
+            ImGui::SameLine();
+        }
+        if (showSnap)
+        {
+            if (ImGui::Button(snapLabel))
+                toggleSnap();
+            if (ImGui::IsItemHovered())
+                ImGui::SetTooltip("Hold Ctrl during a Gizmo drag to invert Snap.");
+            ImGui::SameLine();
+        }
+        if (showSteps)
+        {
+            if (ImGui::Button(stepsLabel))
+                ImGui::OpenPopup("Snap steps");
+            ImGui::SameLine();
+        }
+        if (showCamera)
+        {
+            ImGui::BeginDisabled(!canFocus);
+            if (ImGui::Button(focusLabel))
+                focus();
             ImGui::EndDisabled();
             ImGui::SameLine();
-            if (ImGui::Button("Reset View"))
+            if (ImGui::Button(resetLabel))
                 controller_.resetCamera(app);
             ImGui::SameLine();
-            ImGui::Checkbox("Shadows", &app.shadowSettings().enabled);
         }
-        ImGui::End();
-        ImGui::PopStyleColor();
-        ImGui::PopStyleVar();
+
+        const bool compact = available < buttonWidth(displayLabel);
+        const auto displayWidth = compact ? std::clamp(available, 1.0f, buttonWidth("...")) : 0.0f;
+        if (ImGui::Button(compact ? "...###viewport-display" : displayLabel, {displayWidth, 0.0f}))
+            ImGui::OpenPopup("Viewport display");
+        if (compact && ImGui::IsItemHovered())
+            ImGui::SetTooltip("Display");
+
+        if (showSteps && ImGui::BeginPopup("Snap steps"))
+        {
+            snapStepControls();
+            ImGui::EndPopup();
+        }
+        if (ImGui::BeginPopup("Viewport display"))
+        {
+            if (!showModes)
+            {
+                for (const auto& [label, mode] : modes)
+                    if (ImGui::MenuItem(label, nullptr, controller_.gizmoMode() == mode))
+                        controller_.setGizmoMode(mode);
+            }
+            if (!showSpace && ImGui::MenuItem(spaceLabel))
+                controller_.toggleGizmoSpace();
+            if (!showSnap && ImGui::MenuItem(snapLabel, nullptr, snapEnabled))
+                toggleSnap();
+            if (!showSteps && ImGui::BeginMenu(stepsLabel))
+            {
+                snapStepControls();
+                ImGui::EndMenu();
+            }
+            if (!showCamera)
+            {
+                if (ImGui::MenuItem(focusLabel, nullptr, false, canFocus))
+                    focus();
+                if (ImGui::MenuItem(resetLabel))
+                    controller_.resetCamera(app);
+                ImGui::Separator();
+            }
+
+            ImGui::MenuItem("Grid", nullptr, &debugOptions_.showGrid);
+            ImGui::MenuItem("Selection bounds", nullptr, &debugOptions_.showSelectionBounds);
+            ImGui::MenuItem("Light gizmos", nullptr, &debugOptions_.showLightGizmos);
+            ImGui::MenuItem("Shadow bounds", nullptr, &debugOptions_.showShadowBounds);
+            ImGui::MenuItem("Wireframe", nullptr, &app.wireframeEnabled(), app.renderer().wireframeSupported());
+            ImGui::Separator();
+            const auto stats = app.viewportStats();
+            ImGui::Text("CPU frame: %.2f ms", app.lastFrameTime().deltaSeconds() * 1000.0);
+            if (!stats.gpuTimestampAvailable)
+                ImGui::TextUnformatted("GPU viewport: Unavailable");
+            else if (!stats.gpuTimeMs)
+                ImGui::TextUnformatted("GPU viewport: --");
+            else
+                ImGui::Text("GPU viewport: %.2f ms", *stats.gpuTimeMs);
+            if (stats.hasCompletedSample)
+            {
+                ImGui::Text("Scene draws: %u", stats.sceneDrawCount);
+                ImGui::Text("Shadow draws: %u", stats.shadowDrawCount);
+            }
+            else
+            {
+                ImGui::TextUnformatted("Scene draws: --");
+                ImGui::TextUnformatted("Shadow draws: --");
+            }
+            ImGui::EndPopup();
+        }
     }
 
-    void EditorScene::snapToolbar()
+    void EditorScene::snapStepControls()
     {
         auto settings = controller_.snapSettings();
-        if (ImGui::Button(settings.enabled ? "Snap on###toolbar-snap" : "Snap off###toolbar-snap"))
-        {
-            settings.enabled = !settings.enabled;
-            controller_.setSnapSettings(settings);
-        }
-        if (ImGui::IsItemHovered())
-            ImGui::SetTooltip("Hold Ctrl during a Gizmo drag to invert Snap.");
-        ImGui::SameLine();
-        if (ImGui::Button("Steps...###toolbar-snap-steps"))
-            ImGui::OpenPopup("Snap steps");
-        if (!ImGui::BeginPopup("Snap steps"))
-            return;
-
         const auto editStep = [](const char* label, float& step, const std::array<float, 3>& presets) {
             ImGui::PushID(label);
             ImGui::TextUnformatted(label);
@@ -493,7 +596,6 @@ namespace Incubator::Editor
         changed |= editStep("Scale", settings.scaleStep, {0.05f, 0.1f, 0.25f});
         if (changed)
             controller_.setSnapSettings(settings);
-        ImGui::EndPopup();
     }
 
     void EditorScene::statusBar(Editor::EditorApp& app)

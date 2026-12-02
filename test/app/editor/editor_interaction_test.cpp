@@ -503,10 +503,12 @@ f 1 4 5 6
                      return;
                  if (stage < 2 && (!found[0] || !found[1]))
                  {
-                     for (int y = 1; y < 20; ++y)
-                         for (int x = 1; x < 20; ++x)
+                     // 底栏缩短视口后模型的屏幕投影更小，用更密的采样找到两个实例。
+                     constexpr int samples = 48;
+                     for (int y = 1; y < samples; ++y)
+                         for (int x = 1; x < samples; ++x)
                          {
-                             const glm::vec2 p(x / 20.0f, y / 20.0f);
+                             const glm::vec2 p(float(x) / samples, float(y) / samples);
                              const auto hit = app.scene().pick(app.sceneExtent(), p);
                              const int idx = hit && hit->id == first ? 0 : hit && hit->id == second ? 1 : -1;
                              if (idx >= 0 && !found[idx])

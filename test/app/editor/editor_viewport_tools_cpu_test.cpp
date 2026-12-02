@@ -28,6 +28,7 @@
 
 #include "app/common/viewport_input.h"
 #include "app/editor/selection_overlay.h"
+#include "app/editor/workspace.h"
 #include "runtime/core/error/error.h"
 #include "runtime/core/utils/utf8.h"
 #include "runtime/platform/fileio/fileio.h"
@@ -39,6 +40,26 @@ namespace
 {
     using namespace Incubator;
     namespace fs = std::filesystem;
+
+    TEST(EditorWorkspaceTest, DefaultsKeepCentralSpaceAndCapSidebarsOnWideDisplays)
+    {
+        const auto small = Editor::defaultWorkspaceSplit(640.0f, 480.0f);
+        const auto invalid = Editor::defaultWorkspaceSplit(0.0f, -1.0f);
+        EXPECT_FLOAT_EQ(invalid.left, small.left);
+        EXPECT_FLOAT_EQ(invalid.right, small.right);
+        EXPECT_FLOAT_EQ(invalid.bottom, small.bottom);
+        EXPECT_GE((1.0f - small.left) * (1.0f - small.right), 0.4f);
+        EXPECT_GE(1.0f - small.bottom, 0.65f);
+
+        for (const auto size : {ImVec2{1280, 720}, ImVec2{1920, 1080}, ImVec2{2560, 1440}, ImVec2{3840, 2160}})
+        {
+            const auto split = Editor::defaultWorkspaceSplit(size.x, size.y);
+            const float left = size.x * split.left;
+            EXPECT_NEAR(left, std::clamp(size.x * 0.20f, 240.0f, 320.0f), 0.01f);
+            EXPECT_NEAR((size.x - left) * split.right, std::clamp(size.x * 0.26f, 300.0f, 380.0f), 0.01f);
+            EXPECT_NEAR(size.y * split.bottom, std::clamp(size.y * 0.24f, 180.0f, 260.0f), 0.01f);
+        }
+    }
 
     Editor::AssetThumbnailImage thumbnail(uint64_t id, std::vector<std::string> dependencies = {})
     {

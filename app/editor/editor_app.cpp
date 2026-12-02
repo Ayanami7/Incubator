@@ -66,15 +66,20 @@ namespace Incubator::Editor
         return std::nullopt;
     }
 
-    void EditorApp::sceneViewport(const char* title, bool* open)
+    void EditorApp::sceneViewport(const char* title, bool* open, const std::function<void()>& header)
     {
         session_.requireOpen();
         if (open && !*open)
             return;
         ImGui::SetNextWindowPos({380, 12}, ImGuiCond_FirstUseEver);
         ImGui::SetNextWindowSize({800, 600}, ImGuiCond_FirstUseEver);
-        if (ImGui::Begin(title, open))
+        if (ImGui::Begin(title, open, ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse) &&
+            (!open || *open))
+        {
+            if (header)
+                header();
             session_.drawSceneImage();
+        }
         ImGui::End();
     }
 

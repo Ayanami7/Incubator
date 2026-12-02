@@ -304,50 +304,6 @@ namespace Incubator::Editor
         auto& operations = controller_.operations();
         const InspectorRows rows;
         const float halfWidth = std::max(60.0f, (rows.availWidth - ImGui::GetStyle().ItemSpacing.x) * 0.5f);
-        if (ImGui::CollapsingHeader("View", ImGuiTreeNodeFlags_DefaultOpen))
-        {
-            ImGui::BeginDisabled(!controller_.selectionFocusBounds(app.scene()));
-            if (ImGui::Button("Focus selected", {halfWidth, 0.0f}))
-            {
-                const auto focusExtent = (controller_.lastExtent().width > 0 && controller_.lastExtent().height > 0)
-                                             ? controller_.lastExtent()
-                                             : app.sceneExtent();
-                controller_.focusSelected(app, focusExtent);
-            }
-            ImGui::EndDisabled();
-            ImGui::SameLine();
-            if (ImGui::Button("Reset view", {halfWidth, 0.0f}))
-                controller_.resetCamera(app);
-            rows.label("Grid");
-            ImGui::Checkbox("##debug-grid", &debugOptions_.showGrid);
-            rows.label("Selection bounds");
-            ImGui::Checkbox("##debug-selection-bounds", &debugOptions_.showSelectionBounds);
-            rows.label("Light gizmos");
-            ImGui::Checkbox("##debug-light-gizmos", &debugOptions_.showLightGizmos);
-            ImGui::Separator();
-            const double cpuFrameMs = app.lastFrameTime().deltaSeconds() * 1000.0;
-            const auto stats = app.viewportStats();
-            rows.label("CPU frame");
-            ImGui::Text("%.2f ms", cpuFrameMs);
-            rows.label("GPU viewport");
-            if (!stats.gpuTimestampAvailable)
-                ImGui::TextUnformatted("Unavailable");
-            else if (!stats.hasCompletedSample || !stats.gpuTimeMs.has_value())
-                ImGui::TextUnformatted("--");
-            else
-                ImGui::Text("%.2f ms", *stats.gpuTimeMs);
-            rows.label("Scene draws");
-            if (!stats.hasCompletedSample)
-                ImGui::TextUnformatted("--");
-            else
-                ImGui::Text("%u", stats.sceneDrawCount);
-            rows.label("Shadow draws");
-            if (!stats.hasCompletedSample)
-                ImGui::TextUnformatted("--");
-            else
-                ImGui::Text("%u", stats.shadowDrawCount);
-        }
-
         rows.label("Background");
         auto clearColor = app.clearColor();
         const bool colorChanged = ImGui::ColorEdit3("##background", clearColor.data(), ImGuiColorEditFlags_NoInputs);

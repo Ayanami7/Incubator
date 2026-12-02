@@ -70,7 +70,9 @@ namespace Incubator::Editor
 
         void toolbar(Editor::EditorApp& app);
 
-        void snapToolbar();
+        void viewportToolbar(Editor::EditorApp& app);
+
+        void snapStepControls();
 
         void statusBar(Editor::EditorApp& app);
 
@@ -95,7 +97,9 @@ namespace Incubator::Editor
         Workspace workspace_;
         std::unordered_set<uint64_t> collapsedEntities_;
         bool viewportOpen_ = true;
+        bool objectsOpen_ = true;
         bool propertiesOpen_ = true;
+        bool assetsOpen_ = true;
         bool consoleOpen_ = true;
         bool consoleAutoScroll_ = true;
         Log::Level consoleMinLevel_ = Log::Level::INFO;

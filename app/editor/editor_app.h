@@ -140,7 +140,8 @@ namespace Incubator::Editor
             return session_.sceneOutput();
         }
         /// @brief 在当前 UI 帧中显示独立场景视口；关闭或隐藏时只提交其他 UI。
-        void sceneViewport(const char* title, bool* open = nullptr);
+        /// @brief 在场景图像上方绘制可选工具条，图像占用剩余内容区。
+        void sceneViewport(const char* title, bool* open = nullptr, const std::function<void()>& header = {});
         /// @brief 返回本轮布局确定的场景图像逻辑区域。
         const App::ViewportRegion& viewportRegion() const
         {
