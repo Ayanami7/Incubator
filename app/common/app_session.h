@@ -176,6 +176,7 @@ namespace Incubator::App
             bool ibl = false;
             bool skybox = false;
             bool bloom = false;
+            bool ssao = false;
             bool debugLine = false;
             bool outline = false;
         };

@@ -39,5 +39,7 @@ namespace Incubator::App
         std::string iblPrefiltered = "ibl/studio_prefiltered.ktx";
         std::string iblBrdfLut = "ibl/studio_brdf_lut.ktx";
         std::array<float, 4> clearColor{0.12f, 0.16f, 0.22f, 1};
+        std::string ssaoFragmentShader = "shaders/ssao.frag.spv";
+        std::string ssaoBlurFragmentShader = "shaders/ssao_blur.frag.spv";
     };
 }  // namespace Incubator::App

@@ -163,6 +163,9 @@ namespace Incubator
                                        const Resource::ShaderResource& downsampleShader,
                                        const Resource::ShaderResource& upsampleShader);
 
+            /// @brief 准备深度 SSAO 与双边模糊管线，须在 prepareDisplayResources 之后调用。
+            void prepareSsaoResources(const Resource::ShaderResource& ssaoFrag, const Resource::ShaderResource& blurFrag);
+
             /// @brief 准备离屏视口 3D 调试辅助线渲染着色器，首次使用 `FrameInput::debugLines` 时按需调用。
             /// @note 须在 prepareSceneResources 之后调用；仅复制 SPIR-V 字码创建线段管线，不保留 CPU Resource。
             void prepareDebugLineResources(const Resource::ShaderResource& vertexShader,

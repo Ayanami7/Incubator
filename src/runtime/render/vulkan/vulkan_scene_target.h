@@ -22,7 +22,7 @@ namespace Incubator::Render::Vulkan
         uint32_t toneMapping = 1;
         float exposureScale = 1.0f;
         float bloomIntensity = 0.0f;
-        float padding = 0.0f;
+        uint32_t ssaoEnabled = 0u;
     };
     static_assert(sizeof(VulkanDisplayParams) == 32);
 
@@ -46,6 +46,26 @@ namespace Incubator::Render::Vulkan
         const class VulkanDisplayPass* prefilterPass = nullptr;
         const class VulkanDisplayPass* downsamplePass = nullptr;
         const class VulkanDisplayPass* upsamplePass = nullptr;
+    };
+
+    /// @brief SSAO 片元常量，投影仅需 clip.x、clip.y 和 clip.w 对应的三行。
+    struct alignas(16) VulkanSsaoPush
+    {
+        glm::mat4 invProjection;
+        glm::vec4 projectionX;
+        glm::vec4 projectionY;
+        glm::vec4 projectionW;
+        glm::vec4 ao;  ///< xyz 分别为半径、偏移、强度。
+    };
+    static_assert(sizeof(VulkanSsaoPush) == 128);
+    static_assert(offsetof(VulkanSsaoPush, ao) == 112);
+
+    /// @brief 本帧 SSAO 参数及共享管线借用，空管线表示跳过 SSAO。
+    struct VulkanSsaoParams
+    {
+        const class VulkanDisplayPass* occlusionPass = nullptr;
+        const class VulkanDisplayPass* blurPass = nullptr;
+        VulkanSsaoPush push{};
     };
 
     /// @brief 全屏后处理/显示 Pass 创建参数描述符。
@@ -77,11 +97,14 @@ namespace Incubator::Render::Vulkan
         VkSampler sampler() const noexcept { return sampler_.handle(); }
         /// @brief 返回多输入显示 Pass 未启用 Bloom 时的 1×1 黑色占位纹理。
         const VulkanImage& fallbackBloom() const noexcept { return *fallbackBloom_; }
+        /// @brief 返回显示 Pass 未启用 SSAO 时的 1×1 白色占位纹理。
+        const VulkanImage& fallbackSsao() const noexcept { return *fallbackSsao_; }
 
     private:
         const VulkanDevice& device_;
         VulkanSampler sampler_;
         std::shared_ptr<VulkanImage> fallbackBloom_;
+        std::shared_ptr<VulkanImage> fallbackSsao_;
         VkDescriptorSetLayout setLayout_ = VK_NULL_HANDLE;
         VkPipelineLayout pipelineLayout_ = VK_NULL_HANDLE;
         VkPipeline pipeline_ = VK_NULL_HANDLE;
@@ -112,7 +135,7 @@ namespace Incubator::Render::Vulkan
                     const VulkanDisplayPass* fxaaPass = nullptr, const VulkanBloomParams& bloom = {},
                     const VulkanDisplayPass* outlineCompositePass = nullptr,
                     const std::function<void(VkCommandBuffer)>& drawOutlineMask = {},
-                    const VulkanOutlineParams& outlineParams = {});
+                    const VulkanOutlineParams& outlineParams = {}, const VulkanSsaoParams& ssao = {});
 
         /// @brief 为已分配的离屏场景目标按需补充同尺寸 FXAA 输出图像。
         void ensureFxaaTarget();
@@ -124,10 +147,13 @@ namespace Incubator::Render::Vulkan
 
     private:
         void ensureDescriptorPool();
+        VkDescriptorSet allocateSamplerSet(const VulkanDisplayPass& pass);
         void ensureSingleSamplerSet(const VulkanDisplayPass& pass, VkDescriptorSet& set, const VulkanImage& image);
-        void ensureDisplaySet(const VulkanDisplayPass& pass, const VulkanImage& hdrImage, const VulkanImage& bloomImage);
+        void ensureDisplaySet(const VulkanDisplayPass& pass, const VulkanImage& bloomImage, const VulkanImage& aoImage);
         void ensureBloomMips(const VulkanBloomParams& bloom);
         void ensureOutlineMaskTarget();
+        void ensureSsaoTargets(const VulkanSsaoParams& ssao);
+        void recordSsao(VkCommandBuffer cmd, const VulkanSsaoParams& ssao);
 
         const VulkanDevice& device_;
         std::shared_ptr<VulkanImage> hdrColor_;
@@ -135,16 +161,23 @@ namespace Incubator::Render::Vulkan
         std::shared_ptr<VulkanImage> fxaaColor_;
         std::shared_ptr<VulkanImage> outlineMask_;
         std::shared_ptr<VulkanImage> depth_;
+        std::shared_ptr<VulkanImage> ssaoRaw_;
+        std::shared_ptr<VulkanImage> ssaoBlur_;
         std::vector<std::shared_ptr<VulkanImage>> bloomMips_;
         VkDescriptorPool descriptorPool_ = VK_NULL_HANDLE;
         VkDescriptorSet hdrDescriptorSet_ = VK_NULL_HANDLE;
         VkImageView boundBloomView_ = VK_NULL_HANDLE;
+        VkImageView boundSsaoView_ = VK_NULL_HANDLE;
+        VkDescriptorSet ssaoSet_ = VK_NULL_HANDLE;
+        VkDescriptorSet ssaoBlurSet_ = VK_NULL_HANDLE;
         VkDescriptorSet ldrDescriptorSet_ = VK_NULL_HANDLE;
         VkDescriptorSet outlineMaskDescriptorSet_ = VK_NULL_HANDLE;
         VkDescriptorSet bloomPrefilterSet_ = VK_NULL_HANDLE;
         std::vector<VkDescriptorSet> bloomDownSets_;
         std::vector<VkDescriptorSet> bloomUpSets_;
         bool initialized_ = false;
+        bool depthSampled_ = false;
+        bool ssaoInitialized_ = false;
         bool fxaaInitialized_ = false;
         bool outlineInitialized_ = false;
     };

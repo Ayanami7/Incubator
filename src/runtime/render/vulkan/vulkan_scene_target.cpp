@@ -4,12 +4,58 @@
 #include <array>
 
 #include "runtime/core/error/error.h"
+#include "runtime/core/log/logger.h"
 #include "runtime/render/vulkan/vulkan_device.h"
 
 namespace Incubator::Render::Vulkan
 {
     namespace
     {
+        constexpr auto DEPTH_STAGES =
+            VK_PIPELINE_STAGE_2_EARLY_FRAGMENT_TESTS_BIT | VK_PIPELINE_STAGE_2_LATE_FRAGMENT_TESTS_BIT;
+
+        template <size_t N>
+        void writeSamplerSet(VkDevice device, const VulkanDisplayPass& pass, VkDescriptorSet set,
+                             const std::array<const VulkanImage*, N>& images)
+        {
+            std::array<VkDescriptorImageInfo, N> infos{};
+            std::array<VkWriteDescriptorSet, N> writes{};
+            for (size_t index = 0; index < images.size(); ++index)
+            {
+                infos[index] = {pass.sampler(), images[index]->view(), VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
+                writes[index] = {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, set, uint32_t(index), 0, 1,
+                                 VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, &infos[index], nullptr, nullptr};
+            }
+            vkUpdateDescriptorSets(device, uint32_t(writes.size()), writes.data(), 0, nullptr);
+        }
+
+        template <typename Params>
+        void recordFullscreen(VkCommandBuffer cmd, const VulkanImage& dst, const VulkanDisplayPass& pass,
+                              VkDescriptorSet set, VkAttachmentLoadOp loadOp, const Params& params)
+        {
+            VkRenderingAttachmentInfo attachment{VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO};
+            attachment.imageView = dst.view();
+            attachment.imageLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
+            attachment.loadOp = loadOp;
+            attachment.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
+            VkRenderingInfo info{VK_STRUCTURE_TYPE_RENDERING_INFO};
+            info.renderArea.extent = dst.extent();
+            info.layerCount = 1;
+            info.colorAttachmentCount = 1;
+            info.pColorAttachments = &attachment;
+            vkCmdBeginRendering(cmd, &info);
+            const VkViewport viewport{0, 0, float(dst.extent().width), float(dst.extent().height), 0, 1};
+            const VkRect2D scissor{{0, 0}, dst.extent()};
+            vkCmdSetViewport(cmd, 0, 1, &viewport);
+            vkCmdSetScissor(cmd, 0, 1, &scissor);
+            vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pass.pipeline());
+            vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pass.pipelineLayout(), 0, 1, &set, 0,
+                                    nullptr);
+            vkCmdPushConstants(cmd, pass.pipelineLayout(), VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(params), &params);
+            vkCmdDraw(cmd, 3, 1, 0, 0);
+            vkCmdEndRendering(cmd);
+        }
+
         void checkVk(VkResult result, const char* operation)
         {
             if (result != VK_SUCCESS)
@@ -48,13 +94,16 @@ namespace Incubator::Render::Vulkan
         VkShaderModule fragmentModule = VK_NULL_HANDLE;
         try
         {
-            if (desc.samplerCount == 0u || desc.samplerCount > 2u)
-                throw Error::Exception(Error::Code::RENDER, "VulkanDisplayPass supports 1 or 2 samplers");
-            if (desc.samplerCount > 1u)
+            if (desc.samplerCount == 0u || desc.samplerCount > 3u)
+                throw Error::Exception(Error::Code::RENDER, "VulkanDisplayPass supports 1 to 3 samplers");
+            if (desc.samplerCount == 3u)
             {
                 constexpr std::array<uint8_t, 4> black{0, 0, 0, 0};
+                constexpr std::array<uint8_t, 4> white{255, 255, 255, 255};
                 fallbackBloom_ = VulkanImage::uploadRgba8(device_, {1, 1}, VK_FORMAT_R8G8B8A8_UNORM, black,
                                                           VK_IMAGE_USAGE_SAMPLED_BIT);
+                fallbackSsao_ = VulkanImage::uploadRgba8(device_, {1, 1}, VK_FORMAT_R8G8B8A8_UNORM, white,
+                                                         VK_IMAGE_USAGE_SAMPLED_BIT);
             }
 
             VkShaderModuleCreateInfo moduleInfo{VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO};
@@ -67,9 +116,10 @@ namespace Incubator::Render::Vulkan
             checkVk(vkCreateShaderModule(device_.handle(), &moduleInfo, nullptr, &fragmentModule),
                     "vkCreateShaderModule(fullscreen.frag)");
 
-            const std::array<VkDescriptorSetLayoutBinding, 2> bindings{{
+            const std::array<VkDescriptorSetLayoutBinding, 3> bindings{{
                 {0, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, nullptr},
                 {1, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, nullptr},
+                {2, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, nullptr},
             }};
             VkDescriptorSetLayoutCreateInfo setLayoutInfo{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO};
             setLayoutInfo.bindingCount = desc.samplerCount;
@@ -199,8 +249,9 @@ namespace Incubator::Render::Vulkan
         if (dualTarget)
             ldrColor_ = std::make_shared<VulkanImage>(device, extent, VK_FORMAT_R8G8B8A8_UNORM, colorUsage,
                                                       VK_IMAGE_ASPECT_COLOR_BIT);
-        depth_ = std::make_shared<VulkanImage>(device, extent, depthFormat,
-                                               VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT, VK_IMAGE_ASPECT_DEPTH_BIT);
+        const VkImageUsageFlags depthUsage = VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT |
+                                             (dualTarget ? VK_IMAGE_USAGE_SAMPLED_BIT : 0u);
+        depth_ = std::make_shared<VulkanImage>(device, extent, depthFormat, depthUsage, VK_IMAGE_ASPECT_DEPTH_BIT);
     }
 
     VulkanSceneTarget::~VulkanSceneTarget()
@@ -247,7 +298,7 @@ namespace Incubator::Render::Vulkan
     {
         if (descriptorPool_ != VK_NULL_HANDLE)
             return;
-        // 分配足够容纳 Display（2 采样器）、FXAA 与最多 5 级 Bloom（Prefilter + 4 Down + 4 Up）的描述符。
+        // Display 3、FXAA 1、轮廓 1、Bloom 至多 9、SSAO 3，共计至多 17 个图像描述符。
         const VkDescriptorPoolSize poolSize{VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 20};
         VkDescriptorPoolCreateInfo poolInfo{VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO};
         poolInfo.maxSets = 16;
@@ -257,73 +308,97 @@ namespace Incubator::Render::Vulkan
                 "vkCreateDescriptorPool(sceneTarget)");
     }
 
-    void VulkanSceneTarget::ensureSingleSamplerSet(const VulkanDisplayPass& pass, VkDescriptorSet& set,
-                                                   const VulkanImage& image)
+    VkDescriptorSet VulkanSceneTarget::allocateSamplerSet(const VulkanDisplayPass& pass)
     {
-        if (set != VK_NULL_HANDLE)
-            return;
         ensureDescriptorPool();
         const VkDescriptorSetLayout layout = pass.descriptorSetLayout();
         VkDescriptorSetAllocateInfo allocInfo{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO};
         allocInfo.descriptorPool = descriptorPool_;
         allocInfo.descriptorSetCount = 1;
         allocInfo.pSetLayouts = &layout;
+        VkDescriptorSet set = VK_NULL_HANDLE;
         checkVk(vkAllocateDescriptorSets(device_.handle(), &allocInfo, &set),
                 "vkAllocateDescriptorSets(sceneTarget)");
-        const VkDescriptorImageInfo imageInfo{pass.sampler(), image.view(), VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
-        VkWriteDescriptorSet write{VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET};
-        write.dstSet = set;
-        write.dstBinding = 0;
-        write.descriptorCount = 1;
-        write.descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
-        write.pImageInfo = &imageInfo;
-        vkUpdateDescriptorSets(device_.handle(), 1, &write, 0, nullptr);
+        return set;
     }
 
-    void VulkanSceneTarget::ensureDisplaySet(const VulkanDisplayPass& pass, const VulkanImage& hdrImage,
-                                             const VulkanImage& bloomImage)
+    void VulkanSceneTarget::ensureSingleSamplerSet(const VulkanDisplayPass& pass, VkDescriptorSet& set,
+                                                   const VulkanImage& image)
     {
-        if (hdrDescriptorSet_ == VK_NULL_HANDLE)
-        {
-            ensureDescriptorPool();
-            const VkDescriptorSetLayout layout = pass.descriptorSetLayout();
-            VkDescriptorSetAllocateInfo allocInfo{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO};
-            allocInfo.descriptorPool = descriptorPool_;
-            allocInfo.descriptorSetCount = 1;
-            allocInfo.pSetLayouts = &layout;
-            checkVk(vkAllocateDescriptorSets(device_.handle(), &allocInfo, &hdrDescriptorSet_),
-                    "vkAllocateDescriptorSets(display)");
-            const std::array<VkDescriptorImageInfo, 2> infos{{
-                {pass.sampler(), hdrImage.view(), VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL},
-                {pass.sampler(), bloomImage.view(), VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL},
-            }};
-            const std::array<VkWriteDescriptorSet, 2> writes{{
-                {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, hdrDescriptorSet_, 0, 0, 1,
-                 VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, &infos[0], nullptr, nullptr},
-                {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, hdrDescriptorSet_, 1, 0, 1,
-                 VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, &infos[1], nullptr, nullptr},
-            }};
-            vkUpdateDescriptorSets(device_.handle(), uint32_t(writes.size()), writes.data(), 0, nullptr);
-            boundBloomView_ = bloomImage.view();
+        if (set != VK_NULL_HANDLE)
             return;
-        }
-        if (boundBloomView_ != bloomImage.view())
-        {
-            const VkDescriptorImageInfo bloomInfo{
-                pass.sampler(), bloomImage.view(), VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
-            const VkWriteDescriptorSet write{VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET,
-                                             nullptr,
-                                             hdrDescriptorSet_,
-                                             1,
-                                             0,
-                                             1,
-                                             VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
-                                             &bloomInfo,
-                                             nullptr,
-                                             nullptr};
-            vkUpdateDescriptorSets(device_.handle(), 1, &write, 0, nullptr);
-            boundBloomView_ = bloomImage.view();
-        }
+        set = allocateSamplerSet(pass);
+        writeSamplerSet(device_.handle(), pass, set, std::array{&image});
+    }
+
+    void VulkanSceneTarget::ensureDisplaySet(const VulkanDisplayPass& pass, const VulkanImage& bloomImage,
+                                             const VulkanImage& aoImage)
+    {
+        if (boundBloomView_ == bloomImage.view() && boundSsaoView_ == aoImage.view())
+            return;
+        if (hdrDescriptorSet_ == VK_NULL_HANDLE)
+            hdrDescriptorSet_ = allocateSamplerSet(pass);
+        writeSamplerSet(device_.handle(), pass, hdrDescriptorSet_,
+                        std::array<const VulkanImage*, 3>{hdrColor_.get(), &bloomImage, &aoImage});
+        boundBloomView_ = bloomImage.view();
+        boundSsaoView_ = aoImage.view();
+    }
+
+    void VulkanSceneTarget::ensureSsaoTargets(const VulkanSsaoParams& ssao)
+    {
+        if (ssaoRaw_)
+            return;
+        constexpr auto usage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT;
+        const auto extent = hdrColor_->extent();
+        auto raw = std::make_shared<VulkanImage>(device_, extent, VK_FORMAT_R8_UNORM, usage, VK_IMAGE_ASPECT_COLOR_BIT);
+        auto blur = std::make_shared<VulkanImage>(device_, extent, VK_FORMAT_R8_UNORM, usage, VK_IMAGE_ASPECT_COLOR_BIT);
+        ensureSingleSamplerSet(*ssao.occlusionPass, ssaoSet_, *depth_);
+        if (ssaoBlurSet_ == VK_NULL_HANDLE)
+            ssaoBlurSet_ = allocateSamplerSet(*ssao.blurPass);
+        writeSamplerSet(device_.handle(), *ssao.blurPass, ssaoBlurSet_,
+                        std::array<const VulkanImage*, 2>{raw.get(), depth_.get()});
+        ssaoRaw_ = std::move(raw);
+        ssaoBlur_ = std::move(blur);
+        Log::Registry::get("render.vulkan").debug("Created SSAO targets: {}x{}", extent.width, extent.height);
+    }
+
+    void VulkanSceneTarget::recordSsao(VkCommandBuffer cmd, const VulkanSsaoParams& ssao)
+    {
+        constexpr auto colorStage = VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT;
+        constexpr auto colorWrite = VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT;
+        constexpr auto shaderStage = VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT;
+        constexpr auto shaderRead = VK_ACCESS_2_SHADER_SAMPLED_READ_BIT;
+        const auto toColor = [&](const VulkanImage& image) {
+            return makeImageBarrier(image.handle(), VK_IMAGE_ASPECT_COLOR_BIT,
+                                    ssaoInitialized_ ? VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL
+                                                     : VK_IMAGE_LAYOUT_UNDEFINED,
+                                    VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
+                                    ssaoInitialized_ ? shaderStage : VK_PIPELINE_STAGE_2_NONE,
+                                    ssaoInitialized_ ? shaderRead : 0, colorStage, colorWrite);
+        };
+        const auto toShader = [&](const VulkanImage& image) {
+            return makeImageBarrier(image.handle(), VK_IMAGE_ASPECT_COLOR_BIT, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
+                                    VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, colorStage, colorWrite, shaderStage,
+                                    shaderRead);
+        };
+        const std::array aoBarriers{
+            makeImageBarrier(depth_->handle(), VK_IMAGE_ASPECT_DEPTH_BIT, VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL,
+                             VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, DEPTH_STAGES,
+                             VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT, shaderStage, shaderRead),
+            toColor(*ssaoRaw_), toColor(*ssaoBlur_)};
+        VkDependencyInfo dep{VK_STRUCTURE_TYPE_DEPENDENCY_INFO};
+        dep.imageMemoryBarrierCount = uint32_t(aoBarriers.size());
+        dep.pImageMemoryBarriers = aoBarriers.data();
+        vkCmdPipelineBarrier2(cmd, &dep);
+        recordFullscreen(cmd, *ssaoRaw_, *ssao.occlusionPass, ssaoSet_, VK_ATTACHMENT_LOAD_OP_DONT_CARE, ssao.push);
+        auto ready = toShader(*ssaoRaw_);
+        dep.imageMemoryBarrierCount = 1;
+        dep.pImageMemoryBarriers = &ready;
+        vkCmdPipelineBarrier2(cmd, &dep);
+        recordFullscreen(cmd, *ssaoBlur_, *ssao.blurPass, ssaoBlurSet_, VK_ATTACHMENT_LOAD_OP_DONT_CARE, ssao.push);
+        ready = toShader(*ssaoBlur_);
+        vkCmdPipelineBarrier2(cmd, &dep);
+        ssaoInitialized_ = true;
     }
 
     void VulkanSceneTarget::ensureBloomMips(const VulkanBloomParams& bloom)
@@ -420,7 +495,7 @@ namespace Incubator::Render::Vulkan
                                    const VulkanDisplayPass* fxaaPass, const VulkanBloomParams& bloom,
                                    const VulkanDisplayPass* outlineCompositePass,
                                    const std::function<void(VkCommandBuffer)>& drawOutlineMask,
-                                   const VulkanOutlineParams& outlineParams)
+                                   const VulkanOutlineParams& outlineParams, const VulkanSsaoParams& ssao)
     {
         if (!ldrColor_)
             throw Error::Exception(Error::Code::RENDER, "Display pass requires dual HDR/LDR scene target");
@@ -429,7 +504,17 @@ namespace Incubator::Render::Vulkan
         if (tryBloom)
             ensureBloomMips(bloom);
         const bool doBloom = tryBloom && !bloomMips_.empty();
-        ensureDisplaySet(displayPass, *hdrColor_, doBloom ? *bloomMips_[0] : displayPass.fallbackBloom());
+        const bool doSsao = ssao.occlusionPass && ssao.blurPass;
+        if (doSsao)
+            ensureSsaoTargets(ssao);
+        ensureDisplaySet(displayPass, doBloom ? *bloomMips_[0] : displayPass.fallbackBloom(),
+                         doSsao ? *ssaoBlur_ : displayPass.fallbackSsao());
+        if (!doSsao && ssaoRaw_)
+        {
+            ssaoRaw_.reset();
+            ssaoBlur_.reset();
+            ssaoInitialized_ = false;
+        }
         if (fxaaPass)
         {
             ensureFxaaTarget();
@@ -450,13 +535,14 @@ namespace Incubator::Render::Vulkan
                              initialized_ ? VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT : VK_PIPELINE_STAGE_2_NONE,
                              initialized_ ? VK_ACCESS_2_SHADER_SAMPLED_READ_BIT : 0,
                              VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT, VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT),
-            makeImageBarrier(depth_->handle(), VK_IMAGE_ASPECT_DEPTH_BIT, VK_IMAGE_LAYOUT_UNDEFINED,
+            makeImageBarrier(depth_->handle(), VK_IMAGE_ASPECT_DEPTH_BIT,
+                             depthSampled_ ? VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL : VK_IMAGE_LAYOUT_UNDEFINED,
                              VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL,
-                             initialized_ ? (VK_PIPELINE_STAGE_2_EARLY_FRAGMENT_TESTS_BIT |
-                                             VK_PIPELINE_STAGE_2_LATE_FRAGMENT_TESTS_BIT)
-                                          : VK_PIPELINE_STAGE_2_NONE,
-                             initialized_ ? VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT : 0,
-                             VK_PIPELINE_STAGE_2_EARLY_FRAGMENT_TESTS_BIT | VK_PIPELINE_STAGE_2_LATE_FRAGMENT_TESTS_BIT,
+                             (initialized_ ? DEPTH_STAGES : VK_PIPELINE_STAGE_2_NONE) |
+                                 (depthSampled_ ? VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT : VK_PIPELINE_STAGE_2_NONE),
+                             (initialized_ ? VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT : 0) |
+                                 (depthSampled_ ? VK_ACCESS_2_SHADER_SAMPLED_READ_BIT : 0),
+                             DEPTH_STAGES,
                              VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT |
                                  VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_READ_BIT)};
         VkDependencyInfo dep{VK_STRUCTURE_TYPE_DEPENDENCY_INFO};
@@ -474,7 +560,7 @@ namespace Incubator::Render::Vulkan
         depthAttachment.imageView = depth_->view();
         depthAttachment.imageLayout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL;
         depthAttachment.loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR;
-        depthAttachment.storeOp = VK_ATTACHMENT_STORE_OP_DONT_CARE;
+        depthAttachment.storeOp = doSsao ? VK_ATTACHMENT_STORE_OP_STORE : VK_ATTACHMENT_STORE_OP_DONT_CARE;
         depthAttachment.clearValue.depthStencil = {1, 0};
         VkRenderingInfo hdrInfo{VK_STRUCTURE_TYPE_RENDERING_INFO};
         hdrInfo.renderArea.extent = hdrColor_->extent();
@@ -489,6 +575,9 @@ namespace Incubator::Render::Vulkan
         vkCmdSetScissor(cmd, 0, 1, &scissor);
         drawScene(cmd);
         vkCmdEndRendering(cmd);
+        if (doSsao)
+            recordSsao(cmd, ssao);
+        depthSampled_ = doSsao;
 
         // 2. HDR 主场景写入 -> 片元采样；若启用 Bloom 则先转第 0 级目标并执行降/升采样链。
         const auto hdrToShader = makeImageBarrier(
@@ -509,36 +598,10 @@ namespace Incubator::Render::Vulkan
             dep.pImageMemoryBarriers = prefilterBarriers.data();
             vkCmdPipelineBarrier2(cmd, &dep);
 
-            const auto recordFullscreen = [&](const VulkanImage& dst, const VulkanDisplayPass& pass, VkDescriptorSet set,
-                                              VkAttachmentLoadOp loadOp, const std::array<float, 4>& pushParams) {
-                VkRenderingAttachmentInfo att{VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO};
-                att.imageView = dst.view();
-                att.imageLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
-                att.loadOp = loadOp;
-                att.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
-                VkRenderingInfo info{VK_STRUCTURE_TYPE_RENDERING_INFO};
-                info.renderArea.extent = dst.extent();
-                info.layerCount = 1;
-                info.colorAttachmentCount = 1;
-                info.pColorAttachments = &att;
-                vkCmdBeginRendering(cmd, &info);
-                const VkViewport vp{0.0f, 0.0f, float(dst.extent().width), float(dst.extent().height), 0.0f, 1.0f};
-                const VkRect2D sc{{0, 0}, dst.extent()};
-                vkCmdSetViewport(cmd, 0, 1, &vp);
-                vkCmdSetScissor(cmd, 0, 1, &sc);
-                vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pass.pipeline());
-                vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pass.pipelineLayout(), 0, 1, &set, 0,
-                                        nullptr);
-                vkCmdPushConstants(cmd, pass.pipelineLayout(), VK_SHADER_STAGE_FRAGMENT_BIT, 0,
-                                   uint32_t(sizeof(pushParams)), pushParams.data());
-                vkCmdDraw(cmd, 3, 1, 0, 0);
-                vkCmdEndRendering(cmd);
-            };
-
             const std::array prefilterParams{
                 bloom.threshold, bloom.threshold * 0.5f + 1e-5f,
                 1.0f / float(hdrColor_->extent().width), 1.0f / float(hdrColor_->extent().height)};
-            recordFullscreen(*bloomMips_[0], *bloom.prefilterPass, bloomPrefilterSet_,
+            recordFullscreen(cmd, *bloomMips_[0], *bloom.prefilterPass, bloomPrefilterSet_,
                              VK_ATTACHMENT_LOAD_OP_DONT_CARE, prefilterParams);
 
             for (size_t i = 1; i < bloomMips_.size(); ++i)
@@ -561,7 +624,7 @@ namespace Incubator::Render::Vulkan
 
                 const std::array downParams{1.0f / float(prev.extent().width), 1.0f / float(prev.extent().height),
                                             float(cur.extent().width), float(cur.extent().height)};
-                recordFullscreen(cur, *bloom.downsamplePass, bloomDownSets_[i - 1u], VK_ATTACHMENT_LOAD_OP_DONT_CARE,
+                recordFullscreen(cmd, cur, *bloom.downsamplePass, bloomDownSets_[i - 1u], VK_ATTACHMENT_LOAD_OP_DONT_CARE,
                                  downParams);
             }
 
@@ -586,7 +649,7 @@ namespace Incubator::Render::Vulkan
 
                 const std::array upParams{1.0f / float(src.extent().width), 1.0f / float(src.extent().height),
                                           float(dst.extent().width), float(dst.extent().height)};
-                recordFullscreen(dst, *bloom.upsamplePass, bloomUpSets_[i - 1u], VK_ATTACHMENT_LOAD_OP_LOAD, upParams);
+                recordFullscreen(cmd, dst, *bloom.upsamplePass, bloomUpSets_[i - 1u], VK_ATTACHMENT_LOAD_OP_LOAD, upParams);
             }
 
             const std::array displayBarriers = {
@@ -638,8 +701,10 @@ namespace Incubator::Render::Vulkan
         vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, displayPass.pipeline());
         vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, displayPass.pipelineLayout(), 0, 1,
                                 &hdrDescriptorSet_, 0, nullptr);
+        auto finalDisplayParams = displayParams;
+        finalDisplayParams.ssaoEnabled = doSsao ? 1u : 0u;
         vkCmdPushConstants(cmd, displayPass.pipelineLayout(), VK_SHADER_STAGE_FRAGMENT_BIT, 0,
-                           sizeof(VulkanDisplayParams), &displayParams);
+                           sizeof(VulkanDisplayParams), &finalDisplayParams);
         vkCmdDraw(cmd, 3, 1, 0, 0);
         vkCmdEndRendering(cmd);
 

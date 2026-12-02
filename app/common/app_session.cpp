@@ -261,6 +261,15 @@ namespace Incubator::App
                                              *bloomShaders[2].get<Resource::ShaderResource>());
             prepared_.bloom = true;
         }
+        if (frame.display.ssaoEnabled && !prepared_.ssao)
+        {
+            const auto shaders = requireResources<Resource::ShaderResource, 2>(
+                Resource::ResourceType::SHADER, {options_.ssaoFragmentShader, options_.ssaoBlurFragmentShader},
+                "Cannot load application SSAO shaders");
+            renderer_->prepareSsaoResources(*shaders[0].get<Resource::ShaderResource>(),
+                                             *shaders[1].get<Resource::ShaderResource>());
+            prepared_.ssao = true;
+        }
         if ((frame.shadow || Render::hasActiveSpotShadow(frame.lighting)) && !prepared_.shadow)
         {
             const auto shadowShaders = requireResources<Resource::ShaderResource, 3>(

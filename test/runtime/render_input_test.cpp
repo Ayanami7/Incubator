@@ -20,6 +20,37 @@ namespace
     using namespace Incubator::Render;
     using namespace Incubator::Render::Vulkan;
 
+    TEST(RenderFrameInputTest, SsaoDisplaySettingsDefaultAndRejectOutOfRangeValues)
+    {
+        const DisplaySettings defaults;
+        EXPECT_FALSE(defaults.ssaoEnabled);
+        EXPECT_FLOAT_EQ(defaults.ssaoRadius, 0.5f);
+        EXPECT_FLOAT_EQ(defaults.ssaoBias, 0.025f);
+        EXPECT_FLOAT_EQ(defaults.ssaoIntensity, 1.0f);
+        ASSERT_TRUE(defaults.valid());
+
+        const auto checkRange = [&](float DisplaySettings::*field, float minimum, float maximum) {
+            auto display = defaults;
+            display.ssaoEnabled = true;
+            for (const float value : {minimum, maximum})
+            {
+                display.*field = value;
+                EXPECT_TRUE(display.valid()) << value;
+            }
+            for (const float value : {std::nextafter(minimum, -1.0f), std::nextafter(maximum, maximum + 1.0f),
+                                      std::numeric_limits<float>::quiet_NaN(),
+                                      std::numeric_limits<float>::infinity(),
+                                      -std::numeric_limits<float>::infinity()})
+            {
+                display.*field = value;
+                EXPECT_FALSE(display.valid()) << value;
+            }
+        };
+        checkRange(&DisplaySettings::ssaoRadius, 0.05f, 5.0f);
+        checkRange(&DisplaySettings::ssaoBias, 0.0f, 0.5f);
+        checkRange(&DisplaySettings::ssaoIntensity, 0.0f, 4.0f);
+    }
+
     TEST(RenderFrameInputTest, SpotShadowProjectionMapsConeAndZeroToOneDepth)
     {
         LocalLight spot;

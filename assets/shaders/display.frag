@@ -2,6 +2,7 @@
 
 layout(set = 0, binding = 0) uniform sampler2D hdrScene;
 layout(set = 0, binding = 1) uniform sampler2D bloomTexture;
+layout(set = 0, binding = 2) uniform sampler2D ssaoTexture;
 
 layout(push_constant) uniform DisplayParams
 {
@@ -9,7 +10,7 @@ layout(push_constant) uniform DisplayParams
     uint toneMapping;
     float exposureScale;
     float bloomIntensity;
-    float padding;
+    uint ssaoEnabled;
 } display;
 
 layout(location = 0) out vec4 fragmentColor;
@@ -54,6 +55,8 @@ void main()
     ivec2 size = textureSize(hdrScene, 0);
     vec2 uv = gl_FragCoord.xy / vec2(max(size, ivec2(1)));
     vec4 hdr = texelFetch(hdrScene, pixel, 0);
+    if (display.ssaoEnabled != 0u)
+        hdr.rgb *= texelFetch(ssaoTexture, pixel, 0).r;
     vec3 bloom = max(texture(bloomTexture, uv).rgb, vec3(0.0)) * display.bloomIntensity;
     bool hasBloom = any(greaterThan(bloom, vec3(1e-6)));
 

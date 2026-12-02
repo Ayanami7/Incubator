@@ -249,10 +249,30 @@ namespace Incubator::Render
                 .samplerDesc = {TextureFilter::Linear, TextureFilter::Linear, MipFilter::BaseLevel},
                 .addressMode = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE,
                 .pushConstantSize = uint32_t(sizeof(Vulkan::VulkanDisplayParams)),
-                .samplerCount = 2u,
+                .samplerCount = 3u,
             },
             vertexWords, fragmentShader.words());
         displayVertexShader_ = std::move(vertexWords);
+    }
+
+    void Renderer::Impl::prepareSsaoResources(const Resource::ShaderResource& ssaoFrag,
+                                               const Resource::ShaderResource& blurFrag)
+    {
+        if (!displayPass_ || displayVertexShader_.empty())
+            throw Error::Exception(Error::Code::RENDER, "Prepare display resources before SSAO resources");
+        if (ssaoPass_)
+            throw Error::Exception(Error::Code::RENDER, "SSAO resources are already prepared");
+        if (ssaoFrag.words().empty() || blurFrag.words().empty())
+            throw Error::Exception(Error::Code::RENDER, "SSAO shaders must contain SPIR-V words");
+        Vulkan::VulkanDisplayPassDesc desc{
+            .outputFormat = VK_FORMAT_R8_UNORM,
+            .addressMode = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE,
+            .pushConstantSize = sizeof(Vulkan::VulkanSsaoPush),
+        };
+        auto ao = std::make_unique<Vulkan::VulkanDisplayPass>(device_, desc, displayVertexShader_, ssaoFrag.words());
+        desc.samplerCount = 2;
+        ssaoBlurPass_ = std::make_unique<Vulkan::VulkanDisplayPass>(device_, desc, displayVertexShader_, blurFrag.words());
+        ssaoPass_ = std::move(ao);
     }
 
     void Renderer::Impl::prepareFxaaResources(const Resource::ShaderResource& fragmentShader)
@@ -603,6 +623,13 @@ namespace Incubator::Render
         if (!impl_)
             throw Error::Exception(Error::Code::RENDER, "Renderer has been moved from");
         impl_->prepareDisplayResources(vertexShader, fragmentShader);
+    }
+
+    void Renderer::prepareSsaoResources(const Resource::ShaderResource& ssaoFrag, const Resource::ShaderResource& blurFrag)
+    {
+        if (!impl_)
+            throw Error::Exception(Error::Code::RENDER, "Renderer has been moved from");
+        impl_->prepareSsaoResources(ssaoFrag, blurFrag);
     }
 
     void Renderer::prepareFxaaResources(const Resource::ShaderResource& fragmentShader)

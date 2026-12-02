@@ -750,6 +750,54 @@ namespace
         cleanValidation();
     }
 
+    TEST_F(EditorRenderWiringTest, SsaoShadersAndTargetsArePreparedWhenEnabledInSession)
+    {
+        copyShowcaseModels();
+        {
+            Editor::EditorApp session(options(false, 1024, 768));
+            Editor::EditorScene editor;
+            int frame = 0;
+            bool enabled = false;
+            bool observed = false;
+            session.run(
+                {[&](auto& app) { editor.initialize(app, "assets/scenes/mixed.json"); },
+                 [&](auto& app, const auto&) {
+                     if (++frame > 60)
+                     {
+                         ADD_FAILURE() << "SSAO targets were not created after enabling SSAO";
+                         app.requestExit();
+                         return;
+                     }
+                     if (!app.viewportStats().hasCompletedSample)
+                         return;
+                     if (!enabled)
+                     {
+                         EXPECT_EQ(count("Created SSAO targets:"), 0u);
+                         EXPECT_FALSE(ResourceRegistry::instance().lookup(ResourceType::SHADER, "shaders/ssao.frag.spv")
+                                          .valid());
+                         auto display = app.scene().display();
+                         display.ssaoEnabled = true;
+                         app.scene().setDisplay(display);
+                         enabled = true;
+                     }
+                     else if (count("Created SSAO targets:") > 0u)
+                     {
+                         unloaded(ResourceType::SHADER, "shaders/ssao.frag.spv");
+                         unloaded(ResourceType::SHADER, "shaders/ssao_blur.frag.spv");
+                         observed = true;
+                         app.requestExit();
+                     }
+                 },
+                 [&](auto& app) { editor.ui(app); },
+                 [&](auto& app) { editor.controller().cancelInteraction(app); },
+                 [&](auto& app, auto extent, const auto& input) { editor.input(app, extent, input); },
+                 [&](auto& app) { editor.layout(app); },
+                 [&](auto& app) { editor.controller().requestClose(app); }});
+            EXPECT_TRUE(observed);
+        }
+        cleanValidation();
+    }
+
     TEST_F(EditorRenderWiringTest, SpotShadowPreparesDepthShadersWithDirectionalPreviewDisabled)
     {
         copyShowcaseModels();

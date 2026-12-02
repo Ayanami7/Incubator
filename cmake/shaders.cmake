@@ -7,6 +7,8 @@ set(INCUBATOR_SHADER_SOURCES
     shadow_mask.frag
     display.vert
     display.frag
+    ssao.frag
+    ssao_blur.frag
     fxaa.frag
     skybox.vert
     skybox.frag
@@ -45,6 +47,9 @@ if(WIN32)
         set(SHADER_INCLUDES "${SHADER_FRAME_DATA_INCLUDE}")
         if(SHADER_NAME MATCHES "^ibl_")
             list(APPEND SHADER_INCLUDES "${ASSETS_DIR}/shaders/ibl_precompute.glsl")
+        endif()
+        if(SHADER_NAME MATCHES "^ssao")
+            list(APPEND SHADER_INCLUDES "${ASSETS_DIR}/shaders/ssao_data.glsl")
         endif()
         add_custom_command(
             OUTPUT "${SHADER_OUTPUT}"

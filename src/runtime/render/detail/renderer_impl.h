@@ -282,6 +282,7 @@ namespace Incubator::Render
         void prepareBloomResources(const Resource::ShaderResource& prefilterShader,
                                    const Resource::ShaderResource& downsampleShader,
                                    const Resource::ShaderResource& upsampleShader);
+        void prepareSsaoResources(const Resource::ShaderResource& ssaoFrag, const Resource::ShaderResource& blurFrag);
         void prepareDebugLineResources(const Resource::ShaderResource& vertexShader,
                                        const Resource::ShaderResource& fragmentShader);
         void prepareOutlineResources(const Resource::ShaderResource& maskFragmentShader,
@@ -391,6 +392,8 @@ namespace Incubator::Render
         std::array<std::shared_ptr<SceneOutput::Impl>, Vulkan::VulkanFrameScheduler::FRAME_COUNT> sceneTargets_{};
         ScenePipelines hdrPipelines_;
         std::unique_ptr<Vulkan::VulkanDisplayPass> displayPass_;
+        std::unique_ptr<Vulkan::VulkanDisplayPass> ssaoPass_;
+        std::unique_ptr<Vulkan::VulkanDisplayPass> ssaoBlurPass_;
         std::array<std::unique_ptr<Vulkan::VulkanDisplayPass>, 3> environmentPasses_;
         std::unique_ptr<Vulkan::VulkanDisplayPass> fxaaPass_;
         std::unique_ptr<Vulkan::VulkanDisplayPass> bloomPrefilterPass_;

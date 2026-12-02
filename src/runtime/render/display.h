@@ -25,15 +25,21 @@ namespace Incubator::Render
         bool bloomEnabled = false;    ///< 是否启用 5 级 HDR Bloom 辉光后处理。
         float bloomThreshold = 1.0f;  ///< Bloom 高亮提取阈值（有限非负）。
         float bloomIntensity = 0.35f; ///< Bloom 叠加权重，有效范围 [0, MAX_BLOOM_INTENSITY]。
+        bool ssaoEnabled = false;     ///< 是否启用屏幕空间环境光遮蔽。
+        float ssaoRadius = 0.5f;       ///< 视图空间半径，范围 [0.05, 5]。
+        float ssaoBias = 0.025f;       ///< 视图空间深度偏移，范围 [0, 0.5]。
+        float ssaoIntensity = 1.0f;    ///< 遮蔽权重，范围 [0, 4]。
 
-        /// @brief 校验色调映射模式、曝光与 Bloom 参数是否在合法范围内。
+        /// @brief 校验色调映射、曝光、Bloom 与 SSAO 参数是否在合法范围内。
         bool valid() const noexcept
         {
             return (toneMapping == ToneMappingMode::Off || toneMapping == ToneMappingMode::Reinhard ||
                     toneMapping == ToneMappingMode::AcesFilmic) &&
                    std::isfinite(exposureEv) && exposureEv >= MIN_EXPOSURE_EV && exposureEv <= MAX_EXPOSURE_EV &&
                    std::isfinite(bloomThreshold) && bloomThreshold >= 0.0f &&
-                   std::isfinite(bloomIntensity) && bloomIntensity >= 0.0f && bloomIntensity <= MAX_BLOOM_INTENSITY;
+                   std::isfinite(bloomIntensity) && bloomIntensity >= 0.0f && bloomIntensity <= MAX_BLOOM_INTENSITY &&
+                   ssaoRadius >= 0.05f && ssaoRadius <= 5.0f && ssaoBias >= 0.0f && ssaoBias <= 0.5f &&
+                   ssaoIntensity >= 0.0f && ssaoIntensity <= 4.0f;
         }
 
         bool operator==(const DisplaySettings&) const = default;

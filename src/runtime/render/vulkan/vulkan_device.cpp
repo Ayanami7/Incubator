@@ -25,6 +25,8 @@ namespace Incubator
                 constexpr std::array<const char*, 1> REQUIRED_DEVICE_EXTENSIONS = {VK_KHR_SWAPCHAIN_EXTENSION_NAME};
                 constexpr std::array<VkFormat, 2> CANDIDATE_DEPTH_FORMATS = {VK_FORMAT_D32_SFLOAT,
                                                                              VK_FORMAT_D16_UNORM};
+                constexpr VkFormatFeatureFlags DEPTH_FEATURES =
+                    VK_FORMAT_FEATURE_DEPTH_STENCIL_ATTACHMENT_BIT | VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT;
                 constexpr VkFormat HDR_SCENE_FORMAT = VK_FORMAT_R16G16B16A16_SFLOAT;
 
                 void checkVk(VkResult result, const char* operation)
@@ -136,8 +138,7 @@ namespace Incubator
                         [physicalDevice](VkFormat format) {
                             VkFormatProperties properties{};
                             vkGetPhysicalDeviceFormatProperties(physicalDevice, format, &properties);
-                            return (properties.optimalTilingFeatures & VK_FORMAT_FEATURE_DEPTH_STENCIL_ATTACHMENT_BIT) !=
-                                   0;
+                            return (properties.optimalTilingFeatures & DEPTH_FEATURES) == DEPTH_FEATURES;
                         });
                     if (!hasDepth)
                     {
@@ -517,17 +518,15 @@ namespace Incubator
 
             VkFormat VulkanDevice::findDepthFormat() const
             {
-                constexpr VkFormat CANDIDATE_FORMATS[] = {
-                    VK_FORMAT_D32_SFLOAT, VK_FORMAT_D16_UNORM};
-                for (VkFormat format : CANDIDATE_FORMATS)
+                for (VkFormat format : CANDIDATE_DEPTH_FORMATS)
                 {
                     VkFormatProperties properties{};
                     vkGetPhysicalDeviceFormatProperties(physicalDevice_, format, &properties);
-                    if ((properties.optimalTilingFeatures & VK_FORMAT_FEATURE_DEPTH_STENCIL_ATTACHMENT_BIT) != 0)
+                    if ((properties.optimalTilingFeatures & DEPTH_FEATURES) == DEPTH_FEATURES)
                         return format;
                 }
                 throw Error::Exception(Error::Code::RENDER,
-                                       "The selected Vulkan device has no supported depth attachment format");
+                                       "The selected Vulkan device has no supported sampled depth attachment format");
             }
 
             void VulkanDevice::executeImmediate(const std::function<void(VkCommandBuffer)>& recordCommands) const

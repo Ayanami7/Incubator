@@ -356,7 +356,7 @@ namespace Incubator::Render
             input.display.exposureEv > DisplaySettings::MAX_EXPOSURE_EV)
             throw Error::Exception(Error::Code::RENDER, "Exposure EV is out of range");
         if (!input.display.valid())
-            throw Error::Exception(Error::Code::RENDER, "Bloom display settings are out of range");
+            throw Error::Exception(Error::Code::RENDER, "Bloom or SSAO display settings are out of range");
         if (input.iblEnabled && !iblIrradiance_)
             throw Error::Exception(Error::Code::RENDER, "Prepare IBL resources before enabling IBL");
         const auto frame = Vulkan::makeFrameUniform(input, iblMaxPrefilteredLod_);
@@ -452,7 +452,7 @@ namespace Incubator::Render
             static_cast<uint32_t>(input.display.toneMapping),
             std::exp2(input.display.exposureEv),
             doBloom ? input.display.bloomIntensity : 0.0f,
-            0.0f};
+            0u};
         const Vulkan::VulkanBloomParams bloomParams{
             doBloom,
             input.display.bloomThreshold,
@@ -460,6 +460,14 @@ namespace Incubator::Render
             bloomPrefilterPass_.get(),
             bloomDownsamplePass_.get(),
             bloomUpsamplePass_.get()};
+        Vulkan::VulkanSsaoParams ssao;
+        if (input.display.ssaoEnabled && input.display.ssaoIntensity > 0.0f && ssaoPass_)
+        {
+            const auto rows = glm::transpose(input.camera.projection);
+            ssao = {ssaoPass_.get(), ssaoBlurPass_.get(),
+                    {glm::inverse(input.camera.projection), rows[0], rows[1], rows[3],
+                     {input.display.ssaoRadius, input.display.ssaoBias, input.display.ssaoIntensity, 0.0f}}};
+        }
         const Vulkan::VulkanOutlineParams outlineParams{
             input.outlineColor,
             1.0f / float(std::max(1u, input.extent.width)),
@@ -506,7 +514,7 @@ namespace Incubator::Render
                                            },
                                            output.fxaaEnabled() ? fxaaPass_.get() : nullptr, bloomParams,
                                            doOutline ? outlineCompositePass_.get() : nullptr, drawOutlineMask,
-                                           outlineParams);
+                                           outlineParams, ssao);
                 },
                 sampleInput))
         {

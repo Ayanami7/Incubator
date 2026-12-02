@@ -10,6 +10,145 @@ namespace
     class VulkanPostprocessTest : public VulkanReviewTest
     {};
 
+    TEST_F(VulkanPostprocessTest, SsaoDarkensContactGeometryAndPreservesSkyboxAcrossSlotReuse)
+    {
+        Log::Registry::get("render.vulkan").setLevel(Log::Level::DEBUG);
+        auto window = createWindow();
+        SceneAssets assets;
+        {
+            Renderer renderer(*window, RendererValidationMode::Required);
+            renderer.prepareSceneResources(*assets.vertex, *assets.fragment);
+            auto& manager = Resource::ResourceManager::instance();
+            const auto shader = [&](std::string_view path) {
+                return manager.hold<Resource::ShaderResource>(Resource::ResourceType::SHADER, path);
+            };
+            const auto ao = shader("shaders/ssao.frag.spv");
+            const auto blur = shader("shaders/ssao_blur.frag.spv");
+            const auto skyVertex = shader("shaders/skybox.vert.spv");
+            const auto skyFragment = shader("shaders/skybox.frag.spv");
+            const auto bloomPrefilter = shader("shaders/bloom_prefilter.frag.spv");
+            const auto bloomDown = shader("shaders/bloom_downsample.frag.spv");
+            const auto bloomUp = shader("shaders/bloom_upsample.frag.spv");
+            ASSERT_TRUE(ao && blur && skyVertex && skyFragment);
+            ASSERT_TRUE(bloomPrefilter && bloomDown && bloomUp);
+            const auto& aoWords = *ao.get<Resource::ShaderResource>();
+            const auto& blurWords = *blur.get<Resource::ShaderResource>();
+            EXPECT_THROW(renderer.prepareSsaoResources(aoWords, blurWords), Error::Exception);
+            renderer.prepareDisplayResources(*assets.displayVertex, *assets.displayFragment);
+            renderer.prepareSkyboxResources(*skyVertex.get<Resource::ShaderResource>(),
+                                            *skyFragment.get<Resource::ShaderResource>());
+
+            const std::array<uint16_t, 4> skyPixel{glm::packHalf1x16(0.10f), glm::packHalf1x16(0.20f),
+                                                   glm::packHalf1x16(0.30f), glm::packHalf1x16(1.0f)};
+            std::vector<uint16_t> cubePixels;
+            for (uint32_t face = 0; face < 6u; ++face)
+                cubePixels.insert(cubePixels.end(), skyPixel.begin(), skyPixel.end());
+            const auto cube = renderer.createTexture(Resource::FloatTextureResource(
+                {}, Resource::FloatTextureDimension::CubeMap, {{1, 1, std::move(cubePixels)}}));
+            const auto lut = renderer.createTexture(Resource::FloatTextureResource(
+                {}, Resource::FloatTextureDimension::Texture2D, {{1, 1, {0, 0, 0, 0x3c00}}}));
+            renderer.prepareIblResources(cube, cube, lut);
+
+            const auto white = renderer.createTexture(Resource::TextureResource({}, 1, 1, {255, 255, 255, 255}));
+            MaterialDesc desc{white, {0.42f, 0.42f, 0.42f}};
+            desc.doubleSided = true;
+            const auto material = renderer.createMaterial(desc);
+            const auto plane = createLitPlane(renderer);
+            const std::array draws{
+                DrawItem{plane, material, glm::scale(glm::mat4(1), {1.5f, 1.45f, 1.0f})},
+                DrawItem{plane, material, glm::scale(glm::translate(glm::mat4(1), {-0.375f, 0, 0.25f}),
+                                                    {0.75f, 1.45f, 1.0f})},
+                DrawItem{plane, material, glm::scale(glm::rotate(glm::translate(glm::mat4(1), {0, 0, 0.125f}),
+                    glm::radians(90.0f), {0, 1, 0}), {0.25f, 1.45f, 1.0f})}};
+
+            const auto capture = [&](const FrameInput& frame) {
+                window->pollEvents();
+                EXPECT_TRUE(renderer.beginUiFrame());
+                const auto output = renderer.prepareSceneTarget(frame.extent);
+                renderer.imgui().endFrame();
+                renderer.drawSceneTarget(output, frame, {0.04f, 0.04f, 0.04f, 1.0f});
+                std::vector<uint8_t> pixels;
+                Detail::RendererReviewAccess::withSceneOutput(renderer, output, [&](const auto& device, const auto& image) {
+                    pixels = TextureGpuReview::captureMip(device, image, 0, {frame.extent.width, frame.extent.height});
+                });
+                return pixels;
+            };
+            auto frame = controlledFrame({128, 128}, draws);
+            frame.display.toneMapping = ToneMappingMode::Off;
+            frame.display.skyboxEnabled = true;
+            frame.display.ssaoRadius = 0.55f;
+            frame.display.ssaoIntensity = 2.5f;
+            const auto baseline = capture(frame);
+            frame.display.ssaoEnabled = true;
+            EXPECT_EQ(capture(frame), baseline);
+            renderer.prepareSsaoResources(aoWords, blurWords);
+            EXPECT_THROW(renderer.prepareSsaoResources(aoWords, blurWords), Error::Exception);
+            frame.display.ssaoEnabled = false;
+            EXPECT_EQ(capture(frame), baseline);
+            EXPECT_EQ(countOccurrences(messages_.str(), "Created SSAO targets:"), 0u);
+
+            frame.display.ssaoEnabled = true;
+            std::vector<uint8_t> occluded;
+            for (size_t frameIndex = 0; frameIndex < 3; ++frameIndex)
+                occluded = capture(frame);
+            EXPECT_EQ(countOccurrences(messages_.str(), "Created SSAO targets:"), 2u);
+            const auto averageRed = [](const std::vector<uint8_t>& image, FrameExtent extent, uint32_t startX) {
+                float sum = 0.0f;
+                for (uint32_t y = 44; y < 84; ++y)
+                    for (uint32_t x = startX; x < startX + 6; ++x)
+                        sum += image.at((size_t(y) * extent.width + x) * 4u);
+                return sum / 240.0f;
+            };
+            EXPECT_GT(averageRed(baseline, frame.extent, 65) - averageRed(occluded, frame.extent, 65), 8.0f);
+            EXPECT_NEAR(averageRed(baseline, frame.extent, 101), averageRed(occluded, frame.extent, 101), 1.0f);
+            expectLinearPixel(baseline, {0.10f, 0.20f, 0.30f}, 8, 8, frame.extent.width);
+            const auto skyBytes = size_t(frame.extent.width) * 14u * 4u;
+            EXPECT_TRUE(std::equal(baseline.begin(), baseline.begin() + skyBytes, occluded.begin()));
+
+            renderer.prepareBloomResources(*bloomPrefilter.get<Resource::ShaderResource>(),
+                                           *bloomDown.get<Resource::ShaderResource>(),
+                                           *bloomUp.get<Resource::ShaderResource>());
+            frame.display.bloomEnabled = true;
+            frame.display.bloomThreshold = 0.20f;
+            frame.display.bloomIntensity = 0.15f;
+            const auto occludedWithBloom = capture(frame);
+            frame.display.ssaoEnabled = false;
+            const auto baselineWithBloom = capture(frame);
+            const auto averageBloom = [&](const std::vector<uint8_t>& composite, const std::vector<uint8_t>& base) {
+                float sum = 0.0f;
+                for (uint32_t y = 44; y < 84; ++y)
+                    for (uint32_t x = 65; x < 71; ++x)
+                    {
+                        const auto index = (size_t(y) * frame.extent.width + x) * 4u;
+                        const auto srgb = glm::vec3(composite.at(index), base.at(index), 0) / 255.0f;
+                        const auto linear = linearFromSrgb(srgb);
+                        sum += linear.x - linear.y;
+                    }
+                return sum / 240.0f;
+            };
+            EXPECT_GT(averageBloom(baselineWithBloom, baseline), 0.02f);
+            EXPECT_NEAR(averageBloom(occludedWithBloom, occluded), averageBloom(baselineWithBloom, baseline), 0.008f);
+
+            frame.display.bloomEnabled = false;
+            frame.display.ssaoEnabled = true;
+            frame.display.ssaoIntensity = 0.0f;
+            EXPECT_EQ(capture(frame), baseline);
+            frame.display.ssaoEnabled = false;
+            EXPECT_EQ(capture(frame), baseline);
+            frame = controlledFrame({160, 128}, draws);
+            frame.camera.projection = glm::perspectiveRH_ZO(glm::radians(48.0f), 1.25f, 0.1f, 10.0f);
+            frame.camera.projection[1][1] *= -1.0f;
+            const auto perspective = capture(frame);
+            frame.display.ssaoEnabled = true;
+            frame.display.ssaoIntensity = 2.5f;
+            const auto perspectiveAo = capture(frame);
+            EXPECT_GT(averageRed(perspective, frame.extent, 81) - averageRed(perspectiveAo, frame.extent, 81), 8.0f);
+            EXPECT_TRUE(std::equal(perspective.begin(), perspective.begin() + frame.extent.width * 4u,
+                                   perspectiveAo.begin()));
+        }
+        expectCleanValidation();
+    }
+
     TEST_F(VulkanPostprocessTest, ThumbnailDisplayIsIndependentAndUiDeletionWaitsForSubmittedFrames)
     {
         auto window = createWindow();

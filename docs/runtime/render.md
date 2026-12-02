@@ -392,14 +392,17 @@ Scene 实体共享准备结果，`Scene::extractSceneFrame` 将实体整体变�
 `prepareDisplayResources(vertexShader, fragmentShader)` 准备全屏显示 Pass 所需 Shader，须在首次调用 `drawSceneTarget` 前调用。
 `prepareFxaaResources(fragmentShader)` 须在 `prepareDisplayResources` 之后按需调用，复用全屏顶点 Shader 并以 `LINEAR` / `ClampToEdge` 采样配置准备 LDR FXAA 管线，仅复制 SPIR-V 字码。
 `prepareSkyboxResources(vertexShader, fragmentShader)` 与 `prepareDebugLineResources(vertexShader, fragmentShader)` 须在 `prepareSceneResources` 之后按需调用；`prepareBloomResources(prefilter, downsample, upsample)` 须在 `prepareDisplayResources` 之后按需调用，复用全屏顶点 Shader。
+`prepareSsaoResources(ssaoFrag, blurFrag)` 在 `prepareDisplayResources` 之后按需创建 SSAO 与双边模糊管线，复用全屏顶点 Shader。
 `prepareSceneTarget(extent, fxaa = false)` 等待当前帧槽完成，按场景像素尺寸复用或替换该槽的线性 HDR 颜色（`VK_FORMAT_R16G16B16A16_SFLOAT`）、显示 LDR 颜色（`VK_FORMAT_R8G8B8A8_UNORM`）及深度附件（开启 Bloom 时同时按半分辨率逐级分配至多 5 级 `R16G16B16A16_SFLOAT` 链），并在 `fxaa` 为 `true` 时按需准备同尺寸 FXAA 输出附件及将该开关记录于 `SceneOutput`。
 `prepareSceneTarget`、`drawSceneTarget` 和 `sceneImage` 在 moved-from Renderer 上均抛 RENDER，移动后的目标继续可用。
 零尺寸返回无效 `SceneOutput`。输出为非拥有引用，尺寸由 `extent()` 查询、开关由 `fxaaEnabled()` 查询；尺寸重建或 Renderer 关闭后失效，
 只能交给所属 Renderer 的当前帧槽使用。常规渲染帧不经过 CPU 回读；显式调用 `Renderer::captureLastSceneViewport()` 时才同步等待并回读最近一次成功提交的离屏视口最终 `RGBA8` 图像（无可用输出时返回空值）。
 
-`drawSceneTarget(output, input, clearColor, recordUi)` 固定按以下顺序执行：可选的方向光 CSM 与聚光灯阴影深度 Pass → 线性 HDR 主场景（先 `Opaque`/`Mask`，再当 `skyboxEnabled && iblPrepared` 时以 `LESS_OR_EQUAL`、禁深度写绘制天空盒，再绘制 `Blend` 半透明，最后绘制非空 `debugLines` `LINE_LIST`）→ 可选 5 级 HDR Bloom（Karis 防闪烁与 soft-knee `bloomThreshold` 提取、13-tap 降采样、9-tap tent 加性升采样）→ 双输入显示 Pass（按 `bloomIntensity` 叠加 Bloom，再执行曝光 `[-8, +8]` EV、`Off` / `Reinhard` / `AcesFilmic` 色调映射、sRGB 编码及半透明混合）写入 LDR 图像 → 可选 LDR FXAA 输出到独立图像；无 IBL 时启用 `skyboxEnabled` 安全回退至 `clearColor`；最后在交换链中记录 UI。
+`drawSceneTarget(output, input, clearColor, recordUi)` 固定按以下顺序执行：可选的方向光 CSM 与聚光灯阴影深度 Pass → 线性 HDR 主场景（先 `Opaque`/`Mask`，再当 `skyboxEnabled && iblPrepared` 时以 `LESS_OR_EQUAL`、禁深度写绘制天空盒，再绘制 `Blend` 半透明，最后绘制非空 `debugLines` `LINE_LIST`）→ 可选 SSAO 和双边模糊 → 可选 5 级 HDR Bloom（Karis 防闪烁与 soft-knee `bloomThreshold` 提取、13-tap 降采样、9-tap tent 加性升采样）→ 显示 Pass（先用 SSAO 调制 HDR，再按 `bloomIntensity` 叠加 Bloom，随后执行曝光 `[-8, +8]` EV、`Off` / `Reinhard` / `AcesFilmic` 色调映射、sRGB 编码及半透明混合）写入 LDR 图像 → 可选 LDR FXAA 输出到独立图像；无 IBL 时启用 `skyboxEnabled` 安全回退至 `clearColor`；最后在交换链中记录 UI。
 后续 UI 采样沿用对应的 `RGBA8 UNORM` 图像（原 LDR 图或 FXAA 输出图），避免再次编码。图像方向与当前直接绘制一致；`drawFrame` 不支持也不录制 FXAA。
 旧附件在槽 Fence 完成后替换，稳定帧不分配目标或等待整个设备空闲；原 `drawFrame` 直接绘制入口继续可用。
+
+SSAO 默认关闭，`ssaoRadius`、`ssaoBias`、`ssaoIntensity` 默认分别为 `0.5`、`0.025`、`1.0`，取值范围分别为 `[0.05, 5]`、`[0, 0.5]`、`[0, 4]`。启用且强度大于零时，从现有深度附件重建视图空间位置和法线，运行 16 样本半球核及深度感知双边模糊。两张全分辨率 `R8_UNORM` 附件按帧槽创建，停用后随槽回收。深度为 1 的背景及天空盒使用完全可见系数。显示 Pass 通过 binding 2 读取遮蔽系数，原始 HDR Bloom 链保持独立。 [Vulkan 深度写入与片元采样同步](https://docs.vulkan.org/guide/latest/synchronization_examples.html)
 
 `Renderer::lastViewportStats()` 返回最近一次已完成的离屏视口帧统计样本 `ViewportStats`（包含 `hasCompletedSample`、`gpuTimestampAvailable`、`gpuTimeMs`、`sceneDrawCount`、`shadowDrawCount`）。时间戳仅在 `drawSceneTarget` 成功提交时随帧槽记录，覆盖可选阴影深度 Pass 前到显示 Pass / FXAA 结束（止于交换链 UI 之前），并在该帧槽既有 Fence 完成后以非等待方式读取（按图形队列 `timestampValidBits` 屏蔽与处理回绕，并乘以 `timestampPeriod` 换算毫秒）；`drawFrame` 与因窗口尺寸变化跳过的帧不产生样本，且不增加额外 GPU 等待。
 
