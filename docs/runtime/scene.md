@@ -47,7 +47,7 @@ scene.setParent(childId, rootId);
 | `createEntity(model, transform, visible, name)` | 创建实体并返回新 `EntityId`（`model` 可为空，创建纯逻辑节点） |
 | `duplicateEntity(id)` | 复制实体的名称、局部变换、可见性、父级、材质覆盖与共享模型（不连带子树） |
 | `find(id)` / `entities()` | 按 ID 查找只读指针或按创建顺序遍历全部存活实体 |
-| `setTransform` / `setVisible` / `setName` / `setModel` | 更新实体属性；`setModel` 切换至不同模型或空模型时自动清除材质覆盖；非法名称抛出 `CONFIG` |
+| `setTransform` / `setVisible` / `setName` / `setModel` | 更新实体属性；`setModel` 切换至不同模型或空模型时自动清除材质覆盖；`setName` 遇到无效 `EntityId` 返回 `false`，实体存在且名称非法时抛出 `CONFIG` |
 | `setMaterialOverride` / `clearMaterialOverride` / `clearMaterialOverrides` | 为 PBR 模型的指定源材质槽设置或移除 `MaterialOverride`（非 PBR 或无效槽位抛 `CONFIG`） |
 | `setReloadedModel(id, model, overrides)` | 模型热重载后原地原子替换实体的模型与已预编译的材质覆盖 |
 | `setParent(id, parent)` / `hasChildren(id)` / `worldMatrix(id)` | 挂接或解除父级（保留局部变换，拦截自指与循环）；查询子级与计算世界矩阵 |
@@ -137,7 +137,7 @@ const bool visible = frustum.intersects(worldBounds);
 
 ### 快照与重建（`scene_description.h`、`scene_rebuild.h`）
 
-- **`SceneDescription` 与层级校验**：`SceneDescription::valid()` 检查光照、背景及全部实体名称合法性；`findInvalidParentHierarchy(entities)` 返回首个非法父级索引、自指或循环的 `HierarchyValidationError{entityIndex, reason}`。
+- **`SceneDescription` 与层级校验**：`SceneDescription::valid()` 校验 `environmentPath` 规范化幂等性、`lighting.valid()`、`display.valid()`、`clearColor` 分量位于 `[0, 1]`、全部实体名称与 `materialOverrides`（非空须有 `model`、参数合法且槽位不重复）以及父级层级合法性；`findInvalidParentHierarchy(entities)` 返回首个非法父级索引、自指或循环的 `HierarchyValidationError{entityIndex, reason}`。
 - **`captureScene(scene, clearColor)`**：按创建顺序复制全部实体（含隐藏、无模型及离屏实体）、相机、原始光照、显示设置、环境路径与 `clearColor`（sRGB RGB + 线性 alpha，分量均在 `[0, 1]`）。结果纯数据化，不含 `EntityId` 或 GPU 引用。
 - **`rebuildScene(description, resolveModel, resolveMaterialOverride)`**：前置校验描述合法性，通过调用方回调解析共享模型并按需重建各槽位 `PreparedMaterialOverride`，返回 `RebuiltScene{scene, clearColor}`。任一环节失败抛出异常，不产生半成品场景。
 

@@ -29,19 +29,21 @@
 - **启动准备**：按 `FileIO` → `AssetSource`（绑定到 `ResourceManager` 并注册三类 Loader）→ `Window` → `Renderer`（准备默认主场景与显示 Shader）→ 默认空 `Scene` 顺序构造；构造函数默认预设 `shadowSettings().depthBias = 0.003f`。
 - **每轮主循环顺序**：
   ```text
-  Window::beginInputFrame() → Window::pollEvents() → Callbacks::update(FrameTime)
+  Window::beginInputFrame() → Window::pollEvents()
         │
         ├──[窗口关闭请求]──► Callbacks::closeRequested()（可调用 setShouldClose(false) 拦截）
         │
-        └──[Renderer::beginUiFrame() 返回有效 extent]
-                ├── Callbacks::layout()           （确定视口图像区域与像素尺寸）
-                ├── Callbacks::cancelInteraction() / Callbacks::input()（失焦帧或零视口尺寸跳过 input）
-                ├── Callbacks::ui()               （绘制面板并提交编辑）
-                ├── Scene::extractSceneFrame()    （结合 debugLines 与选中集合）
-                ├── ImGuiRenderer::endFrame()
-                └── Renderer::drawSceneTarget() / drawFrame()
+        └──[未退出]──► Callbacks::update(FrameTime)
+                │
+                └──[Renderer::beginUiFrame() 返回有效 extent]
+                        ├── Callbacks::layout()           （确定视口图像区域与像素尺寸）
+                        ├── Callbacks::cancelInteraction() / Callbacks::input()（失焦、零视口或切换场景首帧跳过 input）
+                        ├── Callbacks::ui()               （绘制面板并提交编辑）
+                        ├── Scene::extractSceneFrame()    （结合 debugLines 与选中集合）
+                        ├── ImGuiRenderer::endFrame()
+                        └── Renderer::drawSceneTarget() / drawFrame()
   ```
-- **退出清理顺序**：先释放所有 `SessionCallbacks` 回调（使应用层的 `ModelManager` 与外部资产先销毁），再依次执行注册的 `gpuCleanup`、释放 `Scene` 与 IBL 纹理、调用 `ResourceManager::reset()` 清除 Loader 并解绑 `AssetSource`，最后按逆序销毁 `Renderer`、`Window`、`AssetSource` 与 `FileIO`。
+- **退出清理顺序**：先释放所有 `SessionCallbacks` 回调（使应用层的 `ModelManager` 与外部资产先销毁），再依次执行注册的 `gpuCleanup`、释放 `Scene`、调用 `ResourceManager::reset()` 清除 Loader 并解绑 `AssetSource`、释放自定义 IBL 资源组，最后按逆序销毁 `Renderer`、`Window`、`AssetSource` 与 `FileIO`。
 
 ### AppSession 核心公开接口
 
@@ -96,7 +98,7 @@ const auto extent = App::viewportExtent(contentSize.x, contentSize.y, fbScaleX, 
 
 `UiInputAdapter` 从当前帧的 ImGui 上下文读取鼠标按键边沿、光标坐标、拖拽距离平方、滚轮增量及捕获标记（`WantCaptureMouse` / `WantCaptureKeyboard`），再由 `viewportInput()` 将光标位置变换为相对场景图像左上角的逻辑坐标，并将鼠标捕获判定收窄到视口图像区域本身（面板标题栏、菜单与其他窗口不计入视口悬停）。
 
-当发生窗口失焦、最小化或零视口尺寸时，`AppSession` 调用 `UiInputAdapter::cancel()` 与 `Callbacks::cancelInteraction()` 并跳过该帧 `Callbacks::input()`：适配器丢弃后续交互输入，直到窗口重新聚焦、ImGui 待处理输入队列排空且被监听的键鼠输入均已释放后才恢复响应，确保恢复焦点时不产生跳变。
+当发生窗口失焦、最小化、零视口尺寸或存在 `layout` 回调时刚通过 `setScene()` 切换场景的首帧，`AppSession` 调用 `UiInputAdapter::cancel()` 与 `Callbacks::cancelInteraction()` 并跳过该帧 `Callbacks::input()`：适配器丢弃后续交互输入，直到窗口重新聚焦、ImGui 待处理输入队列排空且被监听的键鼠输入均已释放后才恢复响应，确保恢复焦点时不产生跳变。
 
 ### 轨道相机
 

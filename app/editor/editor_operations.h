@@ -109,7 +109,7 @@ namespace Incubator::Editor
         }
         /// @brief 开始一次连续编辑事务，采集起始场景与背景色快照；若已在事务中则保持当前起始快照。
         void beginTransaction(const Scene::Scene& scene, const std::array<float, 4>& clearColor);
-        /// @brief 提交当前连续编辑事务；若实体、光照或背景色相对起始快照发生变化则压入 1 条撤销记录，未变化则静默丢弃。
+        /// @brief 提交当前连续编辑事务；若实体、相机、光照、显示设置、环境路径或背景色相对起始快照发生变化则压入 1 条撤销记录，未变化则静默丢弃。
         bool commitTransaction(const Scene::Scene& scene, const std::array<float, 4>& clearColor);
         /// @brief 取消当前连续编辑事务并回滚场景与背景色到起始快照，不产生历史记录且不修改 revision。
         bool cancelTransaction(Scene::Scene& scene, std::array<float, 4>& clearColor);

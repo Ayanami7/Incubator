@@ -19,10 +19,10 @@ namespace Incubator
             /// @brief 窗口标题
             std::string title = "Incubator";
 
-            /// @brief 窗口宽度（像素）
+            /// @brief 窗口逻辑宽度（屏幕坐标）
             int32_t width = 1280;
 
-            /// @brief 窗口高度（像素）
+            /// @brief 窗口逻辑高度（屏幕坐标）
             int32_t height = 720;
 
             /// @brief 是否允许用户调整窗口大小
@@ -100,8 +100,8 @@ namespace Incubator
             /// @brief 获取原生窗口句柄
             /// @return GLFWwindow*（以 void* 形式返回）
             ///
-            /// 用于需要直接调用 GLFW API 的底层操作（如输入查询、上下文管理）。
-            /// 此为逃生舱接口，仅在 ImGui 绑定等必须场景使用。
+            /// 用于创建 Vulkan Surface 与集成 ImGui 后端等底层操作。
+            /// 此为逃生舱接口，仅在平台与渲染集成边界使用。
             virtual void* getNativeHandle() const = 0;
 
             /// @brief 禁止拷贝

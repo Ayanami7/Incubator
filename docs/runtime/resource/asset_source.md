@@ -45,7 +45,7 @@ public:
 
 ### 约束与生命周期顺序
 
-1. **词法越根校验**：`resolve` / `open` / `exists` 校验相对 UTF-8 路径，拒绝空路径、绝对路径、盘符/UNC 与词法越出根目录的 `..` 路径。`listDirectory` 返回按 `path` 排序的直接子项，忽略目录符号链接与重解析点（直接请求其子路径同样被拒绝）。
+1. **词法越根校验**：`resolve` / `open` / `exists` 校验相对 UTF-8 路径，拒绝空路径、`"."`、绝对路径、盘符/UNC 与词法越出根目录的 `..` 路径（仅 `listDirectory(".")` 合法，表示资产根）。`listDirectory` 返回按 `path` 排序的直接子项，忽略目录符号链接与重解析点（直接请求其子路径同样被拒绝）。
 2. **文件分类说明**：`AssetKind` 仅根据扩展名提示候选类别（其中 `AssetKind::Texture` 仅匹配 `.png` / `.jpg` / `.jpeg`，而 `.hdr` / `.ktx` 在目录枚举中归为 `AssetKind::File`），不代表内容已通过解码或校验；`listDirectory` 与 `ResourceManager::query()` 不触发登记或加载。
 3. **会话初始化与清理顺序**：
    - 启动：`FileIO` → `AssetSource` → `ResourceManager::bindAssetSource(&source)` → `registerLoader(...)`

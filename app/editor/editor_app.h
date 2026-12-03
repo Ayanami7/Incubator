@@ -108,7 +108,7 @@ namespace Incubator::Editor
         {
             return session_.fxaaEnabled();
         }
-        /// @brief 编辑本会话的固定棚拍 IBL 预览开关；默认关闭，不参与场景或启动配置的保存加载。
+        /// @brief 编辑本会话的 IBL 预览开关；默认关闭，不参与场景或启动配置的保存加载。
         bool& iblEnabled()
         {
             return session_.iblEnabled();
@@ -117,13 +117,13 @@ namespace Incubator::Editor
         {
             return session_.iblEnabled();
         }
-        /// @brief 注册离屏视口 3D 调试辅助线每帧生成器（在 UI 更新与帧提取后调用；为空时零开销）。
         /// @brief 访问编辑会话的线框预览开关。
         bool& wireframeEnabled()
         {
             return session_.wireframeEnabled();
         }
 
+        /// @brief 注册离屏视口 3D 调试辅助线每帧生成器（在 UI 更新与帧提取后调用；为空时零开销）。
         void setDebugLineBuilder(
             std::function<void(const Scene::SceneFrame&, std::vector<Render::DebugLine>&)> builder)
         {
@@ -140,7 +140,7 @@ namespace Incubator::Editor
             return session_.sceneOutput();
         }
         /// @brief 在当前 UI 帧中显示独立场景视口；关闭或隐藏时只提交其他 UI。
-        /// @brief 在场景图像上方绘制可选工具条，图像占用剩余内容区。
+        /// @note 在场景图像上方绘制可选工具条，图像占用剩余内容区。
         void sceneViewport(const char* title, bool* open = nullptr, const std::function<void()>& header = {});
         /// @brief 返回本轮布局确定的场景图像逻辑区域。
         const App::ViewportRegion& viewportRegion() const

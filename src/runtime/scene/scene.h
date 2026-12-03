@@ -41,7 +41,7 @@ namespace Incubator::Scene
         EntityId createEntity(std::shared_ptr<const Model::PreparedModel> model = {}, Transform transform = Transform{},
                               bool visible = true, std::string name = {});
 
-        /// @brief 复制实体的名称、变换、可见性、父级及共享模型，不改变源实体。
+        /// @brief 复制实体的名称、变换、可见性、父级、材质覆盖及共享模型（不连带子树），不改变源实体。
         /// @return 新实体 ID；源 ID 无效时返回无效 ID。
         /// @note 结构变化后必须重新获取实体指针和视图；不会加载或准备模型。
         EntityId duplicateEntity(EntityId id);
@@ -86,12 +86,12 @@ namespace Incubator::Scene
         std::optional<glm::mat4> worldMatrix(EntityId id) const;
         /// @brief 删除实体；实体不存在或拥有直接子级时返回 false。
         bool destroyEntity(EntityId id);
-        /// @brief 清除实体和模型持有，保留相机与光照。
+        /// @brief 清除实体和模型持有，保留相机、光照、显示设置与环境路径。
         void clear();
 
         /// @brief 按创建顺序返回场景中的有效实体。
         /// @return 只读借用的实体视图。
-        /// @note 调用 createEntity、duplicateEntity、destroyEntity 或 clear 后，必须重新获取实体指针或视图；遍历时不得修改实体集合结构。
+        /// @note 调用 createEntity、duplicateEntity、destroyEntity、restoreEntities 或 clear 后，必须重新获取实体指针或视图；遍历时不得修改实体集合结构。
         std::span<const Entity> entities() const;
 
         /// @brief 以世界空间线段查询可见模型的最近三角形命中，相同参数按实体创建顺序。

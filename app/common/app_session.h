@@ -103,8 +103,8 @@ namespace Incubator::App
         bool fxaaEnabled() const;
         /// @brief 访问当前会话的主场景线框预览开关。
         bool& wireframeEnabled();
-        /// @brief 编辑本会话的固定棚拍 IBL 预览开关；默认关闭，不参与场景或启动配置的保存加载。
-        /// @note 首次启用时按需加载 IBL 浮点立方体贴图与 BRDF 查找表并按 Renderer 会话共享。
+        /// @brief 编辑本会话的 IBL 预览开关；默认关闭，不参与场景或启动配置的保存加载。
+        /// @note 首次启用时按场景 environmentPath 加载自定义 HDRI 并预计算（缺省或失败时回退内置棚拍 IBL）。
         bool& iblEnabled();
         bool iblEnabled() const;
         /// @brief 注册离屏视口 3D 调试辅助线每帧生成器（在 UI 更新与帧提取后调用；为空时零开销）。

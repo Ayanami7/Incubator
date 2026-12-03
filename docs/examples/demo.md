@@ -26,7 +26,7 @@ Demo 启动后通过 `Showcase` 全屏呈现单个 `Scene` 视口与精简浮动
 |---|---|
 | **右键拖动 / 中键拖动 / 滚轮** | 驱动 `OrbitCamera` 执行轨道旋转、视口平面平移与缩放；失焦或最小化时自动取消悬空手势 |
 | **Reset camera** | 恢复启动场景的初始相机位姿、透视参数与轨道状态 |
-| **Lighting**（折叠面板） | 调用 `App::lightingWidget` 实时调节方向光 Yaw/Pitch、线性颜色、强度与环境系数 |
+| **Lighting**（折叠面板） | 调用 `App::lightingControls(app.scene())`（内部通过 `App::lightingWidget`）实时调节方向光 Yaw/Pitch、线性颜色、强度与环境系数 |
 | **Shadows** | 开关本会话阴影预览（Demo 默认开启） |
 | **Shadow bias**（折叠面板） | 调整阴影接收深度偏移（沿用 `AppSession` 默认预设 `0.003`，范围 `[0, 0.01]`） |
 

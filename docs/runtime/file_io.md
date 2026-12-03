@@ -117,9 +117,9 @@ std::unique_ptr<FileIO> createPlatformFileIO();
 ### 行为与错误约定
 
 - **`exists`**：仅当目标为常规文件时返回 `true`；文件/父目录不存在或目标是目录时返回 `false`；权限不足等其他查询失败抛出 `Error::Exception(IO)`（携带路径与 Win32 错误码）。
-- **`getFileSize`**：返回文件字节数；文件或父路径不存在时返回 `0`，其他属性查询错误抛出 `Error::Exception(IO)`。
+- **`getFileSize`**：返回文件字节数；文件不存在或属性查询失败时返回 `0`（不抛异常）。
 - **`remove`**：删除指定文件，成功返回 `true`，文件不存在或删除失败返回 `false`。
-- **`open`**：当目标文件或父目录不存在且未带 `OpenMode::Create`（如无 `Create` 标志的 `Read` / `Write` / `Truncate`）时统一返回 `nullptr`；其余错误抛出 `Error::Exception(IO)`。
+- **`open`**：当目标文件或父目录不存在导致系统返回未找到错误（`ERROR_FILE_NOT_FOUND` / `ERROR_PATH_NOT_FOUND`，包含携带 `OpenMode::Create` 但父目录不存在的情况）时统一返回 `nullptr`；其余错误抛出 `Error::Exception(IO)`。
 - **`listDirectory`**：返回直接子项（不递归、不排序，空目录返回空列表）；路径不存在、非目录或访问失败抛出 `Error::Exception(IO)`。
 - **`inspect`**：返回指定路径的 `DirectoryEntry`；路径不存在时返回 `std::nullopt`（基类默认通过 `listDirectory` 大小写无关匹配实现，`Win32FileIO` 直接查询文件属性）。
 - **`createTemporarySibling` / `replaceFile`**：在目标文件同目录下创建独占临时写入文件并在刷盘关闭后替换目标，用于避免写入中途损坏原文件；基类默认实现直接抛出 `Error::Exception(IO)`，由 `Win32FileIO` 提供原生实现。

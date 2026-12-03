@@ -21,7 +21,7 @@ namespace Incubator::Render
 
         ToneMappingMode toneMapping = ToneMappingMode::Reinhard;
         float exposureEv = 0.0f;      ///< 曝光补偿（EV），有效范围 [MIN_EXPOSURE_EV, MAX_EXPOSURE_EV]。
-        bool skyboxEnabled = false;   ///< 是否在 HDR 场景底图绘制程序化/环境天空盒。
+        bool skyboxEnabled = false;   ///< 是否在 HDR 场景底图绘制 IBL 环境天空盒。
         bool bloomEnabled = false;    ///< 是否启用 5 级 HDR Bloom 辉光后处理。
         float bloomThreshold = 1.0f;  ///< Bloom 高亮提取阈值（有限非负）。
         float bloomIntensity = 0.35f; ///< Bloom 叠加权重，有效范围 [0, MAX_BLOOM_INTENSITY]。

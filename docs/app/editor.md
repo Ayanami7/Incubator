@@ -51,7 +51,7 @@ Set-Location build
 
 | 操作 / 控件 | 说明 |
 |---|---|
-| **树形列表与内联可见性** | 按同级创建顺序展示层级缩进、名称与 `EntityId`（空名显示 `Unnamed`，重名附加 `(#id)`）；左侧 `##vis` 复选框独立切换单实体显隐而不改变选中状态（隐藏父级不连带隐藏子级） |
+| **树形列表与内联可见性** | 按同级创建顺序展示层级缩进、名称与 `EntityId`（空名显示 `Unnamed`，名称后附加 `(#id)`）；左侧 `##vis` 复选框独立切换单实体显隐而不改变选中状态（隐藏父级不连带隐藏子级） |
 | **大纲过滤** | 顶部搜索框支持按名称子串或 `#id` 过滤；子级命中时自动保留并展开其祖先路径 |
 | **多选操作** | 单击替换选择；`Ctrl + 点击` 切换单项选中；`Shift + 点击` 在当前可见行中从锚点连续区间选中 |
 | **父子层级操作** | `Objects → More...` 提供 `Parent selected to... (keep local)` 与 `Unparent selected (keep local)`，自动过滤自身与后代以防止循环，成功变更记 1 步撤销 |
@@ -71,18 +71,18 @@ Set-Location build
 `Properties` 拆分为 `Object` 与 `Scene` 两个页签（切换选中实体时保留当前页签；切页、关闭面板或切换选中时自动结算进行中的连续编辑事务）：
 
 - **`Object` 页**：
-  - 展示选中摘要（多选时提供快速清理/反选等操作）与当前模型的来源路径（点击 `Locate in Assets` 自动打开并滚动定位到 `Assets` 面板对应文件）。
+  - 展示选中摘要（多选时提供保留主选、清空选择、显隐、复制与删除等操作）与当前模型的来源路径（点击 `Locate in Assets` 自动打开并滚动定位到 `Assets` 面板对应文件）。
   - **Name / Visible / Position / Rotation / Scale**：双列对齐与轴色标布局，支持分项重置按钮；`Rotation` 维护欧拉角草稿再转换为四元数避免反解跳变；连续输入与拖动通过事务折叠为单步撤销。
   - **Shading**：按 `Unlit` / `Lambert` / `PBR` 切换准备模式（源 `unlit` 材质保持不受光），复用 `ModelManager` 缓存并纳入撤销栈。
   - **Material（材质槽覆盖）**：选择源模型材质槽，只读显示 `AlphaMode`（`Opaque` / `Mask` / `Blend`）、`Double-sided` 与 `Emissive` 状态；支持修改 PBR 基色染色、粗糙度与金属度（支持 `Texture × Factor` 与 `Fixed value` 切换）及单槽/全部重置。
 - **`Scene` 页**：
   - **Lighting**：编辑方向主光（Yaw/Pitch、线性 RGB、强度 `[0, 4]`、环境 `[0, 1]`）与 `Local Lights (N / 16)`（增删 `Point` / `Spot`、单灯启用、`castShadow` 开关、位置/颜色/强度/范围与内外锥角）。
   - **Display & Environment**：设置背景色、`Tone mapping`（`Off` / `Reinhard` / `ACES Filmic`）、`Exposure (EV)`（`[-8, +8]`）、`Skybox`、`Bloom`（开关/阈值/强度）、`Environment (HDRI)`（按需递归枚举 `.hdr`、支持 `Refresh HDRI` 与 `Restore studio`）以及 `SSAO`（开关/半径/偏移/强度）。
-  - **会话预览开关（不写入场景 JSON）**：`FXAA`、`IBL` 开关、`Shadows`、`3-cascade CSM`、`Cascade Blend`（`[0, 0.5]`）、`Shadow size`（`1024`/`2048`）、`Spot shadow size`（`256`–`2048`）、`Fit scene bounds`、`Depth bias`（继承 `AppSession` 默认 `0.003`，范围 `[0, 0.01]`）与 `Normal bias`（`[0, 0.1]`）。
+  - **会话预览开关（不写入场景 JSON）**：`FXAA`、`IBL` 开关、`Shadows`（默认开启）、`3-cascade CSM`、`Cascade Blend`（仅开启 `3-cascade CSM` 时显示，范围 `[0, 0.5]`）、`Shadow size`（`1024`/`2048`）、`Spot shadow size`（仅存在 `Spot` 光源时显示，范围 `256`–`2048`）、`Fit scene bounds`、`Depth bias`（继承 `AppSession` 默认 `0.003`，范围 `[0, 0.01]`）与 `Normal bias`（`[0, 0.1]`）。
 
 ### 4. 资产浏览、导入与热重载（`Assets` & `Console`）
 
-- **目录浏览与缩略图**：通过 `ResourceManager::listDirectory()` 列出当前虚拟目录（支持面包屑跳转、`Up`、`Refresh` 与 `List` / `64×64 Grid` 切换）。每帧最多为可视区域内 1 个条目生成缩略图，会话缓存上限 64 张（LRU 淘汰）；模型默认以 `FullChain` mip、线性过滤与 `Lambert` 模式准备。
+- **目录浏览与缩略图**：通过 `ResourceManager::listDirectory()` 列出当前虚拟目录（支持面包屑跳转、`Up`、`Refresh` 与 `List` / `64×64 Grid` 切换）。每帧最多为可视区域内 1 个模型或纹理条目生成缩略图（纹理缩至最大边 `128×128`，失败项可在 `Refresh` 或 `Reload` 后重试），会话缓存上限 64 张（LRU 淘汰）；模型默认以 `FullChain` mip、线性过滤与 `Lambert` 模式准备。
 - **外部导入（`Import...`）**：弹出系统文件框选择外部 `.gltf`、`.glb` 或 `.obj`，调用 `Resource::importExternalModel` 将模型及依赖复制到当前目录（根目录导入至 `models/`）下的独立子目录并自动定位高亮。导入文件写入 `<cwd>/assets/`（即 `build/assets/`），清理构建目录会同步清除它们。
 - **热重载（`Reload`）**：从磁盘重新读取对应模型及依赖贴图，通过 `ModelManager::reloadByPath` 两阶段原子替换全部已缓存变体、当前场景实体与 64 步历史快照中的模型与材质覆盖，并失效关联缩略图；存在未结算事务、活跃 CPU 持有或新模型与现有材质覆盖不兼容时拒绝替换并保持原状。
 - **显式清理（`More... → Clear unused models`）**：调用 `ModelManager::collectUnused()` 移出无外部持有的缓存模型并清空缩略图缓存。
@@ -94,7 +94,7 @@ Set-Location build
   > **构建副本提示**：从 `build/` 运行时，相对路径打开/保存的是部署副本；需长期入库的场景应显式保存回仓库 `assets/scenes/` 并配置部署规则。
 - **未保存保护**：文档存在未保存改动（标题栏与状态栏显示 `*`）时，触发 `Open`、`Clear scene`、`Exit` 或关闭窗口会弹出三态确认窗（`Save` / `Discard` / `Cancel`）。
 - **快捷键**：`Ctrl+Z`（撤销）、`Ctrl+Y` / `Ctrl+Shift+Z`（重做，上限 64 步，回到已保存修订号自动清除脏标记）、`Ctrl+S`（保存）、`Ctrl+D`（复制）、`Delete`（删除）、`F`（仅在存在有效选中包围盒时聚焦选中；无选中时不重置相机，需重置时使用工具条 `Reset view` 恢复 `(0,0,6)`）、`W`/`E`/`R`/`X`（Gizmo 模式与坐标系）。文本输入、弹窗与活跃拖拽期间自动屏蔽单键快捷键。
-- **视口诊断与截图**：视口 `Display` 菜单提供 `Grid`、`Selection bounds`、`Light gizmos`、`Wireframe`、`Shadow bounds` 预览开关，以及四项统计（`CPU frame`、`GPU viewport`、`Scene draws`、`Shadow draws`）。`File → Export Screenshot...` 调用 `Renderer::captureLastSceneViewport()` 将最近完成的离屏图像（含后处理、不含 ImGui UI）导出为标准 PNG。
+- **视口诊断与截图**：视口 `Display` 菜单提供 `Grid`、`Selection bounds`、`Light gizmos`、`Wireframe`、`Shadow bounds` 预览开关，以及四项统计（`CPU frame`、`GPU viewport`、`Scene draws`、`Shadow draws`）。`File → Export Screenshot...` 调用 `Renderer::captureLastSceneViewport()` 将最近完成的离屏图像（含后处理与选中轮廓、不含 ImGui UI）导出为标准 PNG。
 
 ---
 
@@ -113,7 +113,7 @@ Editor 的视口相机控制由 [OrbitCamera](./common.md#轨道相机) 与 `UiI
    - `EditorApp`（`editor_app.h`）负责组合 `AppSession` 与回调接线；`Workspace`（`workspace.h`）管理停靠布局恢复与面板可见性；`AssetThumbnailCache`（`asset_thumbnail_cache.h`）管理异步缩略图 LRU 缓存；`EditorScene` 与 `EditorTheme` 作为薄 ImGui 视图层，负责面板绘制、暗灰工作室主题应用、输入采集及在 `sceneDrawList()` 上绘制选框、黄色世界 AABB 边框与 Gizmo 叠加线段。
 2. **渲染管线与状态划分**：
    - 场景图像尺寸跟随 `Scene` 面板剩余内容区，由 `App::viewportExtent` 换算像素尺寸，并通过 `Renderer::drawSceneTarget` 执行完整的离屏 HDR 与后处理管线（阶段流程见 [Render 模块文档](../runtime/render.md#离屏视口与多阶段管线)）。
-   - `Lighting` 与 `DisplaySettings`（含自定义 HDRI 路径与 SSAO 参数）随场景持久化；选中集、脏标记、Undo 栈、吸附设置、`ShadowSettings`、辅助线开关、`Wireframe`、`Shadow bounds` 以及 `FXAA`/`IBL` 预览开关属于当前编辑会话状态。
+   - 场景实体、相机、`clearColor`、`Lighting`、`DisplaySettings`（含 SSAO 参数）与 `environmentPath`（自定义 HDRI 路径）随场景持久化；选中集、脏标记、Undo 栈、吸附设置、`ShadowSettings`、辅助线开关、`Wireframe`、`Shadow bounds` 以及 `FXAA`/`IBL` 预览开关属于当前编辑会话状态。
 3. **测试分层覆盖**：
    - `editor_cpu_test`：纯 CPU 操作、历史栈、控制器、Gizmo 与 PNG 编码验证。
    - `editor_test`：真实窗口/Vulkan/ImGui 输入批次集成与工作流验证。

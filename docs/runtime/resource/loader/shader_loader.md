@@ -28,7 +28,7 @@ public:
 
 namespace Loader
 {
-    // 从物理路径读取并校验 SPIR-V（非空、4 字节对齐、魔数 0x07230203）
+    // 从物理路径读取并校验 SPIR-V（至少 20 字节/5 字头、4 字节对齐、魔数 0x07230203 或 0x03022307 自动换序）
     std::vector<uint32_t> readSpirv(FileIO::FileIO& fileIO, const std::filesystem::path& path);
 }
 ```

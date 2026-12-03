@@ -82,4 +82,4 @@ public:
 
 ## 与上层 UI 输入的衔接
 
-Runtime 的 `InputState` 只记录与 UI 无关的窗口原始状态；`app/common/` 在此基础上通过 `AppSession` 与 `UiInputAdapter` 协调 ImGui 捕获与视口手势，具体流程见 [AppCommon 文档](../app/common.md#ui-输入适配)。
+Runtime 的 `InputState` 只记录与 UI 无关的窗口原始状态；`app/common/` 在此基础上通过 `AppSession` 与 `UiInputAdapter` 协调 ImGui 捕获与视口手势，具体流程见 [AppCommon 文档](../app/common.md#ui-输入批处理与中性帧恢复uiinputadapter)。

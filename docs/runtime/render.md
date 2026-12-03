@@ -57,9 +57,9 @@ resources.reset();
 
 | 准备接口 | 前置依赖 | 适用路径 / 说明 |
 |---|---|---|
-| `prepareSceneResources(vert, frag)` | 无 | 安装主场景着色器与帧/材质布局；创建 `Material`、准备阴影/天空盒/调试线/IBL/轮廓前必需 |
+| `prepareSceneResources(vert, frag)` | 无 | 安装主场景着色器与帧/材质布局；创建 `Material`、调用 `renderThumbnail` 或准备阴影/天空盒/调试线/IBL/轮廓前必需 |
 | `prepareDisplayResources(vert, frag)` | 无 | 安装离屏视口色调映射与 sRGB 编码全屏 Pass；首次 `drawSceneTarget` 或 `renderThumbnail` 前必需 |
-| `prepareShadowResources(vert)` / `(vert, maskVert, maskFrag)` | `prepareSceneResources` | 复制阴影深度着色器（可选支持 `AlphaMode::Mask` 镂空阴影） |
+| `prepareShadowResources(vert)` / `(vert, maskVert, maskFrag)` | `prepareSceneResources` | 安装阴影深度着色器（复制 SPIR-V 字码；可选支持 `AlphaMode::Mask` 镂空阴影） |
 | `prepareSkyboxResources(vert, frag)` | `prepareSceneResources` | 安装离屏 HDR 天空盒背景管线 |
 | `prepareDebugLineResources(vert, frag)` | `prepareSceneResources` | 安装 3D 调试辅助线段管线 |
 | `prepareIblResources(irr, pre, lut)` | `prepareSceneResources` | 安装或热切换线性 `RGBA16F` 漫反射辐照度/预过滤镜面 Cubemap 与 2D BRDF LUT（更新前等待在途帧完成） |
@@ -102,13 +102,13 @@ resources.reset();
 |---|---|
 | `texture` | 必需有效的 `Srgb` 基色贴图（不可为空或线性纹理） |
 | `color` | 线性 RGB 基色因子，各分量位于 `[0, 1]` |
-| `sampler` | `SamplerDesc`（默认 `Nearest` / `Repeat`；当 `minFilter != magFilter` 时保持缩/放过滤分别生效） |
+| `sampler` | `SamplerDesc`（包含 `minFilter`/`magFilter`：`Nearest`/`Linear`，以及 `mipFilter`：`BaseLevel`/`Nearest`/`Linear`；默认全 `Nearest` / `BaseLevel` / `Repeat`） |
 | `shading` | `ShadingMode::Unlit` / `Lambert` / `Pbr`（默认 `Unlit`） |
 | `normalTexture` / `normalScale` | 可选线性切线空间法线贴图与 XY 缩放系数（有限且 `>= 0`，默认 `1.0`） |
 | `metallicRoughnessTexture` | 可选线性金属粗糙度贴图（`G = roughness`、`B = metallic`） |
 | `roughness` / `roughnessMode` | 粗糙度因子 `[0, 1]`（默认 `1.0`）；支持 `TextureFactor`（贴图乘因子）与 `FixedValue`（忽略贴图直接使用固定值） |
 | `metallic` / `metallicMode` | 金属度因子 `[0, 1]`（默认 `0.0`）；支持 `TextureFactor` 与 `FixedValue` |
-| `alphaMode` / `alphaCutoff` / `baseAlpha` | `Opaque` / `Mask`（丢弃 `< alphaCutoff` 片元，默认 `0.5`）/ `Blend`（关闭深度写，直通混合）；`baseAlpha` 位于 `[0, 1]`（默认 `1.0`） |
+| `alphaMode` / `alphaCutoff` / `baseAlpha` | `Opaque` / `Mask`（丢弃 `< alphaCutoff` 片元，`alphaCutoff` 有限非负、默认 `0.5`）/ `Blend`（关闭深度写，直通混合）；`baseAlpha` 位于 `[0, 1]`（默认 `1.0`） |
 | `doubleSided` | 是否禁用背面剔除并自动翻转受光面法线（默认 `false`；镜像负缩放物体自动切换正面绕序） |
 | `emissiveFactor` / `emissiveTexture` | 线性自发光因子（`[0, 1]`）与可选 `Srgb` 自发光贴图 |
 
@@ -119,13 +119,13 @@ resources.reset();
 ### 光源参数（`lighting.h`）
 
 - **`Lighting`**：包含共享世界空间方向光（`direction` 有限非零、`color` `[0,1]`、`intensity >= 0`、`ambient` `[0,1]`）与最多 `MAX_LOCAL_LIGHTS = 16` 盏局部光源 `localLights`。
-- **`LocalLight`**：支持 `Point` 与 `Spot`，按 glTF `KHR_lights_punctual` 平滑窗口距离衰减与聚光内外锥角（`0 <= innerConeAngle <= outerConeAngle < π/2`）`smoothstep` 衰减计算；支持独立的 `castShadow` 开关。
+- **`LocalLight`**：支持 `Point` 与 `Spot`（两类均要求 `direction` 有限非零且 `range > 0`），按 glTF `KHR_lights_punctual` 平滑窗口距离衰减与聚光内外锥角（`0 <= innerConeAngle <= outerConeAngle < π/2`）`smoothstep` 衰减计算；支持独立的 `castShadow` 开关。
 
 ### 阴影帧参数与硬约束（`shadow.h`）
 
 `ShadowSettings`（消费者提供，不参与场景持久化）主要字段与硬约束：
 - **方向光 CSM**：`cascadeCount` 位于 `[1, MAX_SHADOW_CASCADES]`（`4`）；`resolution` 须为 `[512, 4096]` 范围内的 2 的幂次；`maxDistance > 0`；`cascadeSplitLambda` 位于 `[0, 1]`；`cascadeBlendRatio` 位于 `[0, 0.5]`；`depthBias >= 0`、`normalBias >= 0`；支持单级固定范围（`fitToBounds = false`）或包围盒自适应（`fitToBounds = true`）。
-- **聚光灯阴影**：最多 `MAX_SPOT_SHADOWS = 4` 盏；`spotShadowResolution` 须为 `[256, 2048]` 范围内的 2 的幂次；独立持有 `spotShadowDepthBias` 与 `spotShadowNormalBias`（均须有限非负）。
+- **聚光灯阴影**：每帧最多 `MAX_SPOT_SHADOWS = 4` 盏可分配阴影层的聚光灯（超出上限的投影聚光灯仅参与照亮而静默不投阴影）；`spotShadowResolution` 须为 `[256, 2048]` 范围内的 2 的幂次；独立持有 `spotShadowDepthBias` 与 `spotShadowNormalBias`（均须有限非负）。
 
 纯 CPU 阴影矩阵构造器：
 
@@ -142,7 +142,7 @@ resources.reset();
 
 ## 离屏视口与多阶段管线
 
-`drawFrame(input, clearColor, recordUi)` 用于直接向交换链绘制无阴影基础帧；**`drawSceneTarget(output, input, clearColor, recordUi)`** 则是编辑器与完整视口管线的核心入口，按固定顺序执行以下阶段：
+`drawFrame(input, clearColor, recordUi)` 用于直接向交换链绘制无阴影基础帧（不支持方向光/聚光阴影、`DisplaySettings` 后处理、`debugLines` 与 `outlineDraws`；启用 `iblEnabled` 时仍须先调用 `prepareIblResources`）；**`drawSceneTarget(output, input, clearColor, recordUi)`** 则是编辑器与完整视口管线的核心入口，按固定顺序执行以下阶段：
 
 ```text
 [1] 可选阴影深度 Pass ──► 方向光 CSM + 最多 4 盏聚光灯阴影
@@ -150,7 +150,7 @@ resources.reset();
          ▼
 [2] 线性 HDR 主场景 (RGBA16F + 深度)
     ├── Opaque / Mask 绘制项（按材质双面与线框状态动态配置）
-    ├── 可选环境天空盒 (LESS_OR_EQUAL，无 IBL 时回退 clearColor)
+    ├── 可选环境天空盒 (LESS_OR_EQUAL；已准备 IBL 环境贴图时渲染，否则透明并在 Display Pass 回退 clearColor)
     ├── Blend 半透明绘制项（写入预乘线性颜色与覆盖 alpha）
     └── 可选 3D 调试辅助线 (debugLines)
          │
@@ -175,7 +175,7 @@ resources.reset();
 
 ### 帧输入、显示设置与辅助结构
 
-- **`DebugLine`**（`frame_input.h`）：`start`、`end`、`color`（线性 RGB）、`alpha`。
+- **`DebugLine`**（`frame_input.h`）：`start`、`end`、`color`（有限且各分量 `>= 0` 的线性 RGB，允许 HDR `> 1`）、`alpha`。
 - **`FrameInput`**（`frame_input.h`）：包含 `extent`、`camera`、借用的 `draws` / `shadowDraws` / `debugLines` / `outlineDraws` `std::span`、`lighting`、可选 `shadow`、`display`、`iblEnabled`、`outlineColor`（sRGB RGBA）、`spotShadowResolution`、`spotShadowDepthBias`、`spotShadowNormalBias` 以及 `wireframe`。
 - **`DisplaySettings`**（`display.h`）：`toneMapping`（`Off` / `Reinhard` / `AcesFilmic`）、`exposureEv`（`[-8, +8]`）、`skyboxEnabled`、`bloomEnabled`、`bloomThreshold`（`>= 0`）、`bloomIntensity`（`[0, 4]`）、`ssaoEnabled`、`ssaoRadius`（`[0.05, 5]`）、`ssaoBias`（`[0, 0.5]`）、`ssaoIntensity`（`[0, 4]`）。
 - **`ViewportStats`**（`renderer.h`）：由 `lastViewportStats()` 非等待读取最近一次已完成视口帧统计样本，包含 `hasCompletedSample`、`gpuTimestampAvailable`、`gpuTimeMs`、`sceneDrawCount`、`shadowDrawCount`。
@@ -183,7 +183,7 @@ resources.reset();
 
 ### 辅助接口与 IBL 预计算
 
-- **`sceneImage(output)`**：返回当前帧槽离屏视口图像供 ImGui 采样的纹理标识（无效或未准备时返回 `0`）。
+- **`sceneImage(output)`**：返回当前帧槽离屏视口图像供 ImGui 采样的纹理标识；若 `output` 无效、过期、跨设备或不匹配当前帧槽，抛出 `Error::Exception(RENDER)`。
 - **`renderThumbnail(resources, input, clearColor, extent)`**：在独立离屏目标上同步渲染 LDR 缩略图（默认 `128×128`，仅启用主场景 + Display Pass，内部强制关闭方向光与聚光灯阴影、IBL、天空盒、Bloom、SSAO、FXAA、选中轮廓与调试线），结果由调用方 `GpuResources` 持有。
 - **`registerUiTexture` / `unregisterUiTexture`**：注册/注销供 ImGui 采样的二维 `Texture`；交换链重建后标识保持有效，注销后在途帧仍安全保留至关联 Fence 完成。
 - **`buildIblFromEquirectangular(resources, equirectHdr)`**：在一次同步提交中将线性 `RGBA16F` 2D HDRI 转换为 `32×32` 单级漫反射辐照度 Cubemap 与 `128×128` 8 级预过滤镜面 Cubemap，存入指定 `GpuResources`。

@@ -1,6 +1,6 @@
 # Loader 资源加载桥接
 
-Loader 层负责从 [AssetSource](../asset_source.md#单目录资产源assetsource) 读取磁盘文件并解析构造具体的 [ResourceObject](../resource.md#resourceobjectresource_objecth) 载荷，按 `ResourceType` 注册到 [ResourceManager](../resource_manager.md)。
+Loader 层负责从 [AssetSource](../asset_source.md#单目录资产源assetsource) 读取磁盘文件并解析构造具体的 [ResourceObject](../resource.md#cpu-对象基类与全局登记) 载荷，按 `ResourceType` 注册到 [ResourceManager](../resource_manager.md)。
 
 - **头文件**：`#include "runtime/resource/loader/loader_base.h"`
 - **命名空间**：`Incubator::Resource`
