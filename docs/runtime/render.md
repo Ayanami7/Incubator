@@ -65,7 +65,9 @@ resources.reset();
 | `normal` | `float[3]`（偏移 20） | 几何局部法线；上传时以双精度归一化非零向量，零向量保留为无可用法线；顶点阶段随物体法线矩阵变换 |
 | `tangent` | `float[4]`（偏移 32） | `xyz` 为局部切线、`w` 为手性（`±1`）；上传前归一化 `xyz` 并将 `w` 规范为 `±1`（退化或 `w == 0` 时四分量置零） |
 
-### 纹理上传与颜色空间（`texture.h`）
+### 纹理上传与颜色空间
+
+`createTexture`（定义于 `renderer.h` 与 `texture.h`）支持以下两类上传：
 
 - `createTexture(cpuTexture, TextureMipMode, TextureColorSpace)`：
   - `TextureColorSpace::Srgb`（`VK_FORMAT_R8G8B8A8_SRGB`）：用于基色与自发光纹理。

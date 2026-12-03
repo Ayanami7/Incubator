@@ -42,7 +42,7 @@ Incubator/
 
 - 无明确要求时，不读写 `archived/` 目录下的文件。
 - 构建与测试命令遵循 [WORKFLOW.md](./WORKFLOW.md)，配置和构建统一使用 UTF-8 代码页。
-- 测试入口分工遵循 [WORKFLOW.md](./WORKFLOW.md#6-运行测试)：编辑器使用 TestMate 快速反馈，正式复核与阶段验收使用 CTest，原有任务验收条件继续有效；CTest 默认串行，cwd、串行约束与超时以 CMake 注册属性为准。
+- 测试入口分工遵循 [WORKFLOW.md](./WORKFLOW.md#3-运行测试)：编辑器使用 TestMate 快速反馈，正式复核与阶段验收使用 CTest，原有任务验收条件继续有效；CTest 默认串行，cwd、串行约束与超时以 CMake 注册属性为准。
 - Editor 和 Demo 的运行 cwd 必须为对应构建目录（本工作区为 `E:/Project/VScode/Incubator/build`），资产从 `<cwd>/assets/` 读取；可执行文件所在目录与 cwd 分别约定。Editor 独立使用 `incubator-editor-layout.ini`，Demo 不持久化布局。
 - `.agents/` 下的文件一律不允许跟踪进入 Git。没有明确要求时，不修改 `README.md`。
 - 遵循**不要过度设计和防御性编程**：以实际需求和现有职责为依据，复用现有实现，保留必要校验，不提前引入通用框架或额外机制。
@@ -57,7 +57,7 @@ Incubator/
 | [ARCHITECTURE.md](./ARCHITECTURE.md) | 当前架构、模块依赖、数据流、所有权与设计原则；不维护演进规划或完成清单 |
 | [当前任务](./.agents/specs/tasks/README.md) | 已明确的阶段范围、子任务、验收条件与完成简记 |
 | [CMake 结构](./docs/cmake.md) | 构建目标、依赖、资产部署与运行 cwd；规划内容明确标注 |
-| [模块文档](./docs/runtime/)、[Editor 说明](./docs/app/editor.md)与 [Demo 说明](./docs/examples/demo.md) | 公开接口、具体支持范围与使用方式，不存放阶段验收报告 |
+| [模块文档](./docs/README.md) | 公开接口、支持范围与使用方式；仅描述系统当前状态，不记录修改历史、旧行为对比或阶段验收报告 |
 | [WORKFLOW.md](./WORKFLOW.md)与[代码风格](./.agents/rules/code_style.md) | 构建、测试、提交及编码规范 |
 | [TO_DO.md](./.agents/specs/TO_DO.md) | 宽泛的可选开发方向，不区分近期与远期，不记录完成状态 |
 

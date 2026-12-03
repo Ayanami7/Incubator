@@ -82,7 +82,7 @@ public:
 
 ## 与应用层 UI 输入的协作
 
-Runtime 的 `InputState` 只记录与 UI 无关的窗口原始状态；在 `app/common/` 中，`AppSession` 与 `UiInputAdapter`（`app/common/ui_input.h`）在此基础上协调 ImGui 捕获与视口手势：
+Runtime 的 `InputState` 只记录与 UI 无关的窗口原始状态；在 `app/common/` 中，[AppSession](../app/common.md) 与 `UiInputAdapter`（`app/common/ui_input.h`）在此基础上协调 ImGui 捕获与视口手势：
 
 ```text
 Window::beginInputFrame() → Window::pollEvents() → update() → Renderer::beginUiFrame()

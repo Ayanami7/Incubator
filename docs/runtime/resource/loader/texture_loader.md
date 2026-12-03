@@ -1,6 +1,6 @@
 # TextureResource、FloatTextureResource 与 TextureLoader
 
-`TextureLoader` 经 [AssetSource](../../resource.md#单目录资产源) 同步读取并解码图像资产，输出两类纯 CPU 纹理资源（不包含 stb 或 Vulkan 类型）：
+`TextureLoader` 经 [AssetSource](../resource.md#单目录资产源) 同步读取并解码图像资产，输出两类纯 CPU 纹理资源（不包含 stb 或 Vulkan 类型）：
 - **8 位常规纹理（`TextureResource`）**：解码 PNG / JPEG 为紧密排列的 RGBA8 像素（sRGB 或线性直通数据由上传时决定）。
 - **16 位浮点纹理（`FloatTextureResource`）**：解码 Radiance HDR / KTX1 为线性 RGBA16F 像素，支持 2D 与 6 面 Cubemap 及多级 mip 链。
 
@@ -86,4 +86,4 @@ public:
 
 ## 与 GPU 上传的衔接
 
-将取得的 `TextureResource` 或 `FloatTextureResource` 借给 `Renderer::createTexture(...)` 完成同步上传后，即可立即释放 `CpuResource` 以卸载 CPU 像素数据；GPU 图像复用、mip 生成（`TextureMipMode::FullChain`）与 `TextureColorSpace` 规则详见 [Render 模块](../../render.md#外部纹理与颜色约定)。
+将取得的 `TextureResource` 或 `FloatTextureResource` 借给 `Renderer::createTexture(...)` 完成同步上传后，即可立即释放 `CpuResource` 以卸载 CPU 像素数据；GPU 图像复用、mip 生成（`TextureMipMode::FullChain`）与 `TextureColorSpace` 规则详见 [Render 模块](../../render.md#纹理上传与颜色空间)。

@@ -1,6 +1,6 @@
 # ModelLoader：静态 glTF、GLB 与 OBJ 导入
 
-`ModelLoader` 基于内置 [Assimp v6.0.3](../../../../3rdparty/assimp/SOURCE.md) 通过 [AssetSource](../../resource.md#单目录资产源) 同步导入静态模型，并将几何、材质、内嵌纹理与节点树转化为引擎自有的 [ModelResource](../model_resource.md) CPU 资产。
+`ModelLoader` 基于内置 [Assimp v6.0.3](../../../../3rdparty/assimp/SOURCE.md) 通过 [AssetSource](../resource.md#单目录资产源) 同步导入静态模型，并将几何、材质、内嵌纹理与节点树转化为引擎自有的 [ModelResource](../model_resource.md) CPU 资产。
 
 - **头文件**：`#include "runtime/resource/loader/model_loader.h"`
 - **命名空间**：`Incubator::Resource`

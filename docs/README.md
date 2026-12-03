@@ -1,6 +1,6 @@
 # Incubator 文档中心
 
-本文档目录用于说明 Incubator 的构建组织、核心架构以及各模块与应用的公开接口、数据约定与使用方式。
+本文档目录用于说明 Incubator 当前的构建组织、核心架构以及各模块与应用的公开接口、数据约定与使用方式。所有文档均只描述系统当前状态，不记录历史修改或演进流水。
 
 ## 推荐阅读顺序
 
@@ -11,6 +11,7 @@
    - [开发工作流](../WORKFLOW.md)：UTF-8 构建命令、CTest / TestMate 测试入口与提交规范
    - [CMake 构建结构](./cmake.md)：库目标、测试目标、Shader 编译与资产部署规则
 2. **应用与示例**
+   - [AppCommon 公共应用底座](./app/common.md)：公共主循环会话（`AppSession`）、启动配置与轨道相机
    - [Editor 场景编辑工具](./app/editor.md)：正式编辑器的工作区布局、操作功能、持久化与视口渲染管线
    - [Demo 静态场景展示](./examples/demo.md)：最小 Runtime 消费者示例
 3. **Runtime 核心链路**
@@ -27,6 +28,7 @@
 | [项目架构设计](../ARCHITECTURE.md) | 系统分层、依赖方向、资源/GPU 生命周期与数据流 |
 | [开发工作流](../WORKFLOW.md) | 环境配置、构建指令、测试运行与 Git 提交规范 |
 | [CMake 构建结构](./cmake.md) | 构建目录布局、库目标、测试目标与资产/Shader 部署 |
+| [AppCommon 公共应用底座](./app/common.md) | `AppSession`、`StartupConfig`、视口换算、输入适配与轨道相机 |
 | [Editor 场景编辑工具](./app/editor.md) | 场景编辑工具使用方式、交互状态机与渲染管线接入 |
 | [Demo 静态场景展示](./examples/demo.md) | 最小展示应用结构与控制项 |
 

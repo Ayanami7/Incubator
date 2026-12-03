@@ -48,7 +48,9 @@ Incubator/
 | `Editor` | 可执行文件 | `app/editor` | 正式场景编辑工具（`app/editor/main.cpp`），链接 `IncubatorEditorSupport`，依赖 `incubator_assets` |
 | `demo` | 可执行文件 | `examples/demo` | 最小展示应用（`examples/demo/main.cpp`、`demo_app.cpp`），链接 `IncubatorAppCommon`，依赖 `incubator_assets` |
 
-### 启动与工作目录约定
+### 正式应用目标（app/editor）
+
+`Editor` 与 `demo` 均组合 `IncubatorAppCommon` 的 `AppSession`（`Editor` 额外经由 `IncubatorEditorSupport` 复用公共编辑与面板实现），运行工作目录（cwd）均须为构建目录 `build/`：
 
 ```powershell
 # 构建 Editor 后从构建目录运行
