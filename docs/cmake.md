@@ -53,8 +53,8 @@ Incubator/
 `Editor` 与 `demo` 均组合 `IncubatorAppCommon` 的 `AppSession`（`Editor` 额外经由 `IncubatorEditorSupport` 复用公共编辑与面板实现），运行工作目录（cwd）均须为构建目录 `build/`：
 
 ```powershell
-# 构建 Editor 后从构建目录运行
-cd E:/Project/VScode/Incubator/build
+# 构建 Editor 后从仓库根目录进入构建目录运行
+cd build
 ./app/editor/Editor.exe
 ```
 

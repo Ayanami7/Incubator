@@ -38,7 +38,7 @@ scene.setParent(childId, rootId);
 
 - **`EntityId`**：进程内单调递增的 64 位非零包装（`0` 为无效值）。常规 `createEntity` / `duplicateEntity` 在删除实体、清空或销毁场景后绝不复用旧 ID。`restoreEntities` 专用于编辑历史 Undo/Redo 时按快照还原既有 ID 与父子层级，并自动将分配器推进到已恢复的最大 ID 之后。
 - **只读视图与按 ID 修改**：`entities()` 与 `find(id)` 仅提供只读借用；一切修改必须通过 `Scene` 的 ID 接口完成。在执行 `createEntity`、`duplicateEntity`、`destroyEntity`、`restoreEntities` 或 `clear` 后，调用方应重新获取实体指针或 `span`。
-- **名称与局部真源**：`Entity::name` 允许为空或重复（要求不含 NUL 的合法 UTF-8）；`Transform` 为局部变换真源，`worldMatrix(id)` 按 `parentWorld * localMatrix` 实时计算，不做跨帧脏标记缓存。隐藏父级不连带修改子级的 `visible` 标志。
+- **名称与局部真源**：`Entity::name` 允许为空或重复，可通过 `validEntityName(name)`（`entity.h`）校验是否为不含 NUL 的合法 UTF-8；`Transform` 为局部变换真源，`worldMatrix(id)` 按 `parentWorld * localMatrix` 实时计算，不做跨帧脏标记缓存。隐藏父级不连带修改子级的 `visible` 标志。
 
 ### 核心接口一览
 
@@ -51,12 +51,12 @@ scene.setParent(childId, rootId);
 | `setMaterialOverride` / `clearMaterialOverride` / `clearMaterialOverrides` | 为 PBR 模型的指定源材质槽设置或移除 `MaterialOverride`（非 PBR 或无效槽位抛 `CONFIG`） |
 | `setReloadedModel(id, model, overrides)` | 模型热重载后原地原子替换实体的模型与已预编译的材质覆盖 |
 | `setParent(id, parent)` / `hasChildren(id)` / `worldMatrix(id)` | 挂接或解除父级（保留局部变换，拦截自指与循环）；查询子级与计算世界矩阵 |
-| `destroyEntity(id)` / `clear()` | 删除叶节点实体（有直接子级时返回 `false`）或清空全部实体（保留 Camera、光照与显示设置） |
+| `destroyEntity(id)` / `clear()` | 删除叶节点实体（有直接子级时返回 `false`）或清空全部实体（保留 `Camera`、光照、显示设置与 `environmentPath`） |
 | `restoreEntities(span<const Entity>)` | 校验并整批还原实体列表（专供编辑历史恢复） |
 | `camera()` / `setCamera(Camera)` | 访问或替换场景相机 |
 | `lighting()` / `setLighting(Render::Lighting)` | 访问或替换光照（校验失败抛 `CONFIG` 并保留原值） |
 | `display()` / `setDisplay(Render::DisplaySettings)` | 访问或替换显示管线设置（校验失败抛 `CONFIG` 并保留原值） |
-| `environmentPath()` / `setEnvironmentPath(path)` | 访问或设置规范化的环境 HDRI 虚拟路径（空串选择内置棚拍环境） |
+| `environmentPath()` / `setEnvironmentPath(path)` | 访问或设置规范化的环境 HDRI 虚拟路径（内部调用 `normalizeEnvironmentPath(path)`，空串选择内置棚拍环境，非法路径抛 `CONFIG`） |
 
 ---
 
@@ -73,9 +73,9 @@ if (const auto hit = scene.pick(extent, normalizedPos))
 if (const auto hit = scene.pick(worldSegment)) { ... }
 ```
 
-1. **粗筛**：依次使用实体世界空间 `Math::Aabb` 与每个子绘制项的世界 `Math::Aabb` 执行 [Math::intersectSegment](./math.md#几何求交函数) 过滤。
+1. **粗筛**：仅遍历可见、持有模型且 `model->bounds()` 有效的实体，依次使用实体世界空间 `Math::Aabb` 与每个子绘制项的世界 `Math::Aabb` 执行 [Math::intersectSegment](./math.md#几何求交函数) 过滤。
 2. **精确求交**：将世界线段变换至子网格局部空间（包含实体父子层级与模型源节点矩阵，跳过奇异矩阵），以双精度调用 `Math::intersectSegmentTriangle` 对静态几何执行双面三角形检测（拾取几何为空时回退使用世界 AABB 入盒参数）。
-3. **结果优先级**：返回全局最小命中参数 $t \in [0, 1]$ 的 `PickHit`；参数相等时按实体创建顺序取先者。透明度（`Blend` / `Mask`）仅影响渲染，不影响几何拾取。
+3. **结果优先级**：返回全局最小命中参数 $t \in [0, 1]$ 的 `PickHit`；参数相等时按较小 `EntityId::value()` 取先者。透明度（`Blend` / `Mask`）仅影响渲染，不影响几何拾取。
 
 ---
 
@@ -137,12 +137,13 @@ const bool visible = frustum.intersects(worldBounds);
 
 ### 快照与重建（`scene_description.h`、`scene_rebuild.h`）
 
+- **`SceneDescription` 与层级校验**：`SceneDescription::valid()` 检查光照、背景及全部实体名称合法性；`findInvalidParentHierarchy(entities)` 返回首个非法父级索引、自指或循环的 `HierarchyValidationError{entityIndex, reason}`。
 - **`captureScene(scene, clearColor)`**：按创建顺序复制全部实体（含隐藏、无模型及离屏实体）、相机、原始光照、显示设置、环境路径与 `clearColor`（sRGB RGB + 线性 alpha，分量均在 `[0, 1]`）。结果纯数据化，不含 `EntityId` 或 GPU 引用。
 - **`rebuildScene(description, resolveModel, resolveMaterialOverride)`**：前置校验描述合法性，通过调用方回调解析共享模型并按需重建各槽位 `PreparedMaterialOverride`，返回 `RebuiltScene{scene, clearColor}`。任一环节失败抛出异常，不产生半成品场景。
 
 ### 版本化 JSON 规范（`scene_file.h`）
 
-提供 `encodeScene` / `decodeScene` 与接收 `FileIO` 的 `readScene` / `writeScene`。使用无 BOM 的 UTF-8 JSON，读取兼容 `1.0` 至 `1.4`，编码时按场景实际用到的最小特性集自动选择最低 `minorVersion`：
+提供 `encodeScene` / `decodeScene` 与接收 `FileIO` 的 `readScene` / `writeScene`。使用无 BOM 的 UTF-8 JSON，读取兼容 `1.0` 至 `1.4`，编码时按场景实际用到的最小特性集在 `1.1` 至 `1.4` 之间自动选择最低 `minorVersion`（写出最低版本为 `1.1`；JSON 中 `environmentPath` 序列化于 `display` 对象下，在 `SceneDescription` 与 `Scene` 中作为独立成员保存）：
 
 | 版本 | 新增字段与特性 |
 |---|---|
@@ -177,7 +178,7 @@ const bool visible = frustum.intersects(worldBounds);
 }
 ```
 
-> **写入行为**：`writeScene` 先在内存中完整编码并校验，再创建或截断目标文件写入并刷盘；需要原子替换的文件保存工作流（如 Editor）通过 `FileIO::createTemporarySibling` + `replaceFile` 包装实现。
+> **写入行为**：`writeScene` 先在内存中完整编码并校验，再内部调用 `FileIO::createTemporarySibling` 写入同目录独占临时文件，在刷盘并关闭句柄后通过 `FileIO::replaceFile` 原子替换目标文件（失败时自动清理临时文件）。
 
 ---
 

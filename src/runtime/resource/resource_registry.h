@@ -40,10 +40,9 @@ namespace Incubator
             /// @return 既有或新建的资源 ID；非法输入 / 碰撞返回无效 ID
             ResourceId registerResource(ResourceType type, std::string_view virtualPath);
 
-            /// @brief 直接注入条目（低层接口）
+            /// @brief 直接注入条目（低层测试接口）
             ///
-            /// 用途：① 反序列化/会话恢复时重建已持久化的 (type, key, id) 条目；
-            ///       ② 测试构造哈希碰撞。key 必须是已规范化的虚拟路径。
+            /// 用途：单元测试构造哈希碰撞或校验双向唯一性约束。key 必须是已规范化的虚拟路径。
             /// 输入校验：type 非 INVALID；key 非空且必须已规范化（canonical roundtrip）。
             /// 双向校验：ID 已被不同 (type, key) 占用（碰撞），或 (type, key) 已被不同 ID 占用，均拒绝。
             /// @param type 资源类型

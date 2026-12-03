@@ -60,7 +60,7 @@ struct DirectoryEntry
 
 ### FileHandle（文件句柄抽象）
 
-只可移动、禁止拷贝，析构时自动关闭底层句柄：
+纯虚文件句柄接口，由 `FileIO::open` 返回 `std::unique_ptr<FileHandle>` 独占管理，析构时自动关闭底层句柄：
 
 ```cpp
 class FileHandle
@@ -117,12 +117,15 @@ std::unique_ptr<FileIO> createPlatformFileIO();
 ### 行为与错误约定
 
 - **`exists`**：仅当目标为常规文件时返回 `true`；文件/父目录不存在或目标是目录时返回 `false`；权限不足等其他查询失败抛出 `Error::Exception(IO)`（携带路径与 Win32 错误码）。
-- **`open`**：只读打开不存在的文件时返回 `nullptr`；其余错误抛出 `Error::Exception(IO)`。
+- **`getFileSize`**：返回文件字节数；文件或父路径不存在时返回 `0`，其他属性查询错误抛出 `Error::Exception(IO)`。
+- **`remove`**：删除指定文件，成功返回 `true`，文件不存在或删除失败返回 `false`。
+- **`open`**：当目标文件或父目录不存在且未带 `OpenMode::Create`（如无 `Create` 标志的 `Read` / `Write` / `Truncate`）时统一返回 `nullptr`；其余错误抛出 `Error::Exception(IO)`。
 - **`listDirectory`**：返回直接子项（不递归、不排序，空目录返回空列表）；路径不存在、非目录或访问失败抛出 `Error::Exception(IO)`。
-- **`inspect`**：返回指定路径的 `DirectoryEntry`；路径不存在时返回 `std::nullopt`。
-- **`createTemporarySibling` / `replaceFile`**：在目标文件同目录下创建独占临时写入文件并在刷盘关闭后替换目标，用于避免写入中途损坏原文件。
+- **`inspect`**：返回指定路径的 `DirectoryEntry`；路径不存在时返回 `std::nullopt`（基类默认通过 `listDirectory` 大小写无关匹配实现，`Win32FileIO` 直接查询文件属性）。
+- **`createTemporarySibling` / `replaceFile`**：在目标文件同目录下创建独占临时写入文件并在刷盘关闭后替换目标，用于避免写入中途损坏原文件；基类默认实现直接抛出 `Error::Exception(IO)`，由 `Win32FileIO` 提供原生实现。
+- **`directoryExists`**：仅当路径存在且为目录时返回 `true`。
 - **`createDirectory` / `removeDirectory`**：仅处理单级目录，不自动递归创建父目录或删除非空目录。
-- **平台编码**：Windows 实现（`Win32FileIO` / `Win32FileHandle`）通过 `CreateFileW` 等宽字符 API 执行，配合 `Utils::Utf8::toFsPath()` 与 `Utils::Utf8::toUtf8String()` 保证 UTF-8 路径无损往返。
+- **平台编码**：Windows 平台实现通过 `CreateFileW` 等宽字符 API 执行，配合 `Utils::Utf8::toFsPath()` 与 `Utils::Utf8::toUtf8String()` 保证 UTF-8 路径无损往返。
 
 ---
 

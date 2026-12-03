@@ -6,10 +6,10 @@
 
 ## 构建与启动
 
-按 [开发工作流](../../WORKFLOW.md) 完成编译后，须以构建目录 `build/` 为工作目录启动（VS 调试器与 VS Code `Debug` 配置已默认设置该工作目录）：
+按 [开发工作流](../../WORKFLOW.md) 完成编译后，须以构建目录 `build/` 为工作目录启动（运行目录与 `incubator-editor-layout.ini` 约定详见 [CMake 构建结构](../cmake.md#正式应用目标appeditor)）：
 
 ```powershell
-Set-Location 'E:/Project/VScode/Incubator/build'
+Set-Location build
 ./app/editor/Editor.exe
 ```
 
@@ -34,13 +34,14 @@ Set-Location 'E:/Project/VScode/Incubator/build'
 │          │            Scene             │            │
 │ Objects  │      (工具条 + 离屏视口)      │ Properties │
 │          ├──────────────────────────────┤ (Object /  │
-│          │   Assets  │  Console         │   Scene)   │
+│          │      Assets / Console        │   Scene)   │
+│          │         (底栏标签页)          │            │
 └──────────┴──────────────────────────────┴────────────┘
 ```
 
 - **排版自适应**：窄窗口下自动约束左右侧栏（保留至少 30% 中央宽度）与底栏比例（不超过 42% 高度）；面板拖出为独立浮窗时按当前 DPI 字号自动适配紧凑初始大小。
 - **面板恢复**：可通过关闭按钮或 `View` 菜单独立开关五个面板；执行 `View → Restore default layout` 可一键恢复全部面板与默认停靠比例（不会自动覆盖用户既有布局配置）。
-- **字体与缩放**：随 `AppSession` 加载 `NotoSansSC-Regular.otf`（基础字号 18，涵盖英文与常用简体中文），窗口跨不同 DPI 显示器移动时同步重建字体图集。
+- **字体与缩放**：通过 `Render::Integration::ImGuiRenderer` 加载 `NotoSansSC-Regular.otf`（涵盖英文与常用简体中文），窗口跨不同 DPI 显示器移动时同步重建字体图集。
 
 ---
 
@@ -54,14 +55,14 @@ Set-Location 'E:/Project/VScode/Incubator/build'
 | **大纲过滤** | 顶部搜索框支持按名称子串或 `#id` 过滤；子级命中时自动保留并展开其祖先路径 |
 | **多选操作** | 单击替换选择；`Ctrl + 点击` 切换单项选中；`Shift + 点击` 在当前可见行中从锚点连续区间选中 |
 | **父子层级操作** | `Objects → More...` 提供 `Parent selected to... (keep local)` 与 `Unparent selected (keep local)`，自动过滤自身与后代以防止循环，成功变更记 1 步撤销 |
-| **创建与批量编辑** | `New model / Create object` 按预设添加共享模型；`Show selected` / `Hide selected`、`Duplicate`（保持集合内父子关系并追加“ 副本”）、`Delete selected`（自底向上删除叶节点并保护仍有子级的节点）与 `Clear scene` 均记入撤销栈 |
+| **创建与批量编辑** | `New model / Create object` 按预设添加共享模型；`Show selected` / `Hide selected`、`Duplicate`（保持集合内父子关系；非空名追加`" 副本"`，空名命名为`"未命名 副本"`）、`Delete selected`（自底向上删除叶节点并保护仍有子级的节点）与 `Clear scene` 均记入撤销栈 |
 
 ### 2. 视口点选、框选与 Transform Gizmo
 
 | 功能 | 交互规则 |
 |---|---|
 | **视口点选与框选** | 左键点击模型表面执行精确三角形射线拾取；在图像空白处拖过阈值触发浅蓝矩形选框（投影世界 AABB 与选框相交即选中，无模型实体按世界位置点判断）。按下时 `Shift` 追加、`Ctrl` 反选（同时按下时 `Ctrl` 优先），无修饰键点击空白清空选择 |
-| **Transform Gizmo** | 视口上方工具条支持切换 `Translate (W)`、`Rotate (E)`、`Scale (R)` 与 `World / Local (X)` 坐标系（窄视口自动折入菜单）。左键优先按 8 逻辑像素容差命中 Gizmo 轴（X/Y/Z 红/绿/蓝；旋转支持外圈屏幕空间 `View` 环与球内自由 `Trackball` 轨球）；单次拖拽可移出视口继续，松键折叠为 1 步撤销，失焦或最小化自动回滚至起点 |
+| **Transform Gizmo** | 视口上方工具条支持切换 `Translate (W)`、`Rotate (E)`、`Scale (R)` 与 `World / Local (X)` 坐标系（窄视口自动折入菜单）。左键优先按 8 逻辑像素容差命中 Gizmo 轴（X/Y/Z 红/绿/蓝；旋转支持外圈屏幕空间 `View` 环与球内自由 `Trackball` 轨球；单选 `Scale` 即使处于 `World` 模式也始终沿实体局部轴缩放）；单次拖拽可移出视口继续，松键折叠为 1 步撤销，失焦或最小化自动回滚至起点 |
 | **多选 Gizmo 变换** | 以有效顶层选中实体（排除隐藏、父级矩阵奇异或已有选中祖先的实体）的世界位置质心为锚点；`World` 用世界轴、`Local` 用主选中旋转轴；缩放沿组轴伸缩相对位置并更新局部缩放尺度，保留实体原有旋转与镜像方向 |
 | **网格吸附（`Snap / Steps...`）** | 默认关闭；开启后对平移、单轴/View 环旋转与相对缩放增量进行量化（`Trackball` 保持连续）；默认步长 `0.5` 单位 / `15°` / `0.1`（10%），下限 `0.01` / `1°` / `0.01`；拖拽期间按住 `Ctrl` 临时反转吸附开关 |
 
@@ -77,7 +78,7 @@ Set-Location 'E:/Project/VScode/Incubator/build'
 - **`Scene` 页**：
   - **Lighting**：编辑方向主光（Yaw/Pitch、线性 RGB、强度 `[0, 4]`、环境 `[0, 1]`）与 `Local Lights (N / 16)`（增删 `Point` / `Spot`、单灯启用、`castShadow` 开关、位置/颜色/强度/范围与内外锥角）。
   - **Display & Environment**：设置背景色、`Tone mapping`（`Off` / `Reinhard` / `ACES Filmic`）、`Exposure (EV)`（`[-8, +8]`）、`Skybox`、`Bloom`（开关/阈值/强度）、`Environment (HDRI)`（按需递归枚举 `.hdr`、支持 `Refresh HDRI` 与 `Restore studio`）以及 `SSAO`（开关/半径/偏移/强度）。
-  - **会话预览开关（不写入场景 JSON）**：`FXAA`、`IBL` 开关、`Shadows`、`3-cascade CSM`、`Cascade Blend`（`[0, 0.5]`）、`Shadow size`（`1024`/`2048`）、`Spot shadow size`（`256`–`2048`）、`Fit scene bounds`、`Depth bias`（Editor 默认 `0.003`，范围 `[0, 0.01]`）与 `Normal bias`（`[0, 0.1]`）。
+  - **会话预览开关（不写入场景 JSON）**：`FXAA`、`IBL` 开关、`Shadows`、`3-cascade CSM`、`Cascade Blend`（`[0, 0.5]`）、`Shadow size`（`1024`/`2048`）、`Spot shadow size`（`256`–`2048`）、`Fit scene bounds`、`Depth bias`（继承 `AppSession` 默认 `0.003`，范围 `[0, 0.01]`）与 `Normal bias`（`[0, 0.1]`）。
 
 ### 4. 资产浏览、导入与热重载（`Assets` & `Console`）
 
@@ -92,7 +93,7 @@ Set-Location 'E:/Project/VScode/Incubator/build'
 - **持久化与安全写盘**：支持 `Open...`、`Save`（`Ctrl+S`）、`Save As...` 与 `Recent Scenes`（最近 8 个路径保存至 `incubator-editor-recent.txt`）。保存先写同目录临时文件、刷盘关闭后再原子替换目标，按使用特性写出 JSON `1.1`–`1.4`。
   > **构建副本提示**：从 `build/` 运行时，相对路径打开/保存的是部署副本；需长期入库的场景应显式保存回仓库 `assets/scenes/` 并配置部署规则。
 - **未保存保护**：文档存在未保存改动（标题栏与状态栏显示 `*`）时，触发 `Open`、`Clear scene`、`Exit` 或关闭窗口会弹出三态确认窗（`Save` / `Discard` / `Cancel`）。
-- **快捷键**：`Ctrl+Z`（撤销）、`Ctrl+Y` / `Ctrl+Shift+Z`（重做，上限 64 步，回到已保存修订号自动清除脏标记）、`Ctrl+S`（保存）、`Ctrl+D`（复制）、`Delete`（删除）、`F`（聚焦选中或相机重置，视口工具条提供 `Reset view` 恢复 `(0,0,6)`）、`W`/`E`/`R`/`X`（Gizmo 模式与坐标系）。文本输入、弹窗与活跃拖拽期间自动屏蔽单键快捷键。
+- **快捷键**：`Ctrl+Z`（撤销）、`Ctrl+Y` / `Ctrl+Shift+Z`（重做，上限 64 步，回到已保存修订号自动清除脏标记）、`Ctrl+S`（保存）、`Ctrl+D`（复制）、`Delete`（删除）、`F`（仅在存在有效选中包围盒时聚焦选中；无选中时不重置相机，需重置时使用工具条 `Reset view` 恢复 `(0,0,6)`）、`W`/`E`/`R`/`X`（Gizmo 模式与坐标系）。文本输入、弹窗与活跃拖拽期间自动屏蔽单键快捷键。
 - **视口诊断与截图**：视口 `Display` 菜单提供 `Grid`、`Selection bounds`、`Light gizmos`、`Wireframe`、`Shadow bounds` 预览开关，以及四项统计（`CPU frame`、`GPU viewport`、`Scene draws`、`Shadow draws`）。`File → Export Screenshot...` 调用 `Renderer::captureLastSceneViewport()` 将最近完成的离屏图像（含后处理、不含 ImGui UI）导出为标准 PNG。
 
 ---
@@ -108,11 +109,10 @@ Editor 的视口相机控制由 [OrbitCamera](./common.md#轨道相机) 与 `UiI
 ## 独立场景视口与渲染架构
 
 1. **逻辑与视图完全解耦**：
-   - `EditorController`、`EditorOperations`、`EditorSelection`、`gizmo.h`、`viewport_debug_lines.h` 与 `viewport_screenshot.h` **不依赖 ImGui**，负责文档工作流、状态机、事务折叠、射线/投影计算与 3D 辅助线组装，可直接由 `editor_cpu_test` 脱离窗口与 Vulkan 独立验证。
-   - `EditorScene` 与 `EditorTheme` 作为薄 ImGui 视图层，负责停靠面板绘制、暗灰工作室主题应用、输入采集及在 `sceneDrawList()` 上绘制选框、黄色世界 AABB 边框与 Gizmo 叠加线段。
+   - `EditorController`、`EditorOperations`、`EditorSelection`、`editor_log_buffer.h`、`selection_overlay.h`、`gizmo.h`、`viewport_debug_lines.h` 与 `viewport_screenshot.h` **不依赖 ImGui**，负责文档工作流、状态机、日志环形缓冲、选框投影、事务折叠、射线计算与 3D 辅助线组装，可直接由 `editor_cpu_test` 脱离窗口与 Vulkan 独立验证。
+   - `EditorApp`（`editor_app.h`）负责组合 `AppSession` 与回调接线；`Workspace`（`workspace.h`）管理停靠布局恢复与面板可见性；`AssetThumbnailCache`（`asset_thumbnail_cache.h`）管理异步缩略图 LRU 缓存；`EditorScene` 与 `EditorTheme` 作为薄 ImGui 视图层，负责面板绘制、暗灰工作室主题应用、输入采集及在 `sceneDrawList()` 上绘制选框、黄色世界 AABB 边框与 Gizmo 叠加线段。
 2. **渲染管线与状态划分**：
-   - 场景图像尺寸跟随 `Scene` 面板剩余内容区，由 `App::viewportExtent` 换算像素尺寸。
-   - 主视口通过 `drawSceneTarget` 执行完整 HDR 管线（CSM + 最多 4 盏聚光阴影 → 主场景与可选天空盒/3D 调试线 → 可选 SSAO → 可选 Bloom → Display Pass → 可选 FXAA → 选中轮廓 `R8_UNORM` 合成 → ImGui）。
+   - 场景图像尺寸跟随 `Scene` 面板剩余内容区，由 `App::viewportExtent` 换算像素尺寸，并通过 `Renderer::drawSceneTarget` 执行完整的离屏 HDR 与后处理管线（阶段流程见 [Render 模块文档](../runtime/render.md#离屏视口与多阶段管线)）。
    - `Lighting` 与 `DisplaySettings`（含自定义 HDRI 路径与 SSAO 参数）随场景持久化；选中集、脏标记、Undo 栈、吸附设置、`ShadowSettings`、辅助线开关、`Wireframe`、`Shadow bounds` 以及 `FXAA`/`IBL` 预览开关属于当前编辑会话状态。
 3. **测试分层覆盖**：
    - `editor_cpu_test`：纯 CPU 操作、历史栈、控制器、Gizmo 与 PNG 编码验证。

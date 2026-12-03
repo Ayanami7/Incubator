@@ -80,18 +80,6 @@ public:
 
 ---
 
-## 与应用层 UI 输入的协作
+## 与上层 UI 输入的衔接
 
-Runtime 的 `InputState` 只记录与 UI 无关的窗口原始状态；在 `app/common/` 中，[AppSession](../app/common.md) 与 `UiInputAdapter`（`app/common/ui_input.h`）在此基础上协调 ImGui 捕获与视口手势：
-
-```text
-Window::beginInputFrame() → Window::pollEvents() → update() → Renderer::beginUiFrame()
-                                                                      │
-                                       ┌──────────────────────────────┴──────────────────────────────┐
-                                       ▼ (失焦 / 最小化 / 无效 extent)                               ▼ (正常帧)
-                     Callbacks::cancelInteraction()                                      UiInputAdapter::consume()
-                     (等待队列排空且键鼠释放后恢复中性帧)                                    → Callbacks::input()
-```
-
-- 正常帧中，应用读取 ImGui 本批次已消费的按键边沿与 UI 捕获标志，判断交互是归属面板控件还是场景视口。
-- 当发生失焦、最小化或场景切换时，触发取消通知并要求在“ImGui 待处理输入队列排空 + 原始 `InputState` 与 ImGui 的关键键鼠全部释放”后进入中性帧，防止历史残余位移在恢复焦点时发生跳变。
+Runtime 的 `InputState` 只记录与 UI 无关的窗口原始状态；`app/common/` 在此基础上通过 `AppSession` 与 `UiInputAdapter` 协调 ImGui 捕获与视口手势，具体流程见 [AppCommon 文档](../app/common.md#ui-输入适配)。

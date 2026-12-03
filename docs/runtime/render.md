@@ -12,24 +12,23 @@ Render 是 `IncubatorRuntime` 中基于 **Vulkan 1.3** 的具体图形渲染模�
 | 能力类别 | 要求说明 |
 |---|---|
 | **最低基线** | Windows、单窗口、主线程录制提交；Vulkan API 1.3（必需启用 `dynamicRendering` 与 `synchronization2`）、`VK_KHR_swapchain`、图形与呈现队列；可采样深度格式（`D32_SFLOAT` / `D16_UNORM`）与 HDR 附件格式（`R16G16B16A16_SFLOAT`） |
-| **可选特性** | `VK_KHR_get_surface_capabilities2` + `VK_EXT_surface_maintenance1` + `VK_EXT_swapchain_maintenance1`（精确呈现 Fence，不支持时回退至 `vkQueueWaitIdle`）；图形队列时间戳（不支持时 `ViewportStats::gpuTimestampAvailable = false`）；`fillModeNonSolid`（主场景线框预览） |
-| **物理设备排序** | 从满足基线的候选中按确定性优先级选取：独立显卡 > 集成显卡 > 虚拟 GPU > CPU > 其他 → 图形与呈现同队列族 → 支持 `swapchainMaintenance1` → 支持图形时间戳 → 更高 API 版本 |
-| **Validation 模式** | `RendererValidationMode::Disabled`（默认）/ `Optional`（缺少层或 `VK_EXT_debug_utils` 时记告警并继续）/ `Required`（缺少则初始化失败） |
-| **显存策略** | 采用 Vulkan 原生逐 Buffer / Image 内存分配（`VulkanDevice` 统一匹配内存类型并用一次性图形提交完成 staging 上传） |
+| **可选特性** | 精确呈现 Fence 扩展（不支持时自动回退至队列同步）；图形队列时间戳（不支持时 `ViewportStats::gpuTimestampAvailable = false`）；`fillModeNonSolid`（主场景线框预览，查询入口为 `wireframeSupported()`） |
+| **物理设备排序** | 从满足基线的候选中按确定性优先级选取：独立显卡 > 集成显卡 > 虚拟 GPU > CPU > 其他 → 图形与呈现同队列族 → 支持精确呈现扩展 → 支持图形时间戳 → 更高 API 版本 |
+| **Validation 模式** | `RendererValidationMode::Disabled`（默认）/ `Optional`（缺少层或调试扩展时记告警并继续）/ `Required`（缺少则初始化失败） |
 
 ---
 
 ## 对象职责与 GPU 生命周期
 
-### 核心公开与内部组件
+### 公开句柄与核心类型
 
-| 对象 | 所有权与职责 |
+| 类型 | 所有权与职责 |
 |---|---|
-| `Renderer` | 借用 `Window::Window&`，管理 Vulkan 实例、设备、交换链、帧调度器、管线与 ImGui 后端；Window 须活到 `Renderer` 销毁之后 |
+| `Renderer` | 借用 `Window::Window&`，管理设备、交换链、帧调度、管线与 ImGui 后端；`Window` 须活到 `Renderer` 销毁之后 |
 | `GpuResources` | 只可移动的显式 GPU 资源组（`renderer.createResources()`）；`reset()` 或析构时撤销组内全部对象持有，不阻塞等待 GPU |
-| `Mesh` / `Texture` / `Material` | 可复制的非拥有 GPU 引用（内部持有 `weak_ptr`）；通过 `valid()` 查询是否仍存活，不延长设备或资源组寿命 |
-| `SceneOutput` | `prepareSceneTarget()` 返回的当前帧槽场景图像非拥有引用，记录 `extent()` 与 `fxaaEnabled()` |
-| `VulkanFrameScheduler` | 管理双帧槽轮转（每槽独立命令池、命令缓冲、获取信号量与提交 Fence）以及交换链呈现信号量/Fence，持有在途帧使用的资源至对应 Fence 完成 |
+| `Mesh` / `Texture` / `Material` | 可复制的非拥有 GPU 引用；通过 `valid()` 查询是否仍存活，不延长设备或资源组寿命 |
+| `SceneOutput` | `prepareSceneTarget()` 返回的当前帧槽场景图像非拥有引用，提供 `valid()`、`extent()` 与 `fxaaEnabled()` |
+| `IblEnvironment` | `buildIblFromEquirectangular()` 返回的结果结构，包含 `irradiance` 与 `prefiltered` 两张 `Texture` 引用 |
 
 ### 显式可释放的 GPU 资源组
 
@@ -46,9 +45,29 @@ resources.reset();
 | 场景阶段 | 资源保活与回收行为 |
 |---|---|
 | **直接创建（未传 `GpuResources`）** | 由 `Renderer` 持有至 `Renderer` 关闭，不受任何 `GpuResources::reset()` 影响 |
-| **资源组创建与释放** | 由 `GpuResources` 持有；释放后立即阻止新建或未提交列表复用，但已提交到帧槽的渲染命令仍通过帧槽保活至对应 Fence 完成 |
-| **材质依赖保活** | `Material` 内部强持有其引用的 `Texture` 与 `Sampler`，因此即使纹理所属的 `GpuResources` 先释放，只要材质或使用该材质的在途帧存活，纹理依然有效 |
-| **Renderer 关闭** | 等待全部在途提交 Fence 与呈现完成，随后清空内部资源与外部存活组并使所有公开句柄失效；外部 `GpuResources` / `PreparedModel` 晚于 `Renderer` 析构安全 |
+| **资源组创建与释放** | 由 `GpuResources` 持有；释放后立即阻止新建或未提交列表复用，已提交到在途帧槽的渲染命令仍继续保活至关联 Fence 完成 |
+| **材质依赖保活** | `Material` 内部强持有其引用的 `Texture` 与采样器状态；即使纹理所属 `GpuResources` 先释放，只要材质或在途帧存活，纹理依然有效 |
+| **Renderer 关闭** | 等待全部在途任务与呈现完成，随后清空内部资源与外部存活组并使所有公开句柄失效；外部 `GpuResources` / `PreparedModel` 晚于 `Renderer` 析构安全 |
+
+---
+
+## 分阶段资源准备调用链
+
+`Renderer` 通过以下 11 个 `prepare*Resources` / 预计算接口注入 SPIR-V 着色器或 IBL 纹理，部分可选阶段存在严格前置顺序（违规时抛出 `Error::Exception(RENDER)`）：
+
+| 准备接口 | 前置依赖 | 适用路径 / 说明 |
+|---|---|---|
+| `prepareSceneResources(vert, frag)` | 无 | 安装主场景着色器与帧/材质布局；创建 `Material`、准备阴影/天空盒/调试线/IBL/轮廓前必需 |
+| `prepareDisplayResources(vert, frag)` | 无 | 安装离屏视口色调映射与 sRGB 编码全屏 Pass；首次 `drawSceneTarget` 或 `renderThumbnail` 前必需 |
+| `prepareShadowResources(vert)` / `(vert, maskVert, maskFrag)` | `prepareSceneResources` | 复制阴影深度着色器（可选支持 `AlphaMode::Mask` 镂空阴影） |
+| `prepareSkyboxResources(vert, frag)` | `prepareSceneResources` | 安装离屏 HDR 天空盒背景管线 |
+| `prepareDebugLineResources(vert, frag)` | `prepareSceneResources` | 安装 3D 调试辅助线段管线 |
+| `prepareIblResources(irr, pre, lut)` | `prepareSceneResources` | 安装或热切换线性 `RGBA16F` 漫反射辐照度/预过滤镜面 Cubemap 与 2D BRDF LUT（更新前等待在途帧完成） |
+| `prepareFxaaResources(frag)` | `prepareDisplayResources` | 安装离屏 LDR FXAA 后处理（复用全屏顶点着色器） |
+| `prepareBloomResources(prefilter, down, up)` | `prepareDisplayResources` | 安装 5 级 HDR Bloom 后处理（复用全屏顶点着色器） |
+| `prepareSsaoResources(ssaoFrag, blurFrag)` | `prepareDisplayResources` | 安装深度 SSAO 与双边模糊后处理（复用全屏顶点着色器） |
+| `prepareEnvironmentPrecomputeResources(equirect, irr, pre)` | `prepareDisplayResources` | 安装用于 `buildIblFromEquirectangular` 的等距柱状图转 IBL Cubemap 管线 |
+| `prepareOutlineResources(maskFrag, compositeFrag)` | `prepareSceneResources` + `prepareDisplayResources` | 复用主场景与全屏顶点着色器，安装选中轮廓掩码与合成管线 |
 
 ---
 
@@ -56,47 +75,42 @@ resources.reset();
 
 ### 网格顶点布局（`mesh.h`）
 
-`MeshVertex` 为紧密 48 字节标准布局（按 location 0–3 绑定），三角形列表固定使用 `uint32_t` 索引：
+`MeshVertex` 为紧密 48 字节标准布局（三角形列表固定使用 `uint32_t` 索引）：
 
 | 属性 | 类型与字节偏移 | 校验与上传处理 |
 |---|---|---|
 | `position` | `float[3]`（偏移 0） | 位置坐标，须为有限值 |
 | `uv` | `float[2]`（偏移 12） | 主纹理坐标（UV0，左上原点） |
-| `normal` | `float[3]`（偏移 20） | 几何局部法线；上传时以双精度归一化非零向量，零向量保留为无可用法线；顶点阶段随物体法线矩阵变换 |
+| `normal` | `float[3]`（偏移 20） | 几何局部法线；上传时归一化非零向量，零向量保留为无可用法线；顶点阶段随物体法线矩阵变换后再次归一化 |
 | `tangent` | `float[4]`（偏移 32） | `xyz` 为局部切线、`w` 为手性（`±1`）；上传前归一化 `xyz` 并将 `w` 规范为 `±1`（退化或 `w == 0` 时四分量置零） |
 
 ### 纹理上传与颜色空间
 
-`createTexture`（定义于 `renderer.h` 与 `texture.h`）支持以下两类上传：
+`createTexture`（定义于 `renderer.h` 与 `texture.h`）支持以下两类上传，均在返回前完成同步传输，不保留 CPU 资源引用：
 
 - `createTexture(cpuTexture, TextureMipMode, TextureColorSpace)`：
-  - `TextureColorSpace::Srgb`（`VK_FORMAT_R8G8B8A8_SRGB`）：用于基色与自发光纹理。
-  - `TextureColorSpace::Linear`（`VK_FORMAT_R8G8B8A8_UNORM`）：用于法线与金属粗糙度纹理。
-  - `TextureMipMode::FullChain`：在图形队列同步通过逐级 `vkCmdBlitImage` 生成至 `1×1` 的完整 mip 链（前置校验设备 `maxImageDimension2D`、格式 `BLIT_SRC`/`BLIT_DST`、线性过滤能力及 `maxMipLevels`；1×1 纹理保持单层）。
-- `createTexture(floatTexture)`：上传 `FloatTextureResource` 为线性 `VK_FORMAT_R16G16B16A16_SFLOAT` 2D 或 6 面 Cubemap 及其预生成 mip 链，用于 IBL 环境与 BRDF LUT。
-- 所有 `createTexture` 重载均在返回前完成同步上传，不保留 CPU 资源引用。
+  - `TextureColorSpace::Srgb`（sRGB RGBA8）：用于基色与自发光纹理。
+  - `TextureColorSpace::Linear`（线性 UNORM RGBA8）：用于法线与金属粗糙度纹理。
+  - `TextureMipMode::FullChain`：在图形队列同步生成至 `1×1` 的完整 mip 链（前置校验设备分辨率、格式 blit 与线性过滤能力；`1×1` 纹理保持单层）。
+- `createTexture(floatTexture)`：上传 `FloatTextureResource` 为线性 `RGBA16F` 2D 或 6 面 Cubemap 及其预生成 mip 链，用于 IBL 环境与 BRDF LUT。
 
-### 材质、着色与管线绑定（`material.h`、`sampler.h`）
+### 材质、着色与采样（`material.h`、`sampler.h`）
 
-`MaterialDesc` 创建时一次性写入 64 字节不可变 `MaterialData`（`std140`），核心字段包括：
+`MaterialDesc` 创建时一次性写入不可变材质数据与贴图引用：
 
-- **基色与采样**：必需有效的 `Srgb` 基色贴图 `texture`（不能传空或线性纹理）、线性基色 `color`（`[0, 1]`）、`SamplerDesc`（默认 Nearest / Repeat；基础层若 `minFilter != magFilter` 时后端自动设置 `maxLod = 0.25` 以符合 Vulkan 规范区分缩小与放大过滤）。
-- **着色模式（`ShadingMode`）**：
-  - `Unlit`：直接输出 `textureLinear * color`。
-  - `Lambert`：方向光与局部光源漫反射 + 阴影可见度 + 常量环境项 + 自发光。
-  - `Pbr`：正交 TBN 切线空间法线扰动（退化时回退几何法线）、GGX 镜面 + 能量守恒漫反射 + 金属粗糙度通道（支持 `MaterialParameterMode::TextureFactor` 与 `FixedValue` 独立切换模式）+ 自发光；启用 `FrameInput::iblEnabled` 时以预过滤环境与 Split-Sum BRDF LUT 替代常量环境项。
-- **透明度、双面与绕序**：
-  - `AlphaMode::Opaque` / `Mask`（丢弃 `< alphaCutoff` 片元，启用深度写）/ `Blend`（关闭深度写，直通混合）。
-  - `doubleSided` 控制背面剔除（`CullNone` / `CullBack`）与受光面法线自动翻转。
-  - 逐物体根据模型矩阵行列式符号通过 `vkCmdSetFrontFace` 动态切换正面绕序，正确支持负缩放镜像实体。
-
-| Descriptor 绑定 | 内容与更新频率 |
+| 字段 | 默认值 / 约定 |
 |---|---|
-| **Set 0 / Binding 0** | 1808 字节 `std140` `FrameData`（相机矩阵、方向光、级联阴影、IBL 参数、局部光源元数据与 16 盏局部光源数组、聚光阴影矩阵），每帧槽等待 Fence 后写入一次 |
-| **Set 0 / Binding 1, 5** | 方向光 CSM 阴影与聚光灯阴影 `sampler2DArray`（nearest / ClampToEdge / 非比较采样） |
-| **Set 0 / Binding 2–4** | IBL 漫反射辐照度 `samplerCube`、预过滤镜面 `samplerCube` 与 BRDF 查找表 `sampler2D`（未准备时绑定安全占位图） |
-| **Set 1 / Binding 0–4** | 材质基色贴图（0）、64 字节材质参数 Uniform（1）、法线贴图（2）、金属粗糙度贴图（3）、自发光贴图（4） |
-| **Vertex Push Constant** | 112 字节 `VulkanObjectData`（64 字节 `model` 矩阵 + 48 字节三列对齐法线逆转置矩阵及行列式符号），逐绘制项录制 |
+| `texture` | 必需有效的 `Srgb` 基色贴图（不可为空或线性纹理） |
+| `color` | 线性 RGB 基色因子，各分量位于 `[0, 1]` |
+| `sampler` | `SamplerDesc`（默认 `Nearest` / `Repeat`；当 `minFilter != magFilter` 时保持缩/放过滤分别生效） |
+| `shading` | `ShadingMode::Unlit` / `Lambert` / `Pbr`（默认 `Unlit`） |
+| `normalTexture` / `normalScale` | 可选线性切线空间法线贴图与 XY 缩放系数（有限且 `>= 0`，默认 `1.0`） |
+| `metallicRoughnessTexture` | 可选线性金属粗糙度贴图（`G = roughness`、`B = metallic`） |
+| `roughness` / `roughnessMode` | 粗糙度因子 `[0, 1]`（默认 `1.0`）；支持 `TextureFactor`（贴图乘因子）与 `FixedValue`（忽略贴图直接使用固定值） |
+| `metallic` / `metallicMode` | 金属度因子 `[0, 1]`（默认 `0.0`）；支持 `TextureFactor` 与 `FixedValue` |
+| `alphaMode` / `alphaCutoff` / `baseAlpha` | `Opaque` / `Mask`（丢弃 `< alphaCutoff` 片元，默认 `0.5`）/ `Blend`（关闭深度写，直通混合）；`baseAlpha` 位于 `[0, 1]`（默认 `1.0`） |
+| `doubleSided` | 是否禁用背面剔除并自动翻转受光面法线（默认 `false`；镜像负缩放物体自动切换正面绕序） |
+| `emissiveFactor` / `emissiveTexture` | 线性自发光因子（`[0, 1]`）与可选 `Srgb` 自发光贴图 |
 
 ---
 
@@ -107,79 +121,80 @@ resources.reset();
 - **`Lighting`**：包含共享世界空间方向光（`direction` 有限非零、`color` `[0,1]`、`intensity >= 0`、`ambient` `[0,1]`）与最多 `MAX_LOCAL_LIGHTS = 16` 盏局部光源 `localLights`。
 - **`LocalLight`**：支持 `Point` 与 `Spot`，按 glTF `KHR_lights_punctual` 平滑窗口距离衰减与聚光内外锥角（`0 <= innerConeAngle <= outerConeAngle < π/2`）`smoothstep` 衰减计算；支持独立的 `castShadow` 开关。
 
-### 阴影帧参数
+### 阴影帧参数与硬约束（`shadow.h`）
 
-`shadow.h` 提供三类纯 CPU 光源阴影投影构造器（`MAX_SHADOW_CASCADES = 4`，`MAX_SPOT_SHADOWS = 4`）：
+`ShadowSettings`（消费者提供，不参与场景持久化）主要字段与硬约束：
+- **方向光 CSM**：`cascadeCount` 位于 `[1, MAX_SHADOW_CASCADES]`（`4`）；`resolution` 须为 `[512, 4096]` 范围内的 2 的幂次；`maxDistance > 0`；`cascadeSplitLambda` 位于 `[0, 1]`；`cascadeBlendRatio` 位于 `[0, 0.5]`；`depthBias >= 0`、`normalBias >= 0`；支持单级固定范围（`fitToBounds = false`）或包围盒自适应（`fitToBounds = true`）。
+- **聚光灯阴影**：最多 `MAX_SPOT_SHADOWS = 4` 盏；`spotShadowResolution` 须为 `[256, 2048]` 范围内的 2 的幂次；独立持有 `spotShadowDepthBias` 与 `spotShadowNormalBias`（均须有限非负）。
+
+纯 CPU 阴影矩阵构造器：
 
 | 函数 | 用途 |
 |---|---|
 | `makeShadowFrame(settings, direction)` | 根据固定 `center` / `halfExtent` / `nearPlane` / `farPlane` 构造单级正交阴影投影 |
 | `makeShadowFrameForBounds(settings, direction, casterBounds)` | 按投射物世界包围盒自适应拟合范围并执行纹素网格对齐防抖 |
-| `makeCascadedShadowFrame(settings, direction, camera, near, far, casterBounds)` | 按相机视锥执行 PSSM 对数-线性切分（`cascadeSplitLambda`）、包围球包裹与纹素对齐，生成 1–4 级 `cascadeViewProjections` 与 `cascadeSplits` |
-| `makeSpotShadowViewProjection(light)` | 为启用的投影聚光灯（最多 4 盏，需满足正强度、非零外锥角与 `range > 0.05`）构造透视光源矩阵 |
+| `makeCascadedShadowFrame(settings, direction, camera, near, far, casterBounds)` | 按相机视锥执行 PSSM 对数-线性切分、包围球包裹与纹素对齐，生成 1–4 级 `cascadeViewProjections` 与 `cascadeSplits` |
+| `makeSpotShadowViewProjection(light)` | 为启用的投影聚光灯（需满足正强度、非零外锥角与 `range > 0.05`）构造透视光源矩阵 |
 
-- **采样与平滑**：使用 `VK_IMAGE_VIEW_TYPE_2D_ARRAY`（无阴影时绑定 1×1 全亮白图），片元按视图空间负深度选定级联层并执行 **3×3 亚像素 Tent PCF** 过滤，支持深度偏移（`depthBias`）、法线偏移（`normalBias`）、级联交界混合（`cascadeBlendRatio` in `[0, 0.5]`）以及 90%–100% 远距平滑淡出。
+采样与平滑使用 **3×3 亚像素 Tent PCF** 过滤、级联交界混合以及 90%–100% 远距平滑淡出。
 
 ---
 
-## 离屏 HDR 视口管线与后处理
+## 离屏视口与多阶段管线
 
-`drawFrame(input, clearColor, recordUi)` 用于直接向交换链绘制无阴影基础帧；**`drawSceneTarget(output, input, clearColor, recordUi)`** 则是编辑器与完整视口管线的核心入口，按固定顺序执行以下渲染阶段：
+`drawFrame(input, clearColor, recordUi)` 用于直接向交换链绘制无阴影基础帧；**`drawSceneTarget(output, input, clearColor, recordUi)`** 则是编辑器与完整视口管线的核心入口，按固定顺序执行以下阶段：
 
 ```text
-[1] 可选阴影深度 Pass ──► 方向光 CSM (2D_ARRAY) + 最多 4 盏聚光灯阴影 (2D_ARRAY)
+[1] 可选阴影深度 Pass ──► 方向光 CSM + 最多 4 盏聚光灯阴影
          │
          ▼
-[2] 线性 HDR 主场景 (R16G16B16A16_SFLOAT + 深度附件)
+[2] 线性 HDR 主场景 (RGBA16F + 深度)
     ├── Opaque / Mask 绘制项（按材质双面与线框状态动态配置）
     ├── 可选环境天空盒 (LESS_OR_EQUAL，无 IBL 时回退 clearColor)
     ├── Blend 半透明绘制项（写入预乘线性颜色与覆盖 alpha）
-    └── 可选 3D 调试辅助线 (debugLines, LINE_LIST)
+    └── 可选 3D 调试辅助线 (debugLines)
          │
          ▼
-[3] 可选 SSAO + 双边模糊 (R8_UNORM) ──► 由深度重建视图位置与法线，16 样本半球核
+[3] 可选 SSAO + 双边模糊 ──► 由深度重建视图位置与法线，16 样本半球核
          │
          ▼
-[4] 可选 5 级 HDR Bloom (R16G16B16A16_SFLOAT 链) ──► Karis 防闪烁提取 → 13-tap 降采样 → 9-tap 升采样
+[4] 可选 5 级 HDR Bloom ──► Karis 防闪烁提取 → 13-tap 降采样 → 9-tap 升采样
          │
          ▼
-[5] 全屏 Display Pass ──► 合成 SSAO 与 Bloom → 还原半透明非预乘色 → 曝光([-8, +8] EV) → 色调映射 → sRGB 编码 → LDR (R8G8B8A8_UNORM)
+[5] 全屏 Display Pass ──► 合成 SSAO 与 Bloom → 还原半透明非预乘色 → 曝光([-8, +8] EV) → 色调映射 → sRGB 编码 → LDR (RGBA8)
          │
          ▼
 [6] 可选 LDR FXAA ──► 固定质量抗锯齿输出到独立 RGBA8 图像
          │
          ▼
-[7] 可选选中轮廓合成 ──► R8_UNORM 物体掩码绘制 + 屏幕空间圆形核膨胀描边（位于色调映射之后，保持锐利）
+[7] 可选选中轮廓合成 ──► 物体掩码绘制 + 屏幕空间圆形核膨胀描边（位于色调映射之后，保持锐利）
          │
          ▼
-[8] 交换链 UI 合成 ──► ImGui 采样最终视口图像并与界面一起提交呈现
+[8] 交换链 UI 合成 ──► ImGui 采样 sceneImage(output) 并与界面一起提交呈现
 ```
 
-### 帧输入、显示设置与辅助接口
+### 帧输入、显示设置与辅助结构
 
-| 类型 / 接口 | 说明 |
-|---|---|
-| **`FrameInput`**（`frame_input.h`） | 汇集 `extent`、`camera`、借用的 `draws` / `shadowDraws` / `debugLines` / `outlineDraws` span、`lighting`、可选 `shadow`、`display`、`iblEnabled`、`outlineColor`、`spotShadow*` 参数以及 `wireframe` 请求 |
-| **`DisplaySettings`**（`display.h`） | `toneMapping`（`Off` / `Reinhard` / `AcesFilmic`）、`exposureEv`（`[-8, +8]`）、`skyboxEnabled`、`bloomEnabled`、`bloomThreshold`（`>= 0`）、`bloomIntensity`（`[0, 4]`）、`ssaoEnabled`、`ssaoRadius`（`[0.05, 5]`）、`ssaoBias`（`[0, 0.5]`）、`ssaoIntensity`（`[0, 4]`） |
-| **`lastViewportStats()`** | 非等待读取最近一次已完成视口帧槽的 `ViewportStats`（`hasCompletedSample`、`gpuTimestampAvailable`、`gpuTimeMs`、`sceneDrawCount`、`shadowDrawCount`） |
-| **`captureLastSceneViewport()`** | 显式同步等待并回读最近一次成功提交的离屏视口最终 `RGBA8` 图像（无输出时返回 `std::nullopt`） |
-| **`renderThumbnail(...)`** | 在独立离屏目标上同步渲染 LDR 缩略图（默认 `128×128`，启用主场景 + Display Pass，关闭阴影/Bloom/FXAA），结果归调用方 `GpuResources` 持有 |
-| **`registerUiTexture` / `unregisterUiTexture`** | 注册/注销供 ImGui 采样的二维 `Texture`；交换链重建后标识保持有效，注销后在途帧仍安全保留至 Fence 完成 |
-| **`wireframeSupported()`** | 查询当前物理设备是否启用了 `fillModeNonSolid` |
+- **`DebugLine`**（`frame_input.h`）：`start`、`end`、`color`（线性 RGB）、`alpha`。
+- **`FrameInput`**（`frame_input.h`）：包含 `extent`、`camera`、借用的 `draws` / `shadowDraws` / `debugLines` / `outlineDraws` `std::span`、`lighting`、可选 `shadow`、`display`、`iblEnabled`、`outlineColor`（sRGB RGBA）、`spotShadowResolution`、`spotShadowDepthBias`、`spotShadowNormalBias` 以及 `wireframe`。
+- **`DisplaySettings`**（`display.h`）：`toneMapping`（`Off` / `Reinhard` / `AcesFilmic`）、`exposureEv`（`[-8, +8]`）、`skyboxEnabled`、`bloomEnabled`、`bloomThreshold`（`>= 0`）、`bloomIntensity`（`[0, 4]`）、`ssaoEnabled`、`ssaoRadius`（`[0.05, 5]`）、`ssaoBias`（`[0, 0.5]`）、`ssaoIntensity`（`[0, 4]`）。
+- **`ViewportStats`**（`renderer.h`）：由 `lastViewportStats()` 非等待读取最近一次已完成视口帧统计样本，包含 `hasCompletedSample`、`gpuTimestampAvailable`、`gpuTimeMs`、`sceneDrawCount`、`shadowDrawCount`。
+- **`CapturedViewportImage`**（`renderer.h`）：由 `captureLastSceneViewport()` 同步等待并回读最近一次成功提交的离屏视口最终 `RGBA8` 图像（`extent` + `rgba8`），无输出时返回 `std::nullopt`。
 
-### GPU IBL 预计算
+### 辅助接口与 IBL 预计算
 
-在调用 `prepareDisplayResources` 后，调用 `prepareEnvironmentPrecomputeResources(...)` 安装等距柱状转立方体、辐照度卷积与 GGX 预过滤管线：
-- `buildIblFromEquirectangular(resources, equirectHdr)` 在一次同步提交中将线性 `RGBA16F` 2D HDRI 转换为 `32×32` 单级漫反射辐照度 Cubemap 与 `128×128` 8 级预过滤镜面 Cubemap，存入指定 `GpuResources`。
-- `prepareIblResources(irradiance, prefiltered, brdfLut)` 安装或热切换共享 IBL 环境与 BRDF LUT（切换前等待全部在途帧槽完成并更新描述符）。
+- **`sceneImage(output)`**：返回当前帧槽离屏视口图像供 ImGui 采样的纹理标识（无效或未准备时返回 `0`）。
+- **`renderThumbnail(resources, input, clearColor, extent)`**：在独立离屏目标上同步渲染 LDR 缩略图（默认 `128×128`，仅启用主场景 + Display Pass，内部强制关闭方向光与聚光灯阴影、IBL、天空盒、Bloom、SSAO、FXAA、选中轮廓与调试线），结果由调用方 `GpuResources` 持有。
+- **`registerUiTexture` / `unregisterUiTexture`**：注册/注销供 ImGui 采样的二维 `Texture`；交换链重建后标识保持有效，注销后在途帧仍安全保留至关联 Fence 完成。
+- **`buildIblFromEquirectangular(resources, equirectHdr)`**：在一次同步提交中将线性 `RGBA16F` 2D HDRI 转换为 `32×32` 单级漫反射辐照度 Cubemap 与 `128×128` 8 级预过滤镜面 Cubemap，存入指定 `GpuResources`。
 
 ---
 
 ## ImGui 集成与帧调用时序
 
-`Integration::ImGuiRenderer` 基于固定版本 `v1.91.9b-docking`（启用 Docking 与键盘导航，单操作系统窗口）接入 Vulkan Dynamic Rendering 与 GLFW 后端：
+`Integration::ImGuiRenderer` 基于固定版本 `v1.91.9b-docking`（启用 Docking 与键盘导航，单操作系统窗口）接入渲染器与 GLFW 后端：
 
-1. **字体与 DPI 缩放**：优先从 `<cwd>/assets/fonts/NotoSansSC-Regular.otf` 加载字体（覆盖英文与常用简体中文，缺失时记告警回退内置默认字体）。基础字号为 `18`（基础 `FramePadding` `(8, 6)`、`WindowPadding` `(12, 12)`），每帧在 `beginUiFrame()` 中检测显示器 `contentScale` 与像素密度 `framebufferScale = framebufferHeight / windowHeight`，变化时等待 GPU 空闲后按 `18 × contentScale` 重建字体图集，并以 `FontGlobalScale = 1 / framebufferScale`、样式缩放 `contentScale / framebufferScale` 抵消双重放大。可通过 `setUiStyleCallback()` 注册基础主题回调。
+1. **字体与 DPI 缩放**：优先从 `<cwd>/assets/fonts/NotoSansSC-Regular.otf` 加载字体（覆盖英文与常用简体中文，缺失时记告警回退内置默认字体）。每帧在 `beginUiFrame()` 中检测显示器 `contentScale` 与像素密度变化，变化时自动重建字体图集并按比例缩放界面样式。可通过 `Renderer::setUiStyleCallback()` 注册基础主题回调（每次主题应用前重置基础 `ImGuiStyle` 后再执行统一 DPI 缩放）。
 2. **标准主循环时序**：
    ```cpp
    window->beginInputFrame();

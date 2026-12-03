@@ -9,14 +9,14 @@
 | 头文件（`app/common/`） | 核心类型 / 接口 | 职责 |
 |---|---|---|
 | `app_session.h` | `AppSession`、`SessionCallbacks`、`FrameTime` | 持有 Window、Renderer、FileIO、AssetSource、Scene 并驱动主循环 |
-| `session_options.h` | `SessionOptions` | 窗口初始尺寸、Validation 模式与 22 个生产 Shader / 默认 IBL 路径 |
+| `session_options.h` | `SessionOptions` | 窗口初始尺寸、默认 `clearColor`、Validation 模式与 22 个生产 Shader / 默认 IBL 路径 |
 | `startup_config.h` | `StartupConfig`、`decodeStartupConfig`、`readStartupConfig` | 解析 cwd 下的 `incubator.json` 启动配置 |
 | `validation_mode.h` | `VALIDATION_MODE` | 编译期选择 Vulkan Validation 策略（Debug `Optional` / Release `Disabled`） |
 | `viewport.h` | `viewportExtent` | 将视口逻辑尺寸按双轴 framebuffer 比例换算为像素尺寸 |
 | `viewport_input.h` | `UiInput`、`ViewportRegion`、`viewportInput` | 零 ImGui 依赖的视口输入数据结构与坐标映射 |
 | `ui_input.h` | `UiInputAdapter` | 从 ImGui 读取已消费输入批次并管理失焦取消/中性帧恢复 |
 | `orbit_camera.h` | `OrbitCamera` | 右键旋转、中键平移、滚轮缩放与包围盒聚焦状态机 |
-| `lighting_controls.h` | `lightingWidget`、`lightingControls` | 共用方向光 Yaw/Pitch、颜色、强度与环境系数面板控件 |
+| `lighting_controls.h` | `LightingControlResult`、`lightingWidget`、`lightingControls` | 共用方向光 Yaw/Pitch、颜色、强度与环境系数面板控件（`active` 用于上层属性事务判定） |
 
 ---
 
@@ -26,7 +26,7 @@
 
 ### 生命周期与资源拥有顺序
 
-- **启动准备**：按 `FileIO` → `AssetSource`（绑定到 `ResourceManager` 并注册三类 Loader）→ `Window` → `Renderer`（准备默认主场景与显示 Shader）→ 默认空 `Scene` 顺序构造。
+- **启动准备**：按 `FileIO` → `AssetSource`（绑定到 `ResourceManager` 并注册三类 Loader）→ `Window` → `Renderer`（准备默认主场景与显示 Shader）→ 默认空 `Scene` 顺序构造；构造函数默认预设 `shadowSettings().depthBias = 0.003f`。
 - **每轮主循环顺序**：
   ```text
   Window::beginInputFrame() → Window::pollEvents() → Callbacks::update(FrameTime)
@@ -35,13 +35,23 @@
         │
         └──[Renderer::beginUiFrame() 返回有效 extent]
                 ├── Callbacks::layout()           （确定视口图像区域与像素尺寸）
-                ├── Callbacks::input() / cancelInteraction()
+                ├── Callbacks::cancelInteraction() / Callbacks::input()（失焦帧或零视口尺寸跳过 input）
                 ├── Callbacks::ui()               （绘制面板并提交编辑）
                 ├── Scene::extractSceneFrame()    （结合 debugLines 与选中集合）
                 ├── ImGuiRenderer::endFrame()
                 └── Renderer::drawSceneTarget() / drawFrame()
   ```
 - **退出清理顺序**：先释放所有 `SessionCallbacks` 回调（使应用层的 `ModelManager` 与外部资产先销毁），再依次执行注册的 `gpuCleanup`、释放 `Scene` 与 IBL 纹理、调用 `ResourceManager::reset()` 清除 Loader 并解绑 `AssetSource`，最后按逆序销毁 `Renderer`、`Window`、`AssetSource` 与 `FileIO`。
+
+### AppSession 核心公开接口
+
+| 类别 | 接口 |
+|---|---|
+| **运行与关闭** | `run(app, callbacks)`、`requestExit()`、`isOpen()`、`requireOpen()` |
+| **子系统与场景访问** | `window()`、`renderer()`、`fileIO()`、`assetSource()`、`scene()`、`setScene(std::unique_ptr<Scene>)` |
+| **预览与背景配置** | `clearColor()`、`shadowSettings()`、`fxaaEnabled()`、`wireframeEnabled()`、`iblEnabled()` |
+| **离屏视口与扩展回调** | `setDebugLineBuilder(...)`、`setGpuCleanup(...)`、`setSelectedEntitiesProvider(...)`、`sceneOutput()`、`drawSceneImage()`、`viewportRegion()`、`sceneExtent()`、`sceneDrawList()` |
+| **状态与统计** | `lastFrameTime()`、`viewportStats()` |
 
 ### 按需 GPU 资源准备
 
@@ -86,7 +96,7 @@ const auto extent = App::viewportExtent(contentSize.x, contentSize.y, fbScaleX, 
 
 `UiInputAdapter` 从当前帧的 ImGui 上下文读取鼠标按键边沿、光标坐标、拖拽距离平方、滚轮增量及捕获标记（`WantCaptureMouse` / `WantCaptureKeyboard`），再由 `viewportInput()` 将光标位置变换为相对场景图像左上角的逻辑坐标，并将鼠标捕获判定收窄到视口图像区域本身（面板标题栏、菜单与其他窗口不计入视口悬停）。
 
-当发生窗口失焦、最小化或场景切换时，`AppSession` 调用 `UiInputAdapter::cancel()` 与 `Callbacks::cancelInteraction()`：适配器丢弃后续交互输入，直到 ImGui 待处理输入队列排空且原生 `InputState` 与 ImGui 关键键鼠（左/右/中键与 `F`/`W`/`E`/`R`/`Z`/`Y`）全部释放后才恢复响应，确保恢复焦点时不产生跳变。
+当发生窗口失焦、最小化或零视口尺寸时，`AppSession` 调用 `UiInputAdapter::cancel()` 与 `Callbacks::cancelInteraction()` 并跳过该帧 `Callbacks::input()`：适配器丢弃后续交互输入，直到窗口重新聚焦、ImGui 待处理输入队列排空且被监听的键鼠输入均已释放后才恢复响应，确保恢复焦点时不产生跳变。
 
 ### 轨道相机
 

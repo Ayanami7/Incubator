@@ -9,7 +9,7 @@
 按 [开发工作流](../../WORKFLOW.md) 编译 `all` 或单独构建 `demo` 后，从构建目录运行：
 
 ```powershell
-Set-Location 'E:/Project/VScode/Incubator/build'
+Set-Location build
 ./examples/demo/demo.exe
 ```
 
@@ -28,7 +28,7 @@ Demo 启动后通过 `Showcase` 全屏呈现单个 `Scene` 视口与精简浮动
 | **Reset camera** | 恢复启动场景的初始相机位姿、透视参数与轨道状态 |
 | **Lighting**（折叠面板） | 调用 `App::lightingWidget` 实时调节方向光 Yaw/Pitch、线性颜色、强度与环境系数 |
 | **Shadows** | 开关本会话阴影预览（Demo 默认开启） |
-| **Shadow bias**（折叠面板） | 调整阴影接收深度偏移（Demo 预设为 `0.003`，范围 `[0, 0.01]`） |
+| **Shadow bias**（折叠面板） | 调整阴影接收深度偏移（沿用 `AppSession` 默认预设 `0.003`，范围 `[0, 0.01]`） |
 
 > 所有参数调整均直接作用在当前会话的内存场景与 `ShadowSettings` 上并参与本帧提取，不会写回磁盘上的场景文件。
 
@@ -36,7 +36,7 @@ Demo 启动后通过 `Showcase` 全屏呈现单个 `Scene` 视口与精简浮动
 
 ## 实现结构与生命周期
 
-- **`DemoApp`**（`examples/demo/demo_app.h / .cpp`）：薄包装 [AppSession](../app/common.md#appsession-会话与主循环)，对外提供 `run()`、`sceneViewport()`、`shadowSettings()` 等会话访问接口，阴影接收偏移预设为 `0.003`。
+- **`DemoApp`**（`examples/demo/demo_app.h / .cpp`）：薄包装 [AppSession](../app/common.md#appsession-会话与主循环)，对外提供 `run()`、`sceneViewport()`、`shadowSettings()` 等会话访问接口，阴影接收深度偏移继承 `AppSession` 默认值 `0.003`。
 - **`Showcase`**（`examples/demo/showcase.h`）：通过 `makeCallbacks(startupScene)` 接入 `AppSession`：
   1. `initialize`：构造会话独占的 `Model::ModelManager`，调用 `Scene::readScene` 与 `Scene::rebuildScene` 加载展示场景并同步 `OrbitCamera`。
   2. `layout` / `ui` / `input`：每帧全屏布局场景视口，消费经 `UiInputAdapter` 过滤后的输入更新相机并绘制 `Demo controls` 面板。

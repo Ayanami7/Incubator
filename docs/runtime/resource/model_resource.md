@@ -105,11 +105,11 @@ public:
 
 | 组件 | 验收条件 |
 |---|---|
-| **几何（`MeshData`）** | 顶点与索引数组均非空；索引数量为 3 的倍数且在 `uint32_t` 绘制计数范围内；所有索引不越界；顶点坐标、UV 与法线均为有限值（UV 可超出 `[0,1]`；零法线合法） |
-| **材质（`ModelMaterial`）** | `color` 与 `emissiveFactor` 有限且在 `[0, 1]`；`normalScale`、`alphaCutoff` 有限非负；`metallic`、`roughness`、`baseAlpha` 在 `[0, 1]`；`alphaMode` 合法；同一贴图槽的外部路径与内嵌索引互斥（外部路径须经 `canonicalizeResourceKey` 规范化，内嵌索引不越界） |
-| **内嵌纹理** | 尺寸与 `rgba8` 字节长度严格一致（`width * height * 4`） |
+| **几何（`MeshData`）** | 顶点与索引数组均非空；索引数量为 3 的倍数且在 `uint32_t` 绘制计数范围内；所有索引不越界；顶点坐标、UV、法线与切线均为有限值（UV 可超出 `[0,1]`；零法线/零切线合法） |
+| **材质（`ModelMaterial`）** | `color` 与 `emissiveFactor` 有限且在 `[0, 1]`；`normalScale`、`alphaCutoff` 有限非负；`metallic`、`roughness`、`baseAlpha` 在 `[0, 1]`；`alphaMode` 合法；同一贴图槽的外部路径与内嵌索引互斥（外部路径须经 `canonicalizeResourceKey` 规范化，内嵌索引不越界）；非基色贴图（法线、金属粗糙度、自发光）外部路径仅接受 PNG 或 JPEG |
+| **内嵌纹理** | 宽高须在 `[1, 4096]`（`TextureResource::MAX_DIMENSION`）范围内、字节总长不超过 `64 MiB`（`TextureResource::MAX_PIXEL_BYTES`），且与 `rgba8` 字节长度严格一致（`width * height * 4`） |
 | **部分（`ModelPart`）** | `geometry` 与 `material` 索引在本资产数组范围内 |
-| **节点层级** | 以 `rootNode` 为根构成单父连通树（无环、无重复父节点、无孤立节点）；所有 `localTransform` 元素有限；`parts` 与 `children` 索引有效 |
+| **节点层级** | `nodes` 非空且 `rootNode < nodes.size()`；以 `rootNode` 为根构成单父连通树（无环、无重复父节点、无孤立节点）；所有 `localTransform` 元素有限；`parts` 与 `children` 索引有效 |
 
 ### 局部包围盒与坐标系约定
 

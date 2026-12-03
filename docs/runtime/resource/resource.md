@@ -13,11 +13,10 @@ ResourceId ──► ResourceRegistry ──► ResourceManager ──► Loader
 
 | 层级 | 核心组件 | 职责 | 文档 |
 |---|---|---|---|
-| **类型与身份** | `ResourceType`、`ResourceId`、`AssetInfo` | 封闭资源类型枚举、规范化虚拟路径键与 64 位跨会话 ID | [resource_type.md](./resource_type.md)、[resource_id.md](./resource_id.md)、[asset_info.md](./asset_info.md) |
-| **登记与挂载** | `ResourceRegistry`、`ResourceObject` | 全局去重、碰撞检测、引用计数与 CPU 对象唯一挂载点 | [resource_registry.md](./resource_registry.md)、[resource_object.md](./resource_object.md) |
+| **类型、身份与对象** | `ResourceType`、`ResourceId`、`AssetInfo`、`ResourceObject`、`ResourceRegistry` | 封闭资源类型、规范化虚拟路径键、64 位跨会话 ID 与去重登记 | 本页下文 |
+| **资产源与外部导入** | `AssetSource`、`importExternalModel` | 单目录虚拟路径映射、目录项枚举与外部 glTF/GLB/OBJ 复制导入 | [asset_source.md](./asset_source.md) |
 | **门面与持有** | `ResourceManager`、`CpuResource` | Loader 路由表、目录发现、状态查询与 RAII 引用计数持有 | [resource_manager.md](./resource_manager.md) |
 | **加载器桥接** | `LoaderBase`、`ShaderLoader`、`TextureLoader`、`ModelLoader` | 读取磁盘资产并构造具体 CPU 载荷（SPIR-V / RGBA8 / RGBA16F / 静态模型） | [loader.md](./loader/loader.md)、[shader_loader.md](./loader/shader_loader.md)、[texture_loader.md](./loader/texture_loader.md)、[model_loader.md](./loader/model_loader.md) |
-| **资产源与导入** | `AssetSource`、`importExternalModel` | 单目录虚拟路径映射、目录项枚举与外部 glTF/GLB/OBJ 复制导入 | 本页下文 |
 | **模型 CPU 数据** | `MeshData`、`ModelResource` | 几何、材质、材质槽、节点层级与局部包围盒 | [model_resource.md](./model_resource.md) |
 
 ---
@@ -50,91 +49,113 @@ src/runtime/resource/
 
 ---
 
-## 单目录资产源
+## 类型与稳定身份
 
-`AssetSource`（`#include "runtime/resource/asset_source.h"`，命名空间 `Incubator::Resource`）将相对虚拟路径映射到构造时捕获的单个绝对物理目录根（默认按构造时 `cwd` 解析为 `<cwd>/assets`）。后续工作目录变化不会影响已绑定资产源的路径解析；物理根路径只用于文件访问和诊断日志，不进入 `ResourceId`、`ModelReference` 或场景文件持久化。
+### ResourceType（`resource_type.h`）
+
+`ResourceType` 定义引擎支持的封闭资源类型集合，同时充当资源对象类型标签与 `ResourceManager` 的 Loader 路由键（命名空间 `Incubator::Resource`）：
 
 ```cpp
-enum class AssetKind
+enum class ResourceType : Utils::Hash
 {
-    Directory,   // 子目录
-    Model,       // .obj / .gltf / .glb
-    Texture,     // .png / .jpg / .jpeg
-    Dependency,  // .bin / .mtl
-    File         // 其他普通文件
-};
-
-struct AssetEntry
-{
-    std::string name;  // 原始 UTF-8 名称
-    std::string path;  // 规范化小写 ASCII 虚拟路径
-    AssetKind kind;
-};
-
-class AssetSource final
-{
-public:
-    explicit AssetSource(FileIO::FileIO& fileIO, const std::filesystem::path& root = "assets");
-
-    const std::filesystem::path& root() const noexcept;
-    std::filesystem::path resolve(std::string_view virtualPath) const;
-    bool exists(std::string_view virtualPath) const;
-    std::vector<AssetEntry> listDirectory(std::string_view directory = {}) const;
-    std::unique_ptr<FileIO::FileHandle> open(
-        std::string_view virtualPath, FileIO::ShareMode share = FileIO::ShareMode::Read) const;
-    FileIO::FileIO& fileIO() const noexcept;
+    TEXTURE = Utils::constHash("TEXTURE"),
+    MODEL   = Utils::constHash("MODEL"),
+    SHADER  = Utils::constHash("SHADER"),
+    INVALID = 0
 };
 ```
 
-### 约束与生命周期顺序
+- 底层类型为 `Utils::Hash`（`uint64_t`），编译期由 `Utils::constHash(...)` 确定，保证跨平台与跨会话稳定。
+- `INVALID = 0` 为无效类型哨兵；登记、ID 计算与加载入口遇到 `INVALID` 时拒绝操作。新增类型须继续通过 `Utils::constHash("<NAME>")` 分配，不可改动已有枚举值。
 
-1. **词法越根校验**：`resolve` / `open` / `exists` 校验相对 UTF-8 路径，拒绝空路径、绝对路径、盘符/UNC 与词法越出根目录的 `..` 路径。`listDirectory` 返回按 `path` 排序的直接子项，忽略目录符号链接与重解析点（直接请求其子路径同样被拒绝）。
-2. **文件分类说明**：`AssetKind` 仅根据扩展名提示候选类别，不代表内容已通过解码或校验；`listDirectory` 与 `ResourceManager::query()` 不触发登记或加载。
-3. **会话初始化与清理顺序**：
-   - 启动：`FileIO` → `AssetSource` → `ResourceManager::bindAssetSource(&source)` → `registerLoader(...)`
-   - 退出：释放全部 `CpuResource` 持有 → `ResourceManager::reset()` 清除路由 → `bindAssetSource(nullptr)` → 销毁 `AssetSource` → 销毁 `FileIO`
-   - 当仍有注册的 Loader、未释放的 `CpuResource` 持有或挂载对象时，换绑或解绑资产源会抛出 `Error::Exception(CONFIG)` 并保持原状态；零持有且无挂载对象的历史身份登记可在换绑时保留。
+### 虚拟路径规范化与 `ResourceId`（`resource_id.h`）
+
+```cpp
+std::string canonicalizeResourceKey(std::string_view virtualPath);
+
+class ResourceId
+{
+public:
+    ResourceId() = default;  // 默认无效 ID（0）
+
+    static ResourceId fromPath(ResourceType type, std::string_view virtualPath);
+    static ResourceId fromPathOnly(std::string_view virtualPath);
+
+    bool valid() const noexcept;
+    Utils::Hash value() const noexcept;
+    explicit operator Utils::Hash() const noexcept;
+
+    std::string toString() const;                       // 十六进制字符串（无 0x 前缀）
+    static ResourceId fromString(std::string_view hex); // 解析失败或为 0 返回无效 ID
+};
+
+bool operator==(ResourceId lhs, ResourceId rhs) noexcept;
+bool operator<(ResourceId lhs, ResourceId rhs) noexcept;
+```
+
+- **`canonicalizeResourceKey` 规则**：按序执行 `Path::normalize` 统一 `/` 并折叠 `.`/`..` → 拒绝空路径 → 调用 `Path::hasRootName` 拒绝任何盘符（含 `C:foo`）与 UNC 前缀 → 剥离单个前导 `/` → 拒绝仍以 `..` 开头的越根路径 → 调用 `Path::toLowerASCII` 折叠 ASCII 大小写（保留中文等非 ASCII 字符）。任意校验失败返回空串。
+- **ID 计算**：使用域种子 `Utils::constHash("Incubator::Resource")`，依次 `Utils::combine` 域种子、类型标签与规范化路径哈希；`ResourceType::INVALID` 或非法路径返回无效 ID（`0`）。支持相等与小于比较，可直接作为 `std::map` / `std::set` 键。
+
+### AssetInfo（`asset_info.h`）
+
+`AssetInfo` 描述资源的稳定身份与规范化相对虚拟路径，不含物理根路径，本身不执行 I/O 也不保存加载状态：
+
+```cpp
+struct AssetInfo
+{
+    ResourceId id;                              // 资源唯一身份
+    ResourceType type = ResourceType::INVALID;  // 资源类型标签
+    std::string virtualPath;                    // 规范化后的虚拟路径（唯一真源）
+
+    bool valid() const noexcept { return id.valid(); }
+};
+```
+
+完整不变量（`type != INVALID`、`virtualPath` 已规范化及三者一致性）由登记边界统一维护。
 
 ---
 
-## 外部模型文件导入（`AssetImporter`）
+## CPU 对象基类与全局登记
 
-- **头文件**：`#include "runtime/resource/asset_importer.h"`
-- **命名空间**：`Incubator::Resource`
+### ResourceObject（`resource_object.h`）
+
+`ResourceObject` 是所有 CPU 侧已加载资源对象的抽象基类（不可拷贝），仅保存身份 `id()` 与类型 `type()`：
 
 ```cpp
-struct ModelImportOptions
+class ResourceObject
 {
-    std::string targetDirectory = "models";  // 目标虚拟父目录；空字符串表示资产根
-};
+public:
+    virtual ~ResourceObject() = default;
 
-struct ImportedModelResult
-{
-    std::string virtualPath;                        // 导入后主模型文件的规范虚拟路径
-    std::string targetDirectory;                    // 新建独立子目录的虚拟路径
-    std::vector<std::string> copiedVirtualPaths;    // 本次复制的所有文件虚拟路径
-};
+    ResourceId id() const noexcept;
+    ResourceType type() const noexcept;
 
-ImportedModelResult importExternalModel(AssetSource& targetSource,
-                                        const std::filesystem::path& externalSourcePath,
-                                        const ModelImportOptions& options = {});
+    ResourceObject(const ResourceObject&) = delete;
+    ResourceObject& operator=(const ResourceObject&) = delete;
+
+protected:
+    ResourceObject(ResourceId id, ResourceType type);
+};
 ```
 
-### 导入规则与原子回滚
+内置派生类（均声明为 `final`）：
+- `ShaderResource`（`ResourceType::SHADER`）：SPIR-V 32 位字节码数组。
+- `TextureResource`（`ResourceType::TEXTURE`）：sRGB RGBA8 二维像素。
+- `FloatTextureResource`（`ResourceType::TEXTURE`）：线性 RGBA16F 浮点 2D 或 Cubemap 多级 mip 载荷。
+- `ModelResource`（`ResourceType::MODEL`）：静态模型几何、材质、内嵌纹理、部分与节点层级。
 
-- **支持格式**：静态 `.gltf` 2.0、`.glb` 2.0 与 `.obj`（仅依赖纯 CPU 路径校验与文本/容器解析）。
-  - **glTF**：按模型文件所在目录解析外部 `.bin` 与 PNG/JPEG 纹理 URI，保留相对层级原样复制。
-  - **OBJ**：收集声明的 `.mtl` 及其 `map_Kd` 引用的 PNG/JPEG 贴图（相对 MTL 目录解析）。
-  - **GLB**：校验容器头与内嵌依赖后按单文件复制。
-- **目标目录命名**：在 `options.targetDirectory` 下为本次导入创建独立子目录 `<stem>`；若已存在同名目录或文件，则自动追加数字后缀（`<stem>_1`、`<stem>_2`……）。
-- **边界校验与失败回滚**：依赖文件必须可读且位于外部模型所在目录子树内，拒绝绝对路径、盘符路径、`data:` 内嵌 URI 与目录重解析点（异常码 `IO`）。复制任意环节失败时，自动删除本次已创建的文件与目录，确保目标资产根干净。
-- **工作目录说明**：使用默认资产源（`<cwd>/assets`）的应用（如从 `build/` 启动的 Editor）会把文件导入至 `build/assets/`；清理构建目录会同步移除该目录下的导入文件。
+### ResourceRegistry 语义（`resource_registry.h`）
+
+`ResourceRegistry` 是资源系统的全局底层存储（全局单例），负责按 `(ResourceType, 规范化虚拟路径)` 去重登记、双向哈希碰撞校验、引用计数维护及 `ResourceObject` 的唯一挂载；业务调用方统一通过 [ResourceManager](./resource_manager.md) 访问，通常不直接操作本类：
+
+- **幂等登记与冲突拦截**：同一 `(type, 规范化路径)` 再次登记直接返回既有 `ResourceId`；若 `ResourceId` 或 `(type, key)` 发生哈希冲突，登记边界记录 `resource` 日志并返回无效 ID（不抛出异常，也不污染已有条目）。
+- **引用计数与生命周期**：外部持有归零后，上层 `ResourceManager` 调用 `detachObject` 卸载 CPU 对象载荷，并保留身份登记以便后续重新加载；`hasLiveResources()` 用于检查是否仍存在活跃持有或已挂载对象（在 `bindAssetSource` 换绑/解绑前校验）。
+- **测试隔离入口**：`clear()` 用于引擎关闭或测试隔离清理全部条目；`injectEntry()` 仅用于底层单测构造碰撞或条目校验。
 
 ---
 
 ## 设计准则
 
-1. **跨会话稳定身份**：ID 由 `(ResourceType, 规范化虚拟路径)` 哈希确定，不依赖加载顺序。
-2. **单一真相源**：虚拟路径由 `AssetInfo` 权威保存，引用计数与对象挂载由 `ResourceRegistry::Entry` 管理。
-3. **预期失败走返回值**：`ResourceManager::hold<T>()` 捕获 Loader 异常并记录一次日志，返回带 `failure()` 的空 `CpuResource`，不向外抛异常。
-4. **同步加载原语**：资产加载与 CPU 载荷准备均同步执行，成功即挂载可用，不维护异步加载中或错误状态机。
+1. **跨会话稳定身份**：ID 由 `(ResourceType, 规范化虚拟路径)` 哈希确定，不依赖加载顺序或机器物理路径。
+2. **预期失败走返回值**：`ResourceManager::hold<T>()` 捕获 Loader 异常并统一记录一次日志，返回带 `failure()` 的空 `CpuResource`，不向外抛异常。
+3. **同步加载原语**：资产加载与 CPU 载荷准备均同步执行，成功即挂载可用，不维护异步加载中或错误状态机。

@@ -66,7 +66,8 @@ public:
 ```
 
 - `addSink` / `removeSink` 通过全局带锁分发 Sink 转发全部模块日志，可在日志输出期间动态挂接/卸载（例如 Editor 的 Console 面板）。
-- `setFileSinkConfig` 支持在运行时动态开启、切换或关闭文件输出。
+- `Registry::init` 仅在首次初始化前生效，重复调用会被静默忽略；`file_config` 生成的文件 Sink 固定使用 `DEFAULT_PATTERN`。
+- `setFileSinkConfig` 支持在运行时开启或关闭文件输出：传入空 `log_dir` 关闭当前文件 Sink；若文件 Sink 已开启且传入非空 `log_dir`，调用将被忽略（如需切换目录，需先传入空 `log_dir` 关闭后再重新设置）。
 
 ### Logger 句柄与辅助函数
 

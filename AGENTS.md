@@ -36,14 +36,14 @@ Incubator/
 └── README.md           # 项目说明
 ```
 
-正式目录为 `app/editor/`，独立目标为 `Editor`，不创建 `apps/`。Editor 提供虚拟资产目录浏览、模型加入场景及显式未使用模型清理；当前范围以[任务索引](./.agents/specs/tasks/README.md)为准，构建约定见 [CMake 结构](./docs/cmake.md#正式应用目标appeditor)。候选方向不是实施承诺。
+正式目录为 `app/editor/`，独立目标为 `Editor`，不创建 `apps/`。Editor 提供工作区停靠布局、外部资产导入与热重载、场景层级与 PBR 材质编辑、视口 Gizmo 交互、Undo/Redo 与场景持久化；当前范围以[任务索引](./.agents/specs/tasks/README.md)为准，构建约定见 [CMake 结构](./docs/cmake.md#正式应用目标appeditor)。候选方向不是实施承诺。
 
 ## 工作约定
 
 - 无明确要求时，不读写 `archived/` 目录下的文件。
 - 构建与测试命令遵循 [WORKFLOW.md](./WORKFLOW.md)，配置和构建统一使用 UTF-8 代码页。
 - 测试入口分工遵循 [WORKFLOW.md](./WORKFLOW.md#3-运行测试)：编辑器使用 TestMate 快速反馈，正式复核与阶段验收使用 CTest，原有任务验收条件继续有效；CTest 默认串行，cwd、串行约束与超时以 CMake 注册属性为准。
-- Editor 和 Demo 的运行 cwd 必须为对应构建目录（本工作区为 `E:/Project/VScode/Incubator/build`），资产从 `<cwd>/assets/` 读取；可执行文件所在目录与 cwd 分别约定。Editor 独立使用 `incubator-editor-layout.ini`，Demo 不持久化布局。
+- Editor 和 Demo 的运行 cwd 必须为对应的构建目录（`build/`），布局与资产部署约定见 [CMake 结构](./docs/cmake.md#正式应用目标appeditor)。
 - `.agents/` 下的文件一律不允许跟踪进入 Git。没有明确要求时，不修改 `README.md`。
 - 遵循**不要过度设计和防御性编程**：以实际需求和现有职责为依据，复用现有实现，保留必要校验，不提前引入通用框架或额外机制。
 - 日志遵循[调用约定](./docs/runtime/log.md#调用约定)：记录有诊断价值的事件，错误在承担处理责任的边界记录，带上必要上下文；稳定帧和高频操作不刷日志，不以日志数量作为覆盖指标。

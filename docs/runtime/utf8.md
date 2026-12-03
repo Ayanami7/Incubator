@@ -44,4 +44,4 @@ namespace Incubator::Utils::Utf8
 ## 字符串操作准则
 
 - **整体传递与比对**（拼接、哈希、排序、完整子串匹配）：对 UTF-8 字节序列透明安全，可直接使用标准 `std::string` 操作。
-- **按字符拆分或大小写处理**：`std::string::size()` 与 `substr()` 按字节计数；需要忽略 ASCII 大小写时使用 `Path::toLowerASCII`。若未来出现按 Unicode 码点规范化、自然排序或国际化排版需求，可在 `Utils` 层按需引入 ICU `*_UTF8` 接口，保持引擎内 `std::string` 为 UTF-8 的约定不变。
+- **按字节操作与 ASCII 小写折叠**：`std::string::size()` 与 `substr()` 按字节计数；需要忽略 ASCII 大小写时使用 `Path::toLowerASCII`。

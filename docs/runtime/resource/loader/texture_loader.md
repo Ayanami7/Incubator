@@ -1,6 +1,6 @@
 # TextureResource、FloatTextureResource 与 TextureLoader
 
-`TextureLoader` 经 [AssetSource](../resource.md#单目录资产源) 同步读取并解码图像资产，输出两类纯 CPU 纹理资源（不包含 stb 或 Vulkan 类型）：
+`TextureLoader` 经 [AssetSource](../asset_source.md#单目录资产源assetsource) 同步读取并解码图像资产，输出两类纯 CPU 纹理资源（不包含 stb 或 Vulkan 类型）：
 - **8 位常规纹理（`TextureResource`）**：解码 PNG / JPEG 为紧密排列的 RGBA8 像素（sRGB 或线性直通数据由上传时决定）。
 - **16 位浮点纹理（`FloatTextureResource`）**：解码 Radiance HDR / KTX1 为线性 RGBA16F 像素，支持 2D 与 6 面 Cubemap 及多级 mip 链。
 

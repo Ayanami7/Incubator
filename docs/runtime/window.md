@@ -24,7 +24,7 @@ struct WindowDesc
 
 ### Window 抽象基类与工厂
 
-只可移动、禁止拷贝，调用方通过 `createPlatformWindow()` 取得 `std::unique_ptr<Window>`：
+纯虚窗口抽象接口，调用方通过 `createPlatformWindow()` 取得 `std::unique_ptr<Window>`：
 
 ```cpp
 class Window
@@ -65,11 +65,11 @@ std::unique_ptr<Window> createPlatformWindow(const WindowDesc& desc);
 
 ## 实现与生命周期约定
 
-1. **GLFW 初始化与引用计数**：`WindowGlfw` 定义于 `window.cpp` 匿名命名空间内，使用共享引用计数管理 `glfwInit()` 与 `glfwTerminate()`——首个窗口创建时初始化 GLFW，最后一个窗口析构时自动终止，创建失败抛 `Error::Exception(IO)` 并回退引用计数。
+1. **GLFW 初始化与引用计数**：平台后端内部以引用计数管理 `glfwInit()` 与 `glfwTerminate()`——首个窗口创建时初始化 GLFW，最后一个窗口析构时自动终止，创建失败抛 `Error::Exception(IO)` 并回退计数。
 2. **图形上下文**：创建窗口时强制设置 `GLFW_CLIENT_API = GLFW_NO_API`，不创建 OpenGL 上下文，专供 Vulkan Surface 绑定。
 3. **错误日志**：GLFW 非致命错误回调绑定到 `Log::Registry::get("platform.window")`，以 `ERROR` 级别记录而不中断进程。
 4. **所有权顺序**：Render 的 Surface 与 Swapchain 借用窗口句柄，因此应用退出时必须**先销毁 `Renderer`，再销毁 `Window`**。
-5. **回调与 ImGui 链式共存**：`WindowGlfw` 创建时独占 GLFW `user pointer` 并安装键盘、鼠标按钮、光标位置、滚轮与焦点回调（同时保留文本输入字符回调通道）；ImGui GLFW 后端初始化后会自动链式调用原有回调，退出时恢复，使两方各自接收一次事件。
+5. **回调与 ImGui 链式共存**：创建窗口时独占 GLFW `user pointer` 并安装键盘、鼠标按钮、光标位置、滚轮与焦点回调（不占用字符输入回调）；ImGui GLFW 后端初始化后会自动链式调用原有回调并自行挂接字符输入通道，退出时恢复，使两方各自接收一次事件。
 
 ---
 

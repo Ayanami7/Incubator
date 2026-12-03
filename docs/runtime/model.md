@@ -52,9 +52,23 @@ public:
 - `ModelReference` 对传入虚拟路径执行 `canonicalizeResourceKey` 规范化，并验证准备选项合法性；非法路径或枚举抛出 `Error::Exception(RENDER)`。
 - 相等比较同时覆盖路径与完整 `PrepareOptions`（mip 模式、采样过滤与着色模式），用于区分同一模型文件的不同预览变体。
 
-### 同步准备入口（`prepared_model.h`）
+### 准备入口与辅助类型（`prepared_model.h`）
 
 ```cpp
+struct PreparedMaterialSlot
+{
+    uint32_t sourceMaterialIndex = 0;  // ModelResource::materials() 中的源材质槽索引
+    Render::MaterialDesc sourceDesc;   // 源材质描述（含共享贴图与透明度/双面/自发光参数）
+};
+
+struct PreparedPickMesh
+{
+    std::vector<glm::vec3> positions;  // 网格局部顶点位置
+    std::vector<uint32_t> indices;     // 每三个索引组成一个三角形
+    glm::mat4 modelMatrix;             // 包含源根节点的累积模型矩阵
+    Math::Aabb bounds;                 // 网格局部包围盒
+};
+
 enum class ModelReadMode
 {
     ReuseCpu,       // 复用 ResourceManager 已挂载的 CPU 载荷
@@ -92,7 +106,7 @@ std::shared_ptr<const PreparedModel> prepareModel(
 | `source()` | 创建时请求的规范化 `ModelReference` |
 | `meshes()` | 去重并已上传的 `Render::Mesh` 紧凑数组 |
 | `materials()` | 活跃源材质对应的不可变 `Render::Material` 数组 |
-| `materialSlots()` / `findMaterialSlot(idx)` | 与 `materials()` 对应的 `PreparedMaterialSlot`（保留源材质槽索引 `sourceMaterialIndex` 与完整原始 `MaterialDesc`） |
+| `materialSlots()` / `findMaterialSlot(idx)` | 与 `materials()` 对应的 `PreparedMaterialSlot`（保留源材质槽索引 `sourceMaterialIndex` 与原始 `sourceDesc`） |
 | `textures()` | 去重后的 `Render::Texture` 数组（含可选共享白纹理） |
 | `texturePaths()` | 实际加载的外部贴图规范化虚拟路径，便于热重载时失效预览缩略图 |
 | `parts()` / `nodes()` / `rootNode()` | 经过内部重映射的节点与部分层级元数据 |
@@ -139,6 +153,12 @@ std::shared_ptr<const PreparedMaterialOverride> prepareMaterialOverride(
 `ModelManager` 绑定单个 `Renderer` 会话，按完整的 `ModelReference` 缓存 `PreparedModel`：
 
 ```cpp
+struct ReloadedModel
+{
+    std::shared_ptr<const PreparedModel> previous;  // 仅由 reloadByPath 填充的旧缓存模型
+    std::shared_ptr<const PreparedModel> current;   // 新准备的模型
+};
+
 class ModelManager final
 {
 public:
@@ -157,6 +177,8 @@ public:
 };
 ```
 
+- **`reload` 与 `reloadByPath` 差异**：`reload(reference)` 针对单个 `ModelReference` 从磁盘重读，若缓存中尚无该变体则直接插入新条目；`reloadByPath(virtualPath, validate)` 仅遍历当前已缓存且匹配该路径的所有选项变体，若未命中则直接返回空列表而不新增缓存。
+
 ### 使用示例
 
 ```cpp
@@ -173,7 +195,7 @@ auto model = models.resolve(Incubator::Model::ModelReference("models/avocado/glT
 scene.createEntity(model);
 model.reset();
 
-// 当实体、历史快照等外部使用者全部释放引用后，显式回收未使用的缓存条目：
+// 当外部使用者全部释放引用后，显式回收未使用的缓存条目：
 const size_t removed = models.collectUnused();
 ```
 
@@ -181,8 +203,8 @@ const size_t removed = models.collectUnused();
 
 1. 查找缓存中匹配 `virtualPath`（经规范化）的所有选项变体；未命中则返回空列表。
 2. 对每个变体调用 `ModelReadMode::ReloadFromDisk` 重新读取并准备新模型。若目标模型或所需贴图仍有活跃的外部 CPU 持有或挂载载荷，直接抛出 `LoadError`。
-3. 全部变体准备完成后，同步执行调用方提供的 `validate(reloadedPairs)` 回调（例如 Editor 用新模型槽位预校验并重编场景及 Undo 快照中的 `PreparedMaterialOverride`）。
-4. 仅当准备与验证全部成功时才原子替换缓存条目；任意一步失败均保留原有缓存与场景，零污染。
+3. 全部变体准备完成后，同步执行调用方提供的 `validate(reloadedPairs)` 回调（例如由应用层在回调中校验并重编译依赖的 `PreparedMaterialOverride`）。
+4. 仅当准备与验证全部成功时才原子替换缓存条目；任意一步失败均保留原有缓存与外部状态，零污染。
 
 ---
 

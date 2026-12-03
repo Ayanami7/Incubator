@@ -42,7 +42,7 @@ namespace Loader
                                                       │
                                     Renderer::prepare*Resources(...)  [复制 SPIR-V 字码]
                                                       ▼
-                                  Renderer 内部副本 ──► VulkanPipeline (VkShaderModule 仅创建期存在)
+                                        Renderer 内部持久化着色器副本
 ```
 
 1. **按需加载与即时释放**：调用方通过 `ResourceManager::hold<ShaderResource>(ResourceType::SHADER, path)` 取得 `CpuResource`，并将其传给 `Renderer` 对应的准备接口。

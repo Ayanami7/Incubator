@@ -18,6 +18,6 @@ namespace Incubator::Scene
     SceneDescription decodeScene(std::string_view json);
     /// @brief 从 UTF-8 原生路径同步读取场景文件。
     SceneDescription readScene(FileIO::FileIO& fileIO, std::string_view path);
-    /// @brief 先编码再覆盖文件；打开后的失败可能留下截断或部分文件。
+    /// @brief 先在内存中编码，再经同目录临时文件安全替换目标场景文件。
     void writeScene(FileIO::FileIO& fileIO, std::string_view path, const SceneDescription& description);
 }  // namespace Incubator::Scene

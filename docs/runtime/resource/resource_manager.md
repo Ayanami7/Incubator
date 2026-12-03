@@ -97,8 +97,8 @@ manager.hold<T>(type, path)
 ```
 
 - **自动卸载**：当最后一个 `CpuResource` 析构或调用 `reset()` 使引用计数归零时，`ResourceManager` 调用 `ResourceRegistry::detachObject` 卸载 CPU 载荷，同时保留 `ResourceRegistry` 中的身份登记以便后续重新加载。
-- **不抛异常契约**：`hold<T>()` 捕获 Loader 抛出的所有异常并在门面边界统一记录一次 `resource` Error 日志，失败原因随返回的 `CpuResource::failure()` 传递给调用方。
-- **类型校验**：若资源已挂载但 `dynamic_cast<T*>` 失败，`hold<T>()` 会自动释放本次引用并返回 `"CPU resource type mismatch"` 失败信息。
+- **不抛异常与日志去重契约**：`hold<T>()` 捕获 Loader 抛出的所有异常并在门面边界记录一次 `resource` Error 日志，失败原因随返回的 `CpuResource::failure()` 传递给调用方；若返回 `LoaderResult::reported == true` 或登记阶段已由 `ResourceRegistry` 记录错误，`hold<T>()` 不再重复打印日志。
+- **Loader 注册与类型校验**：`registerLoader()` 传入空指针时静默忽略；若资源已挂载但 `dynamic_cast<T*>` 失败，`hold<T>()` 会自动释放本次引用并返回 `"CPU resource type mismatch"` 失败信息。
 
 ### 2. 资产源绑定顺序
 

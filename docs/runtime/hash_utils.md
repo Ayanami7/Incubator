@@ -1,6 +1,6 @@
 # Hash 哈希工具模块
 
-Hash 模块基于 FNV-1a 算法提供 64 位运行时与编译期哈希函数，以及哈希值组合工具，用于资源标识、缓存键与文件变更检查。
+Hash 模块基于 FNV-1a 算法提供 64 位运行时与编译期哈希函数、哈希值组合工具及文件哈希辅助函数，主要用于资源标识与缓存键计算。
 
 - **头文件**：`#include "runtime/core/utils/hash.h"`（实现位于 `hash.cpp`）
 - **命名空间**：`Incubator::Utils`
@@ -36,7 +36,7 @@ namespace Incubator::Utils
 ### `combine` 支持的类型
 
 - 已内置特化：`int32_t`、`uint32_t`、`int64_t`、`uint64_t`、`float`、`double`、`bool`、`std::string_view`、`std::string`
-- 通用路径：其他算术类型（整型/枚举）直接转换组合；标准布局且可平凡复制（`std::is_standard_layout_v && std::is_trivially_copyable_v`）的结构体按原始字节哈希后组合。复杂自定义类型需显式特化 `combine`。
+- 通用路径：其余算术类型（由 `std::is_arithmetic_v<T>` 判定，如整型、字符型）直接转换为 `Hash` 组合；枚举及满足标准布局且可平凡复制（`std::is_standard_layout_v && std::is_trivially_copyable_v`）的结构体按原始字节哈希后组合。复杂自定义类型需显式特化 `combine`。
 
 ---
 
@@ -60,5 +60,5 @@ combine(key, shadingMode);
 
 ## 注意事项
 
-- `hashFileFast()` 仅读取文件大小与时间戳元数据，适合快速变更探测；需要内容级校验时使用 `hashFileContent()`。
-- FNV-1a 为非加密散列，存在碰撞概率，不应用于安全校验；在资源登记等唯一性敏感边界需配合完整键比对（见 `ResourceRegistry`）。
+- `hashFileFast()` 仅基于文件路径、大小与修改时间生成哈希，不读取文件内容。
+- FNV-1a 为非加密散列，存在碰撞概率，不应用于安全校验；在资源登记等唯一性敏感边界需配合完整键比对（见 [Resource 文档](./resource/resource.md)）。

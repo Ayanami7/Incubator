@@ -49,19 +49,15 @@
 | 模块 | 文档 | 说明 |
 |---|---|---|
 | 文件 I/O | [file_io.md](./runtime/file_io.md) | 文件读写、目录枚举与可 Mock 的平台文件接口 |
-| 输入 | [input.md](./runtime/input.md) | 按键/鼠标枚举映射、`InputState` 与 UI 输入批次协调 |
+| 输入 | [input.md](./runtime/input.md) | 按键/鼠标枚举映射与按轮次原始状态 `InputState` |
 | 窗口 | [window.md](./runtime/window.md) | 基于 GLFW 的窗口生命周期、输入状态与原生句柄管理 |
 
 ### Resource（CPU 资源系统）
 
 | 模块 | 文档 | 说明 |
 |---|---|---|
-| 资源总览 | [resource.md](./runtime/resource/resource.md) | 资源系统分层、单目录资产源（`AssetSource`）与外部模型导入 |
-| 资源类型 | [resource_type.md](./runtime/resource/resource_type.md) | `ResourceType` 封闭枚举与跨会话哈希路由键 |
-| 资源 ID | [resource_id.md](./runtime/resource/resource_id.md) | 虚拟路径规范化（`canonicalizeResourceKey`）与 `ResourceId` |
-| 资产信息 | [asset_info.md](./runtime/resource/asset_info.md) | 资产登记元数据结构 `AssetInfo` |
-| 资源对象 | [resource_object.md](./runtime/resource/resource_object.md) | 运行时 CPU 资源基类 `ResourceObject` |
-| 资源注册表 | [resource_registry.md](./runtime/resource/resource_registry.md) | 全局去重、碰撞校验、引用计数与对象挂载 |
+| 资源总览与身份登记 | [resource.md](./runtime/resource/resource.md) | 资源系统分层、`ResourceType`、`ResourceId`、`AssetInfo`、`ResourceObject` 与 `ResourceRegistry` |
+| 资产源与外部导入 | [asset_source.md](./runtime/resource/asset_source.md) | 单目录资产源（`AssetSource`）与外部模型安全导入（`importExternalModel`） |
 | 资源管理器 | [resource_manager.md](./runtime/resource/resource_manager.md) | `ResourceManager` 门面、`CpuResource` RAII 持有与目录发现 |
 | 模型 CPU 数据 | [model_resource.md](./runtime/resource/model_resource.md) | `MeshData`、`ModelResource` 几何/材质/节点结构与局部包围盒 |
 | Loader 接口 | [loader.md](./runtime/resource/loader/loader.md) | `LoaderBase` 桥接契约与虚拟路径解析约定 |

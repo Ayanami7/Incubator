@@ -38,14 +38,15 @@ namespace Incubator::Path
 
 ### 拼接与规范化
 
-`join` 与 `normalize` 统一使用正斜杠 `/` 作为分隔符，自动将 `\` 转换为 `/`、合并多余斜杠并折叠 `.` 与 `..`：
+- **`join`**：基于 `std::filesystem::path::operator/` 拼接并以 `/` 分隔返回 UTF-8 字符串，不自动折叠 `.` 或 `..`；当 `b` 为空时直接原样返回 `a`；当 `b` 为带根路径（如以 `/` 开头）时，按 `std::filesystem::path` 规则替换基准路径。
+- **`normalize`**：将 `\` 转换为 `/`、合并多余斜杠、折叠 `.` 与 `..`、保留 UNC 双斜杠前缀 `//server`，并去除末尾多余 `/`（单斜杠根路径 `/` 除外）。
 
 ```cpp
 Path::join("folder", "file.txt");              // "folder/file.txt"
 Path::join("folder/", "file.txt");             // "folder/file.txt"
 Path::join("assets", "textures", "ui.png");    // "assets/textures/ui.png"
 
-Path::normalize("a\\b/../c/./d//e");           // "a/c/d/e"
+Path::normalize("a\\b/../c/./d//e/");          // "a/c/d/e"
 ```
 
 ### 组件提取
