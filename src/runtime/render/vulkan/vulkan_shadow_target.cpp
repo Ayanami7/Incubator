@@ -6,6 +6,7 @@
 #include "runtime/core/error/error.h"
 #include "runtime/core/log/logger.h"
 #include "runtime/render/shadow.h"
+#include "runtime/render/vulkan/vulkan_debug_utils.h"
 #include "runtime/render/vulkan/vulkan_device.h"
 
 namespace Incubator::Render::Vulkan
@@ -42,7 +43,8 @@ namespace Incubator::Render::Vulkan
                             int(format), resolution, resolution, layerCount, USAGE));
     }
 
-    VulkanShadowTarget::VulkanShadowTarget(const VulkanDevice& device, uint32_t resolution, uint32_t layerCount)
+    VulkanShadowTarget::VulkanShadowTarget(const VulkanDevice& device, uint32_t resolution, uint32_t layerCount,
+                                           const char* debugName)
         : device_(device), resolution_(resolution), layerCount_(layerCount)
     {
         if (!std::has_single_bit(resolution_) || resolution_ < 256u || resolution_ > 4096u || layerCount_ == 0u ||
@@ -83,6 +85,7 @@ namespace Incubator::Render::Vulkan
             image_ = std::make_unique<VulkanImage>(device, VkExtent2D{resolution_, resolution_}, selected, USAGE,
                                                    VK_IMAGE_ASPECT_DEPTH_BIT, 1u, layerCount_, 0u,
                                                    VK_IMAGE_VIEW_TYPE_2D_ARRAY);
+            setObjectName(device_, VK_OBJECT_TYPE_IMAGE, debugObjectHandle(image_->handle()), debugName);
             layerViews_.reserve(layerCount_);
             for (uint32_t layer = 0; layer < layerCount_; ++layer)
             {

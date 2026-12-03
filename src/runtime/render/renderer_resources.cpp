@@ -1,5 +1,7 @@
 #include "runtime/render/detail/renderer_impl.h"
 
+#include "runtime/render/vulkan/vulkan_debug_utils.h"
+
 namespace Incubator::Render
 {
     uint64_t Renderer::Impl::registerUiTexture(const Texture& texture)
@@ -420,6 +422,12 @@ namespace Incubator::Render
         auto lut = resolveFloatTexture(brdfLut, false, "BRDF LUT");
 
         scheduler_->waitForFrames();
+        Vulkan::setObjectName(device_, VK_OBJECT_TYPE_IMAGE, Vulkan::debugObjectHandle(irr->image->handle()),
+                              "Ibl.Irradiance");
+        Vulkan::setObjectName(device_, VK_OBJECT_TYPE_IMAGE, Vulkan::debugObjectHandle(pre->image->handle()),
+                              "Ibl.Prefiltered");
+        Vulkan::setObjectName(device_, VK_OBJECT_TYPE_IMAGE, Vulkan::debugObjectHandle(lut->image->handle()),
+                              "Ibl.BrdfLut");
         bindingSet_->setIblImages(irr->image.get(), pre->image.get(), lut->image.get());
         iblMaxPrefilteredLod_ = static_cast<float>(pre->image->mipLevels() - 1u);
         iblIrradiance_ = std::move(irr);

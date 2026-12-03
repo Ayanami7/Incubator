@@ -147,6 +147,7 @@ namespace Incubator
                 }
 
                 const bool enableValidation = validationRequested && validationAvailable;
+                debugUtilsEnabled_ = debugUtilsAvailable;
                 std::vector<const char*> enabledExtensions = requiredExtensions;
                 const auto appendExtensionIfMissing = [&enabledExtensions](const char* extension) {
                     if (std::none_of(enabledExtensions.begin(), enabledExtensions.end(),
@@ -155,9 +156,16 @@ namespace Incubator
                         enabledExtensions.push_back(extension);
                     }
                 };
-                if (enableValidation)
+                // 只要实例支持 VK_EXT_debug_utils 即启用，以兼容未开 Validation 时的 RenderDoc 等外部抓帧工具。
+                if (debugUtilsEnabled_)
                 {
                     appendExtensionIfMissing(VK_EXT_DEBUG_UTILS_EXTENSION_NAME);
+                }
+                else
+                {
+                    Log::Registry::get("render.vulkan")
+                        .debug("Optional instance extension VK_EXT_debug_utils is unavailable; "
+                               "debug labels and object names will be no-op");
                 }
 
                 // 仅当 surface_maintenance1 与其依赖扩展同时可用时启用，否则在设备与帧调度层自动回退。
@@ -225,9 +233,20 @@ namespace Incubator
                     }
                 }
 
+                if (debugUtilsEnabled_)
+                {
+                    cmdBeginDebugUtilsLabel_ = reinterpret_cast<PFN_vkCmdBeginDebugUtilsLabelEXT>(
+                        vkGetInstanceProcAddr(instance_, "vkCmdBeginDebugUtilsLabelEXT"));
+                    cmdEndDebugUtilsLabel_ = reinterpret_cast<PFN_vkCmdEndDebugUtilsLabelEXT>(
+                        vkGetInstanceProcAddr(instance_, "vkCmdEndDebugUtilsLabelEXT"));
+                    setDebugUtilsObjectName_ = reinterpret_cast<PFN_vkSetDebugUtilsObjectNameEXT>(
+                        vkGetInstanceProcAddr(instance_, "vkSetDebugUtilsObjectNameEXT"));
+                }
+
                 Log::Registry::get("render.vulkan").info(
-                    "Created Vulkan 1.3 instance (validation: {}, surfaceMaintenance1: {})",
-                    enableValidation ? "enabled" : "disabled", surfaceMaintenance1Enabled_ ? "enabled" : "disabled");
+                    "Created Vulkan 1.3 instance (validation: {}, debugUtils: {}, surfaceMaintenance1: {})",
+                    enableValidation ? "enabled" : "disabled", debugUtilsEnabled_ ? "enabled" : "disabled",
+                    surfaceMaintenance1Enabled_ ? "enabled" : "disabled");
                 Log::Registry::get("render.vulkan").debug(
                     "Instance setup: loader {}.{}.{}, {} enabled extensions, {} enabled layers",
                     VK_API_VERSION_MAJOR(loaderVersion), VK_API_VERSION_MINOR(loaderVersion),
@@ -261,9 +280,29 @@ namespace Incubator
                 return debugMessenger_ != VK_NULL_HANDLE;
             }
 
+            bool VulkanInstance::debugUtilsEnabled() const noexcept
+            {
+                return debugUtilsEnabled_;
+            }
+
             bool VulkanInstance::surfaceMaintenance1Enabled() const noexcept
             {
                 return surfaceMaintenance1Enabled_;
+            }
+
+            PFN_vkCmdBeginDebugUtilsLabelEXT VulkanInstance::cmdBeginDebugUtilsLabel() const noexcept
+            {
+                return cmdBeginDebugUtilsLabel_;
+            }
+
+            PFN_vkCmdEndDebugUtilsLabelEXT VulkanInstance::cmdEndDebugUtilsLabel() const noexcept
+            {
+                return cmdEndDebugUtilsLabel_;
+            }
+
+            PFN_vkSetDebugUtilsObjectNameEXT VulkanInstance::setDebugUtilsObjectName() const noexcept
+            {
+                return setDebugUtilsObjectName_;
             }
         }  // namespace Vulkan
     }  // namespace Render

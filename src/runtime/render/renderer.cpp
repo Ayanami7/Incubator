@@ -1,5 +1,7 @@
 #include "runtime/render/detail/renderer_impl.h"
 
+#include "runtime/render/vulkan/vulkan_debug_utils.h"
+
 namespace Incubator::Render
 {
     Renderer::Impl::Impl(Window::Window& window, RendererValidationMode validationMode)
@@ -9,11 +11,15 @@ namespace Incubator::Render
           device_(instance_, surface_)
     {
         depthFormat_ = device_.findDepthFormat();
-        for (auto& uniformBuffer : uniformBuffers_)
+        constexpr std::array<const char*, Vulkan::VulkanFrameScheduler::FRAME_COUNT> UBO_NAMES{
+            "FrameData.Ubo[0]", "FrameData.Ubo[1]"};
+        for (size_t index = 0; index < uniformBuffers_.size(); ++index)
         {
-            uniformBuffer = std::make_shared<Vulkan::VulkanBuffer>(
+            uniformBuffers_[index] = std::make_shared<Vulkan::VulkanBuffer>(
                 device_, sizeof(Vulkan::VulkanFrameUniform), VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT,
                 VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT, VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
+            Vulkan::setObjectName(device_, VK_OBJECT_TYPE_BUFFER,
+                                  Vulkan::debugObjectHandle(uniformBuffers_[index]->handle()), UBO_NAMES[index]);
         }
         scheduler_ = std::make_unique<Vulkan::VulkanFrameScheduler>(device_);
         imguiRenderer_ = std::make_unique<Integration::ImGuiRenderer>(window_);
@@ -286,7 +292,11 @@ namespace Incubator::Render
                         Vulkan::VulkanCommandList::drawIndexed(commandBuffer, *pipelines.solid[0],
                                                                bindingSet_->descriptorSet(frameIndex), draws);
                     if (recordUi)
+                    {
+                        Vulkan::ScopedCommandLabel uiLabel(device_, commandBuffer, "ImGui Composite",
+                                                           Vulkan::ScopedCommandLabel::UI_COLOR);
                         recordUi(static_cast<void*>(commandBuffer));
+                    }
                 },
                 inFlightResources))
             needsRebuild_ = true;
@@ -422,16 +432,18 @@ namespace Incubator::Render
         auto debugBuffer = ensureDebugLineBuffer(debugLineBuffers_[index], debugVertices);
         if (debugBuffer)
             resources.push_back(debugBuffer);
-        const auto prepareTarget = [&](auto& slot, uint32_t resolution, uint32_t layers) {
+        const auto prepareTarget = [&](auto& slot, uint32_t resolution, uint32_t layers, const char* debugName) {
             if (!slot || slot->resolution() != resolution || slot->layerCount() != layers)
-                slot = std::make_shared<Vulkan::VulkanShadowTarget>(device_, resolution, layers);
+                slot = std::make_shared<Vulkan::VulkanShadowTarget>(device_, resolution, layers, debugName);
             resources.push_back(slot);
             return slot.get();
         };
         auto* shadow = input.shadow
-                           ? prepareTarget(shadowTargets_[index], input.shadow->resolution, input.shadow->cascadeCount)
+                           ? prepareTarget(shadowTargets_[index], input.shadow->resolution, input.shadow->cascadeCount,
+                                           "ShadowTarget.DirectionalDepth")
                            : nullptr;
-        auto* spotShadow = spotCount ? prepareTarget(spotShadowTargets_[index], input.spotShadowResolution, spotCount)
+        auto* spotShadow = spotCount ? prepareTarget(spotShadowTargets_[index], input.spotShadowResolution, spotCount,
+                                                     "ShadowTarget.SpotDepthArray")
                                      : nullptr;
         const auto shadowPipelines = shadow ? prepareShadowPipelines(shadowDraws, shadow->image().format())
                                             : Vulkan::VulkanShadowPipelines{};
@@ -483,15 +495,28 @@ namespace Incubator::Render
                 *swapchain_, clear,
                 [&](VkCommandBuffer cmd) {
                     if (ui)
+                    {
+                        Vulkan::ScopedCommandLabel uiLabel(device_, cmd, "ImGui Composite",
+                                                           Vulkan::ScopedCommandLabel::UI_COLOR);
                         ui(static_cast<void*>(cmd));
+                    }
                 },
                 resources,
                 [&](VkCommandBuffer cmd) {
                     if (shadow)
-                        recordShadowPass(cmd, *shadow, bindingSet_->descriptorSet(index), shadowDraws, shadowPipelines, 0);
+                    {
+                        Vulkan::ScopedCommandLabel shadowLabel(device_, cmd, "Shadow (Directional)",
+                                                               Vulkan::ScopedCommandLabel::SHADOW_COLOR);
+                        recordShadowPass(cmd, *shadow, bindingSet_->descriptorSet(index), shadowDraws, shadowPipelines,
+                                         0);
+                    }
                     if (spotShadow)
+                    {
+                        Vulkan::ScopedCommandLabel spotLabel(device_, cmd, "Shadow (Spot)",
+                                                             Vulkan::ScopedCommandLabel::SHADOW_COLOR);
                         recordShadowPass(cmd, *spotShadow, bindingSet_->descriptorSet(index), shadowDraws, spotPipelines,
                                          MAX_SHADOW_CASCADES);
+                    }
                     std::function<void(VkCommandBuffer)> drawOutlineMask;
                     if (doOutline)
                     {

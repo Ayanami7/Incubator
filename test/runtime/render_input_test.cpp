@@ -8,6 +8,7 @@
 
 #include "runtime/core/error/error.h"
 #include "runtime/render/vulkan/vulkan_binding_set.h"
+#include "runtime/render/vulkan/vulkan_debug_utils.h"
 #include "runtime/render/vulkan/vulkan_device.h"
 #include "runtime/render/vulkan/vulkan_frame_scheduler.h"
 #include "runtime/render/vulkan/vulkan_image.h"
@@ -538,5 +539,102 @@ namespace
         const auto wrapped64Ms = computeTimestampDurationMs(std::numeric_limits<uint64_t>::max() - 99ULL, 100ULL, 64, 5.0f);
         ASSERT_TRUE(wrapped64Ms.has_value());
         EXPECT_NEAR(*wrapped64Ms, 200.0 * 5.0 / 1'000'000.0, 1e-9);
+    }
+
+    namespace
+    {
+        struct DebugUtilsStubState
+        {
+            int beginCalls = 0;
+            int endCalls = 0;
+            int nameCalls = 0;
+            std::string lastLabel;
+            std::array<float, 4> lastColor{};
+            uint64_t lastHandle = 0;
+            VkObjectType lastType = VK_OBJECT_TYPE_UNKNOWN;
+            std::string lastObjectName;
+        };
+
+        DebugUtilsStubState& debugUtilsStubState()
+        {
+            static DebugUtilsStubState state;
+            return state;
+        }
+
+        VKAPI_ATTR void VKAPI_CALL stubBeginLabel(VkCommandBuffer, const VkDebugUtilsLabelEXT* labelInfo)
+        {
+            auto& state = debugUtilsStubState();
+            ++state.beginCalls;
+            state.lastLabel = labelInfo->pLabelName ? labelInfo->pLabelName : "";
+            state.lastColor = {labelInfo->color[0], labelInfo->color[1], labelInfo->color[2], labelInfo->color[3]};
+        }
+
+        VKAPI_ATTR void VKAPI_CALL stubEndLabel(VkCommandBuffer)
+        {
+            ++debugUtilsStubState().endCalls;
+        }
+
+        VKAPI_ATTR VkResult VKAPI_CALL stubSetObjectName(VkDevice, const VkDebugUtilsObjectNameInfoEXT* nameInfo)
+        {
+            auto& state = debugUtilsStubState();
+            ++state.nameCalls;
+            state.lastType = nameInfo->objectType;
+            state.lastHandle = nameInfo->objectHandle;
+            state.lastObjectName = nameInfo->pObjectName ? nameInfo->pObjectName : "";
+            return VK_SUCCESS;
+        }
+    }  // namespace
+
+    TEST(VulkanDebugUtilsTest, NullPointersAndInvalidArgsAreNoOpAndScopedLabelPairsCalls)
+    {
+        using Vulkan::ScopedCommandLabel;
+        using Vulkan::setObjectName;
+
+        static_assert(!std::is_copy_constructible_v<ScopedCommandLabel>);
+        static_assert(!std::is_copy_assignable_v<ScopedCommandLabel>);
+        static_assert(!std::is_move_constructible_v<ScopedCommandLabel>);
+        static_assert(!std::is_move_assignable_v<ScopedCommandLabel>);
+
+        auto& state = debugUtilsStubState();
+        state = {};
+
+        auto* dummyDevice = reinterpret_cast<VkDevice>(0x1);
+        auto* dummyCmd = reinterpret_cast<VkCommandBuffer>(0x2);
+
+        // 函数指针或必要参数缺失时，对象命名和区域标记必须静默无操作且成对跳过。
+        setObjectName(nullptr, dummyDevice, VK_OBJECT_TYPE_IMAGE, 42u, "Image");
+        setObjectName(stubSetObjectName, VK_NULL_HANDLE, VK_OBJECT_TYPE_IMAGE, 42u, "Image");
+        setObjectName(stubSetObjectName, dummyDevice, VK_OBJECT_TYPE_IMAGE, 0u, "Image");
+        setObjectName(stubSetObjectName, dummyDevice, VK_OBJECT_TYPE_IMAGE, 42u, nullptr);
+        setObjectName(stubSetObjectName, dummyDevice, VK_OBJECT_TYPE_IMAGE, 42u, "");
+        EXPECT_EQ(state.nameCalls, 0);
+
+        {
+            ScopedCommandLabel nullBegin(nullptr, stubEndLabel, dummyCmd, "Pass");
+            ScopedCommandLabel nullEnd(stubBeginLabel, nullptr, dummyCmd, "Pass");
+            ScopedCommandLabel nullCmd(stubBeginLabel, stubEndLabel, VK_NULL_HANDLE, "Pass");
+            ScopedCommandLabel nullName(stubBeginLabel, stubEndLabel, dummyCmd, nullptr);
+            ScopedCommandLabel emptyName(stubBeginLabel, stubEndLabel, dummyCmd, "");
+        }
+        EXPECT_EQ(state.beginCalls, 0);
+        EXPECT_EQ(state.endCalls, 0);
+
+        // 参数合法时，对象命名透传正确载荷，ScopedCommandLabel 构造 Begin、析构 End 严格配对。
+        setObjectName(stubSetObjectName, dummyDevice, VK_OBJECT_TYPE_BUFFER, 0x1234ULL, "FrameData.Ubo[0]");
+        EXPECT_EQ(state.nameCalls, 1);
+        EXPECT_EQ(state.lastType, VK_OBJECT_TYPE_BUFFER);
+        EXPECT_EQ(state.lastHandle, 0x1234ULL);
+        EXPECT_EQ(state.lastObjectName, "FrameData.Ubo[0]");
+
+        {
+            ScopedCommandLabel valid(stubBeginLabel, stubEndLabel, dummyCmd, "Scene Main",
+                                     ScopedCommandLabel::SCENE_COLOR);
+            EXPECT_EQ(state.beginCalls, 1);
+            EXPECT_EQ(state.endCalls, 0);
+            EXPECT_EQ(state.lastLabel, "Scene Main");
+            EXPECT_EQ(state.lastColor, ScopedCommandLabel::SCENE_COLOR);
+        }
+        EXPECT_EQ(state.beginCalls, 1);
+        EXPECT_EQ(state.endCalls, 1);
     }
 }  // namespace

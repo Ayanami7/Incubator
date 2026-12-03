@@ -6,6 +6,7 @@
 #include "runtime/core/error/error.h"
 #include "runtime/core/log/logger.h"
 #include "runtime/render/vulkan/vulkan_command_list.h"
+#include "runtime/render/vulkan/vulkan_debug_utils.h"
 #include "runtime/render/vulkan/vulkan_device.h"
 #include "runtime/render/vulkan/vulkan_image.h"
 #include "runtime/render/vulkan/vulkan_swapchain.h"
@@ -35,14 +36,27 @@ namespace Incubator
             {
                 try
                 {
-                    for (FrameSlot& frame : frames_)
+                    constexpr std::array<const char*, FRAME_COUNT> COMMAND_POOL_NAMES{"FrameSlot[0].CommandPool",
+                                                                                      "FrameSlot[1].CommandPool"};
+                    constexpr std::array<const char*, FRAME_COUNT> COMMAND_BUFFER_NAMES{"FrameSlot[0].CommandBuffer",
+                                                                                        "FrameSlot[1].CommandBuffer"};
+                    constexpr std::array<const char*, FRAME_COUNT> SEMAPHORE_NAMES{"FrameSlot[0].ImageAvailable",
+                                                                                   "FrameSlot[1].ImageAvailable"};
+                    constexpr std::array<const char*, FRAME_COUNT> FENCE_NAMES{"FrameSlot[0].CompletionFence",
+                                                                               "FrameSlot[1].CompletionFence"};
+                    constexpr std::array<const char*, FRAME_COUNT> QUERY_POOL_NAMES{"FrameSlot[0].TimestampPool",
+                                                                                    "FrameSlot[1].TimestampPool"};
+                    for (size_t index = 0; index < frames_.size(); ++index)
                     {
+                        FrameSlot& frame = frames_[index];
                         VkCommandPoolCreateInfo poolInfo{};
                         poolInfo.sType = VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO;
                         poolInfo.flags = VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT;
                         poolInfo.queueFamilyIndex = device_.queueFamilies().graphics;
                         checkVk(vkCreateCommandPool(device_.handle(), &poolInfo, nullptr, &frame.commandPool),
                                 "vkCreateCommandPool");
+                        setObjectName(device_, VK_OBJECT_TYPE_COMMAND_POOL, debugObjectHandle(frame.commandPool),
+                                      COMMAND_POOL_NAMES[index]);
 
                         VkCommandBufferAllocateInfo allocateInfo{};
                         allocateInfo.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO;
@@ -51,17 +65,23 @@ namespace Incubator
                         allocateInfo.commandBufferCount = 1;
                         checkVk(vkAllocateCommandBuffers(device_.handle(), &allocateInfo, &frame.commandBuffer),
                                 "vkAllocateCommandBuffers");
+                        setObjectName(device_, VK_OBJECT_TYPE_COMMAND_BUFFER, debugObjectHandle(frame.commandBuffer),
+                                      COMMAND_BUFFER_NAMES[index]);
 
                         VkSemaphoreCreateInfo semaphoreInfo{};
                         semaphoreInfo.sType = VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO;
                         checkVk(vkCreateSemaphore(device_.handle(), &semaphoreInfo, nullptr, &frame.imageAvailable),
                                 "vkCreateSemaphore");
+                        setObjectName(device_, VK_OBJECT_TYPE_SEMAPHORE, debugObjectHandle(frame.imageAvailable),
+                                      SEMAPHORE_NAMES[index]);
 
                         VkFenceCreateInfo fenceInfo{};
                         fenceInfo.sType = VK_STRUCTURE_TYPE_FENCE_CREATE_INFO;
                         fenceInfo.flags = VK_FENCE_CREATE_SIGNALED_BIT;
                         checkVk(vkCreateFence(device_.handle(), &fenceInfo, nullptr, &frame.completionFence),
                                 "vkCreateFence");
+                        setObjectName(device_, VK_OBJECT_TYPE_FENCE, debugObjectHandle(frame.completionFence),
+                                      FENCE_NAMES[index]);
 
                         if (supportsTimestamps_)
                         {
@@ -71,6 +91,8 @@ namespace Incubator
                             queryInfo.queryCount = 2;
                             checkVk(vkCreateQueryPool(device_.handle(), &queryInfo, nullptr, &frame.timestampPool),
                                     "vkCreateQueryPool");
+                            setObjectName(device_, VK_OBJECT_TYPE_QUERY_POOL, debugObjectHandle(frame.timestampPool),
+                                          QUERY_POOL_NAMES[index]);
                         }
                     }
                 }
@@ -152,11 +174,15 @@ namespace Incubator
                                     "vkCreateFence");
                         }
                     }
-                    for (FrameSlot& frame : frames_)
+                    constexpr std::array<const char*, FRAME_COUNT> DEPTH_NAMES{"Swapchain.Depth[0]",
+                                                                               "Swapchain.Depth[1]"};
+                    for (size_t index = 0; index < frames_.size(); ++index)
                     {
-                        frame.depthAttachment = std::make_shared<VulkanImage>(
+                        frames_[index].depthAttachment = std::make_shared<VulkanImage>(
                             device_, extent, depthFormat, VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT,
                             VK_IMAGE_ASPECT_DEPTH_BIT);
+                        setObjectName(device_, VK_OBJECT_TYPE_IMAGE,
+                                      debugObjectHandle(frames_[index].depthAttachment->handle()), DEPTH_NAMES[index]);
                     }
                 }
                 catch (...)

@@ -635,8 +635,33 @@ namespace
     {
         auto window = createWindow();
         {
+            uint32_t extCount = 0;
+            ASSERT_EQ(vkEnumerateInstanceExtensionProperties(nullptr, &extCount, nullptr), VK_SUCCESS);
+            std::vector<VkExtensionProperties> extensions(extCount);
+            if (extCount > 0)
+                ASSERT_EQ(vkEnumerateInstanceExtensionProperties(nullptr, &extCount, extensions.data()), VK_SUCCESS);
+            const bool loaderHasDebugUtils = std::any_of(extensions.begin(), extensions.end(), [](const auto& ext) {
+                return std::string_view(ext.extensionName) == VK_EXT_DEBUG_UTILS_EXTENSION_NAME;
+            });
+
             for (const auto mode : {ValidationMode::Optional, ValidationMode::Required, ValidationMode::Disabled})
-                EXPECT_EQ(VulkanInstance(requiredExtensions(), mode).validationEnabled(), mode != ValidationMode::Disabled);
+            {
+                VulkanInstance inst(requiredExtensions(), mode);
+                EXPECT_EQ(inst.validationEnabled(), mode != ValidationMode::Disabled);
+                EXPECT_EQ(inst.debugUtilsEnabled(), loaderHasDebugUtils);
+                if (inst.debugUtilsEnabled())
+                {
+                    EXPECT_NE(inst.cmdBeginDebugUtilsLabel(), nullptr);
+                    EXPECT_NE(inst.cmdEndDebugUtilsLabel(), nullptr);
+                    EXPECT_NE(inst.setDebugUtilsObjectName(), nullptr);
+                }
+                else
+                {
+                    EXPECT_EQ(inst.cmdBeginDebugUtilsLabel(), nullptr);
+                    EXPECT_EQ(inst.cmdEndDebugUtilsLabel(), nullptr);
+                    EXPECT_EQ(inst.setDebugUtilsObjectName(), nullptr);
+                }
+            }
             VulkanInstance instance(requiredExtensions(), ValidationMode::Required);
             const auto submit = reinterpret_cast<PFN_vkSubmitDebugUtilsMessageEXT>(
                 vkGetInstanceProcAddr(instance.handle(), "vkSubmitDebugUtilsMessageEXT"));

@@ -60,6 +60,21 @@ namespace Incubator
                 bool supportsSwapchainMaintenance1() const noexcept;
                 /// @brief 判断逻辑设备是否已启用非填充多边形光栅化。
                 bool wireframeSupported() const noexcept { return wireframeSupported_; }
+                /// @brief 返回关联实例缓存的 vkCmdBeginDebugUtilsLabelEXT 函数指针（不可用时为空）。
+                PFN_vkCmdBeginDebugUtilsLabelEXT cmdBeginDebugUtilsLabel() const noexcept
+                {
+                    return cmdBeginDebugUtilsLabel_;
+                }
+                /// @brief 返回关联实例缓存的 vkCmdEndDebugUtilsLabelEXT 函数指针（不可用时为空）。
+                PFN_vkCmdEndDebugUtilsLabelEXT cmdEndDebugUtilsLabel() const noexcept
+                {
+                    return cmdEndDebugUtilsLabel_;
+                }
+                /// @brief 返回关联实例缓存的 vkSetDebugUtilsObjectNameEXT 函数指针（不可用时为空）。
+                PFN_vkSetDebugUtilsObjectNameEXT setDebugUtilsObjectName() const noexcept
+                {
+                    return setDebugUtilsObjectName_;
+                }
                 uint32_t findMemoryType(uint32_t typeFilter, VkMemoryPropertyFlags required,
                                         VkMemoryPropertyFlags preferred,
                                         VkMemoryPropertyFlags* selectedProperties = nullptr) const;
@@ -76,6 +91,9 @@ namespace Incubator
                 VkPhysicalDeviceMemoryProperties memoryProperties_{};
                 bool swapchainMaintenance1Enabled_ = false;
                 bool wireframeSupported_ = false;
+                PFN_vkCmdBeginDebugUtilsLabelEXT cmdBeginDebugUtilsLabel_ = nullptr;
+                PFN_vkCmdEndDebugUtilsLabelEXT cmdEndDebugUtilsLabel_ = nullptr;
+                PFN_vkSetDebugUtilsObjectNameEXT setDebugUtilsObjectName_ = nullptr;
             };
         }  // namespace Vulkan
     }  // namespace Render

@@ -107,6 +107,7 @@ set(RENDER_HEADERS
     render/vulkan/vulkan_binding_set.h
     render/vulkan/vulkan_material_binding.h
     render/vulkan/vulkan_sampler.h
+    render/vulkan/vulkan_debug_utils.h
     render/vulkan/vulkan_instance.h
     render/vulkan/glfw_surface.h
     render/vulkan/vulkan_device.h

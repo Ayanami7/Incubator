@@ -306,6 +306,9 @@ namespace Incubator
             }
 
             VulkanDevice::VulkanDevice(const VulkanInstance& instance, const GlfwSurface& surface)
+                : cmdBeginDebugUtilsLabel_(instance.cmdBeginDebugUtilsLabel()),
+                  cmdEndDebugUtilsLabel_(instance.cmdEndDebugUtilsLabel()),
+                  setDebugUtilsObjectName_(instance.setDebugUtilsObjectName())
             {
                 uint32_t physicalDeviceCount = 0;
                 checkVk(vkEnumeratePhysicalDevices(instance.handle(), &physicalDeviceCount, nullptr),

@@ -17,7 +17,8 @@ namespace Incubator::Render::Vulkan
     public:
         static constexpr uint32_t SIZE = 1024;
 
-        explicit VulkanShadowTarget(const VulkanDevice& device, uint32_t resolution = SIZE, uint32_t layerCount = 1u);
+        explicit VulkanShadowTarget(const VulkanDevice& device, uint32_t resolution = SIZE, uint32_t layerCount = 1u,
+                                    const char* debugName = "ShadowTarget.Depth");
         ~VulkanShadowTarget();
 
         VulkanShadowTarget(const VulkanShadowTarget&) = delete;

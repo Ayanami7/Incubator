@@ -2,6 +2,8 @@
 
 #include <bit>
 
+#include "runtime/render/vulkan/vulkan_debug_utils.h"
+
 namespace Incubator::Render
 {
     namespace
@@ -240,6 +242,12 @@ namespace Incubator::Render
         const auto source = makeCube(SOURCE_SIZE, sourceMipLevels(device_), SOURCE_USAGE);
         const auto irradiance = makeCube(32, 1, OUTPUT_USAGE);
         const auto prefiltered = makeCube(128, PREFILTER_MIPS, OUTPUT_USAGE);
+        Vulkan::setObjectName(device_, VK_OBJECT_TYPE_IMAGE, Vulkan::debugObjectHandle(source->handle()),
+                              "Ibl.EquirectSource");
+        Vulkan::setObjectName(device_, VK_OBJECT_TYPE_IMAGE, Vulkan::debugObjectHandle(irradiance->handle()),
+                              "Ibl.Irradiance");
+        Vulkan::setObjectName(device_, VK_OBJECT_TYPE_IMAGE, Vulkan::debugObjectHandle(prefiltered->handle()),
+                              "Ibl.Prefiltered");
         const auto& [convertPass, irradiancePass, prefilterPass] = environmentPasses_;
         const Vulkan::VulkanSampler cubeSampler(device_, {TextureFilter::Linear, TextureFilter::Linear, MipFilter::Linear},
                                                 source->mipLevels(), VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE);
@@ -248,6 +256,8 @@ namespace Incubator::Render
         // 辐照度和预过滤管线共享相同的采样描述符布局。
         const auto cubeSet = attachments.bindImage(*irradiancePass, *source, cubeSampler.handle());
         device_.executeImmediate([&](VkCommandBuffer cmd) {
+            Vulkan::ScopedCommandLabel iblLabel(device_, cmd, "IBL Precompute",
+                                                Vulkan::ScopedCommandLabel::PRECOMPUTE_COLOR);
             recordCubemap(cmd, attachments, *convertPass, inputSet, *source);
             recordSourceMips(cmd, *source);
             recordCubemap(cmd, attachments, *irradiancePass, cubeSet, *irradiance);

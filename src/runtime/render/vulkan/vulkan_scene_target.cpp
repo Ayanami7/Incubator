@@ -5,6 +5,7 @@
 
 #include "runtime/core/error/error.h"
 #include "runtime/core/log/logger.h"
+#include "runtime/render/vulkan/vulkan_debug_utils.h"
 #include "runtime/render/vulkan/vulkan_device.h"
 
 namespace Incubator::Render::Vulkan
@@ -246,12 +247,18 @@ namespace Incubator::Render::Vulkan
             VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT;
         hdrColor_ = std::make_shared<VulkanImage>(device, extent, dualTarget ? VK_FORMAT_R16G16B16A16_SFLOAT : colorFormat,
                                                   colorUsage, VK_IMAGE_ASPECT_COLOR_BIT);
+        setObjectName(device_, VK_OBJECT_TYPE_IMAGE, debugObjectHandle(hdrColor_->handle()), "SceneTarget.HdrColor");
         if (dualTarget)
+        {
             ldrColor_ = std::make_shared<VulkanImage>(device, extent, VK_FORMAT_R8G8B8A8_UNORM, colorUsage,
                                                       VK_IMAGE_ASPECT_COLOR_BIT);
+            setObjectName(device_, VK_OBJECT_TYPE_IMAGE, debugObjectHandle(ldrColor_->handle()),
+                          "SceneTarget.DisplayLdr");
+        }
         const VkImageUsageFlags depthUsage = VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT |
                                              (dualTarget ? VK_IMAGE_USAGE_SAMPLED_BIT : 0u);
         depth_ = std::make_shared<VulkanImage>(device, extent, depthFormat, depthUsage, VK_IMAGE_ASPECT_DEPTH_BIT);
+        setObjectName(device_, VK_OBJECT_TYPE_IMAGE, debugObjectHandle(depth_->handle()), "SceneTarget.Depth");
     }
 
     VulkanSceneTarget::~VulkanSceneTarget()
@@ -270,6 +277,7 @@ namespace Incubator::Render::Vulkan
             VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT;
         fxaaColor_ = std::make_shared<VulkanImage>(device_, ldrColor_->extent(), VK_FORMAT_R8G8B8A8_UNORM, colorUsage,
                                                    VK_IMAGE_ASPECT_COLOR_BIT);
+        setObjectName(device_, VK_OBJECT_TYPE_IMAGE, debugObjectHandle(fxaaColor_->handle()), "SceneTarget.FxaaLdr");
     }
 
     void VulkanSceneTarget::ensureOutlineMaskTarget()
@@ -281,6 +289,8 @@ namespace Incubator::Render::Vulkan
         constexpr VkImageUsageFlags maskUsage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT;
         outlineMask_ = std::make_shared<VulkanImage>(device_, ldrColor_->extent(), VK_FORMAT_R8_UNORM, maskUsage,
                                                      VK_IMAGE_ASPECT_COLOR_BIT);
+        setObjectName(device_, VK_OBJECT_TYPE_IMAGE, debugObjectHandle(outlineMask_->handle()),
+                      "SceneTarget.OutlineMask");
     }
 
     const VulkanImage& VulkanSceneTarget::color(bool fxaa) const
@@ -359,11 +369,14 @@ namespace Incubator::Render::Vulkan
                         std::array<const VulkanImage*, 2>{raw.get(), depth_.get()});
         ssaoRaw_ = std::move(raw);
         ssaoBlur_ = std::move(blur);
+        setObjectName(device_, VK_OBJECT_TYPE_IMAGE, debugObjectHandle(ssaoRaw_->handle()), "SceneTarget.SsaoRaw");
+        setObjectName(device_, VK_OBJECT_TYPE_IMAGE, debugObjectHandle(ssaoBlur_->handle()), "SceneTarget.SsaoBlur");
         Log::Registry::get("render.vulkan").debug("Created SSAO targets: {}x{}", extent.width, extent.height);
     }
 
     void VulkanSceneTarget::recordSsao(VkCommandBuffer cmd, const VulkanSsaoParams& ssao)
     {
+        ScopedCommandLabel ssaoLabel(device_, cmd, "SSAO", ScopedCommandLabel::POSTPROCESS_COLOR);
         constexpr auto colorStage = VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT;
         constexpr auto colorWrite = VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT;
         constexpr auto shaderStage = VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT;
@@ -409,10 +422,16 @@ namespace Incubator::Render::Vulkan
         uint32_t h = hdrColor_->extent().height / 2u;
         constexpr VkImageUsageFlags mipUsage =
             VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT;
+        constexpr std::array<const char*, MAX_BLOOM_MIPS> BLOOM_MIP_NAMES{
+            "SceneTarget.BloomMip0", "SceneTarget.BloomMip1", "SceneTarget.BloomMip2", "SceneTarget.BloomMip3",
+            "SceneTarget.BloomMip4"};
         while (w >= 2u && h >= 2u && bloomMips_.size() < MAX_BLOOM_MIPS)
         {
-            bloomMips_.push_back(std::make_shared<VulkanImage>(
-                device_, VkExtent2D{w, h}, VK_FORMAT_R16G16B16A16_SFLOAT, mipUsage, VK_IMAGE_ASPECT_COLOR_BIT));
+            auto mip = std::make_shared<VulkanImage>(
+                device_, VkExtent2D{w, h}, VK_FORMAT_R16G16B16A16_SFLOAT, mipUsage, VK_IMAGE_ASPECT_COLOR_BIT);
+            setObjectName(device_, VK_OBJECT_TYPE_IMAGE, debugObjectHandle(mip->handle()),
+                          BLOOM_MIP_NAMES[bloomMips_.size()]);
+            bloomMips_.push_back(std::move(mip));
             w /= 2u;
             h /= 2u;
         }
@@ -431,6 +450,7 @@ namespace Incubator::Render::Vulkan
     void VulkanSceneTarget::record(VkCommandBuffer cmd, const VkClearColorValue& clear,
                                    const std::function<void(VkCommandBuffer)>& draw)
     {
+        ScopedCommandLabel sceneLabel(device_, cmd, "Scene Main", ScopedCommandLabel::SCENE_COLOR);
         const std::array barriers = {
             makeImageBarrier(hdrColor_->handle(), VK_IMAGE_ASPECT_COLOR_BIT,
                              initialized_ ? VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL : VK_IMAGE_LAYOUT_UNDEFINED,
@@ -528,53 +548,58 @@ namespace Incubator::Render::Vulkan
         }
 
         // 1. 线性 HDR 主场景 Pass：alpha 清零用于标记未覆盖背景。
-        const std::array hdrBarriers = {
-            makeImageBarrier(hdrColor_->handle(), VK_IMAGE_ASPECT_COLOR_BIT,
-                             initialized_ ? VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL : VK_IMAGE_LAYOUT_UNDEFINED,
-                             VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
-                             initialized_ ? VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT : VK_PIPELINE_STAGE_2_NONE,
-                             initialized_ ? VK_ACCESS_2_SHADER_SAMPLED_READ_BIT : 0,
-                             VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT, VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT),
-            makeImageBarrier(depth_->handle(), VK_IMAGE_ASPECT_DEPTH_BIT,
-                             depthSampled_ ? VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL : VK_IMAGE_LAYOUT_UNDEFINED,
-                             VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL,
-                             (initialized_ ? DEPTH_STAGES : VK_PIPELINE_STAGE_2_NONE) |
-                                 (depthSampled_ ? VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT : VK_PIPELINE_STAGE_2_NONE),
-                             (initialized_ ? VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT : 0) |
-                                 (depthSampled_ ? VK_ACCESS_2_SHADER_SAMPLED_READ_BIT : 0),
-                             DEPTH_STAGES,
-                             VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT |
-                                 VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_READ_BIT)};
         VkDependencyInfo dep{VK_STRUCTURE_TYPE_DEPENDENCY_INFO};
-        dep.imageMemoryBarrierCount = static_cast<uint32_t>(hdrBarriers.size());
-        dep.pImageMemoryBarriers = hdrBarriers.data();
-        vkCmdPipelineBarrier2(cmd, &dep);
-
-        VkRenderingAttachmentInfo hdrAttachment{VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO};
-        hdrAttachment.imageView = hdrColor_->view();
-        hdrAttachment.imageLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
-        hdrAttachment.loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR;
-        hdrAttachment.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
-        hdrAttachment.clearValue.color = {{0.0f, 0.0f, 0.0f, 0.0f}};
-        VkRenderingAttachmentInfo depthAttachment{VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO};
-        depthAttachment.imageView = depth_->view();
-        depthAttachment.imageLayout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL;
-        depthAttachment.loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR;
-        depthAttachment.storeOp = doSsao ? VK_ATTACHMENT_STORE_OP_STORE : VK_ATTACHMENT_STORE_OP_DONT_CARE;
-        depthAttachment.clearValue.depthStencil = {1, 0};
-        VkRenderingInfo hdrInfo{VK_STRUCTURE_TYPE_RENDERING_INFO};
-        hdrInfo.renderArea.extent = hdrColor_->extent();
-        hdrInfo.layerCount = 1;
-        hdrInfo.colorAttachmentCount = 1;
-        hdrInfo.pColorAttachments = &hdrAttachment;
-        hdrInfo.pDepthAttachment = &depthAttachment;
-        vkCmdBeginRendering(cmd, &hdrInfo);
         VkViewport viewport{0, 0, float(hdrColor_->extent().width), float(hdrColor_->extent().height), 0, 1};
         VkRect2D scissor{{0, 0}, hdrColor_->extent()};
-        vkCmdSetViewport(cmd, 0, 1, &viewport);
-        vkCmdSetScissor(cmd, 0, 1, &scissor);
-        drawScene(cmd);
-        vkCmdEndRendering(cmd);
+        {
+            ScopedCommandLabel sceneLabel(device_, cmd, "Scene Main", ScopedCommandLabel::SCENE_COLOR);
+            const std::array hdrBarriers = {
+                makeImageBarrier(hdrColor_->handle(), VK_IMAGE_ASPECT_COLOR_BIT,
+                                 initialized_ ? VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL : VK_IMAGE_LAYOUT_UNDEFINED,
+                                 VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
+                                 initialized_ ? VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT : VK_PIPELINE_STAGE_2_NONE,
+                                 initialized_ ? VK_ACCESS_2_SHADER_SAMPLED_READ_BIT : 0,
+                                 VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
+                                 VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT),
+                makeImageBarrier(depth_->handle(), VK_IMAGE_ASPECT_DEPTH_BIT,
+                                 depthSampled_ ? VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL : VK_IMAGE_LAYOUT_UNDEFINED,
+                                 VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL,
+                                 (initialized_ ? DEPTH_STAGES : VK_PIPELINE_STAGE_2_NONE) |
+                                     (depthSampled_ ? VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT
+                                                    : VK_PIPELINE_STAGE_2_NONE),
+                                 (initialized_ ? VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT : 0) |
+                                     (depthSampled_ ? VK_ACCESS_2_SHADER_SAMPLED_READ_BIT : 0),
+                                 DEPTH_STAGES,
+                                 VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT |
+                                     VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_READ_BIT)};
+            dep.imageMemoryBarrierCount = static_cast<uint32_t>(hdrBarriers.size());
+            dep.pImageMemoryBarriers = hdrBarriers.data();
+            vkCmdPipelineBarrier2(cmd, &dep);
+
+            VkRenderingAttachmentInfo hdrAttachment{VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO};
+            hdrAttachment.imageView = hdrColor_->view();
+            hdrAttachment.imageLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
+            hdrAttachment.loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR;
+            hdrAttachment.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
+            hdrAttachment.clearValue.color = {{0.0f, 0.0f, 0.0f, 0.0f}};
+            VkRenderingAttachmentInfo depthAttachment{VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO};
+            depthAttachment.imageView = depth_->view();
+            depthAttachment.imageLayout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL;
+            depthAttachment.loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR;
+            depthAttachment.storeOp = doSsao ? VK_ATTACHMENT_STORE_OP_STORE : VK_ATTACHMENT_STORE_OP_DONT_CARE;
+            depthAttachment.clearValue.depthStencil = {1, 0};
+            VkRenderingInfo hdrInfo{VK_STRUCTURE_TYPE_RENDERING_INFO};
+            hdrInfo.renderArea.extent = hdrColor_->extent();
+            hdrInfo.layerCount = 1;
+            hdrInfo.colorAttachmentCount = 1;
+            hdrInfo.pColorAttachments = &hdrAttachment;
+            hdrInfo.pDepthAttachment = &depthAttachment;
+            vkCmdBeginRendering(cmd, &hdrInfo);
+            vkCmdSetViewport(cmd, 0, 1, &viewport);
+            vkCmdSetScissor(cmd, 0, 1, &scissor);
+            drawScene(cmd);
+            vkCmdEndRendering(cmd);
+        }
         if (doSsao)
             recordSsao(cmd, ssao);
         depthSampled_ = doSsao;
@@ -588,6 +613,7 @@ namespace Incubator::Render::Vulkan
 
         if (doBloom)
         {
+            ScopedCommandLabel bloomLabel(device_, cmd, "Bloom", ScopedCommandLabel::POSTPROCESS_COLOR);
             const std::array prefilterBarriers = {
                 hdrToShader,
                 makeImageBarrier(bloomMips_[0]->handle(), VK_IMAGE_ASPECT_COLOR_BIT, VK_IMAGE_LAYOUT_UNDEFINED,
@@ -651,28 +677,18 @@ namespace Incubator::Render::Vulkan
                                           float(dst.extent().width), float(dst.extent().height)};
                 recordFullscreen(cmd, dst, *bloom.upsamplePass, bloomUpSets_[i - 1u], VK_ATTACHMENT_LOAD_OP_LOAD, upParams);
             }
-
-            const std::array displayBarriers = {
-                makeImageBarrier(bloomMips_[0]->handle(), VK_IMAGE_ASPECT_COLOR_BIT,
-                                 VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
-                                 VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
-                                 VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT, VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT,
-                                 VK_ACCESS_2_SHADER_SAMPLED_READ_BIT),
-                makeImageBarrier(ldrColor_->handle(), VK_IMAGE_ASPECT_COLOR_BIT,
-                                 initialized_ ? VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL : VK_IMAGE_LAYOUT_UNDEFINED,
-                                 VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
-                                 initialized_ ? VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT : VK_PIPELINE_STAGE_2_NONE,
-                                 initialized_ ? VK_ACCESS_2_SHADER_SAMPLED_READ_BIT : 0,
-                                 VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
-                                 VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT)};
-            dep.imageMemoryBarrierCount = static_cast<uint32_t>(displayBarriers.size());
-            dep.pImageMemoryBarriers = displayBarriers.data();
-            vkCmdPipelineBarrier2(cmd, &dep);
         }
-        else
+
         {
+            ScopedCommandLabel displayLabel(device_, cmd, "Display", ScopedCommandLabel::POSTPROCESS_COLOR);
             const std::array displayBarriers = {
-                hdrToShader,
+                doBloom ? makeImageBarrier(bloomMips_[0]->handle(), VK_IMAGE_ASPECT_COLOR_BIT,
+                                           VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
+                                           VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
+                                           VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
+                                           VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT,
+                                           VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT, VK_ACCESS_2_SHADER_SAMPLED_READ_BIT)
+                        : hdrToShader,
                 makeImageBarrier(ldrColor_->handle(), VK_IMAGE_ASPECT_COLOR_BIT,
                                  initialized_ ? VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL : VK_IMAGE_LAYOUT_UNDEFINED,
                                  VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
@@ -683,33 +699,34 @@ namespace Incubator::Render::Vulkan
             dep.imageMemoryBarrierCount = static_cast<uint32_t>(displayBarriers.size());
             dep.pImageMemoryBarriers = displayBarriers.data();
             vkCmdPipelineBarrier2(cmd, &dep);
-        }
 
-        VkRenderingAttachmentInfo ldrAttachment{VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO};
-        ldrAttachment.imageView = ldrColor_->view();
-        ldrAttachment.imageLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
-        ldrAttachment.loadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE;
-        ldrAttachment.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
-        VkRenderingInfo ldrInfo{VK_STRUCTURE_TYPE_RENDERING_INFO};
-        ldrInfo.renderArea.extent = ldrColor_->extent();
-        ldrInfo.layerCount = 1;
-        ldrInfo.colorAttachmentCount = 1;
-        ldrInfo.pColorAttachments = &ldrAttachment;
-        vkCmdBeginRendering(cmd, &ldrInfo);
-        vkCmdSetViewport(cmd, 0, 1, &viewport);
-        vkCmdSetScissor(cmd, 0, 1, &scissor);
-        vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, displayPass.pipeline());
-        vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, displayPass.pipelineLayout(), 0, 1,
-                                &hdrDescriptorSet_, 0, nullptr);
-        auto finalDisplayParams = displayParams;
-        finalDisplayParams.ssaoEnabled = doSsao ? 1u : 0u;
-        vkCmdPushConstants(cmd, displayPass.pipelineLayout(), VK_SHADER_STAGE_FRAGMENT_BIT, 0,
-                           sizeof(VulkanDisplayParams), &finalDisplayParams);
-        vkCmdDraw(cmd, 3, 1, 0, 0);
-        vkCmdEndRendering(cmd);
+            VkRenderingAttachmentInfo ldrAttachment{VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO};
+            ldrAttachment.imageView = ldrColor_->view();
+            ldrAttachment.imageLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
+            ldrAttachment.loadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE;
+            ldrAttachment.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
+            VkRenderingInfo ldrInfo{VK_STRUCTURE_TYPE_RENDERING_INFO};
+            ldrInfo.renderArea.extent = ldrColor_->extent();
+            ldrInfo.layerCount = 1;
+            ldrInfo.colorAttachmentCount = 1;
+            ldrInfo.pColorAttachments = &ldrAttachment;
+            vkCmdBeginRendering(cmd, &ldrInfo);
+            vkCmdSetViewport(cmd, 0, 1, &viewport);
+            vkCmdSetScissor(cmd, 0, 1, &scissor);
+            vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, displayPass.pipeline());
+            vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, displayPass.pipelineLayout(), 0, 1,
+                                    &hdrDescriptorSet_, 0, nullptr);
+            auto finalDisplayParams = displayParams;
+            finalDisplayParams.ssaoEnabled = doSsao ? 1u : 0u;
+            vkCmdPushConstants(cmd, displayPass.pipelineLayout(), VK_SHADER_STAGE_FRAGMENT_BIT, 0,
+                               sizeof(VulkanDisplayParams), &finalDisplayParams);
+            vkCmdDraw(cmd, 3, 1, 0, 0);
+            vkCmdEndRendering(cmd);
+        }
 
         if (fxaaPass)
         {
+            ScopedCommandLabel fxaaLabel(device_, cmd, "FXAA", ScopedCommandLabel::POSTPROCESS_COLOR);
             // 3. 显示 Pass 写入 -> FXAA 片元采样；同时将 FXAA 目标转换为色彩附件。
             const std::array fxaaBarriers = {
                 makeImageBarrier(ldrColor_->handle(), VK_IMAGE_ASPECT_COLOR_BIT,
@@ -753,6 +770,7 @@ namespace Incubator::Render::Vulkan
         const VulkanImage& finalTarget = fxaaPass ? *fxaaColor_ : *ldrColor_;
         if (doOutline)
         {
+            ScopedCommandLabel outlineLabel(device_, cmd, "Selection Outline", ScopedCommandLabel::POSTPROCESS_COLOR);
             // 选中实体轮廓掩码 Pass（R8_UNORM），不依赖深度测试以在遮挡时保持轮廓可见。
             const auto maskToWrite = makeImageBarrier(
                 outlineMask_->handle(), VK_IMAGE_ASPECT_COLOR_BIT,

@@ -1425,4 +1425,122 @@ namespace
         }
         expectCleanValidation();
     }
+
+    TEST_F(VulkanPostprocessTest, DebugLabelsAndNamesWorkWithAndWithoutValidationAcrossAllPasses)
+    {
+        auto window = createWindow();
+        SceneAssets assets;
+        auto& manager = Resource::ResourceManager::instance();
+        const auto shader = [&](std::string_view path) {
+            return manager.hold<Resource::ShaderResource>(Resource::ResourceType::SHADER, path);
+        };
+        const auto ao = shader("shaders/ssao.frag.spv");
+        const auto aoBlur = shader("shaders/ssao_blur.frag.spv");
+        const auto shadowVert = shader("shaders/shadow.vert.spv");
+        const auto bloomPre = shader("shaders/bloom_prefilter.frag.spv");
+        const auto bloomDown = shader("shaders/bloom_downsample.frag.spv");
+        const auto bloomUp = shader("shaders/bloom_upsample.frag.spv");
+        const auto fxaa = shader("shaders/fxaa.frag.spv");
+        const auto skyVert = shader("shaders/skybox.vert.spv");
+        const auto skyFrag = shader("shaders/skybox.frag.spv");
+        const auto maskFrag = shader("shaders/outline_mask.frag.spv");
+        const auto compFrag = shader("shaders/outline_composite.frag.spv");
+        const auto envConvert = shader("shaders/ibl_equirect_to_cube.frag.spv");
+        const auto envIrradiance = shader("shaders/ibl_irradiance.frag.spv");
+        const auto envPrefilter = shader("shaders/ibl_prefilter.frag.spv");
+        ASSERT_TRUE(ao && aoBlur && shadowVert && bloomPre && bloomDown && bloomUp && fxaa);
+        ASSERT_TRUE(skyVert && skyFrag && maskFrag && compFrag && envConvert && envIrradiance && envPrefilter);
+
+        for (const auto mode : {RendererValidationMode::Required, RendererValidationMode::Disabled})
+        {
+            Renderer renderer(*window, mode);
+            renderer.prepareSceneResources(*assets.vertex, *assets.fragment);
+            renderer.prepareShadowResources(*shadowVert.get<Resource::ShaderResource>());
+            renderer.prepareDisplayResources(*assets.displayVertex, *assets.displayFragment);
+            renderer.prepareSsaoResources(*ao.get<Resource::ShaderResource>(), *aoBlur.get<Resource::ShaderResource>());
+            renderer.prepareBloomResources(*bloomPre.get<Resource::ShaderResource>(),
+                                           *bloomDown.get<Resource::ShaderResource>(),
+                                           *bloomUp.get<Resource::ShaderResource>());
+            renderer.prepareFxaaResources(*fxaa.get<Resource::ShaderResource>());
+            renderer.prepareSkyboxResources(*skyVert.get<Resource::ShaderResource>(),
+                                            *skyFrag.get<Resource::ShaderResource>());
+            renderer.prepareOutlineResources(*maskFrag.get<Resource::ShaderResource>(),
+                                             *compFrag.get<Resource::ShaderResource>());
+            renderer.prepareEnvironmentPrecomputeResources(*envConvert.get<Resource::ShaderResource>(),
+                                                            *envIrradiance.get<Resource::ShaderResource>(),
+                                                            *envPrefilter.get<Resource::ShaderResource>());
+
+            auto iblGroup = renderer.createResources();
+            const std::array<uint16_t, 4> envPixel{glm::packHalf1x16(0.4f), glm::packHalf1x16(0.5f),
+                                                   glm::packHalf1x16(0.6f), glm::packHalf1x16(1.0f)};
+            const auto equirect = renderer.createTexture(
+                iblGroup,
+                Resource::FloatTextureResource(
+                    {}, Resource::FloatTextureDimension::Texture2D,
+                    {{4,
+                      2,
+                      {envPixel[0], envPixel[1], envPixel[2], envPixel[3], envPixel[0], envPixel[1], envPixel[2],
+                       envPixel[3], envPixel[0], envPixel[1], envPixel[2], envPixel[3], envPixel[0], envPixel[1],
+                       envPixel[2], envPixel[3], envPixel[0], envPixel[1], envPixel[2], envPixel[3], envPixel[0],
+                       envPixel[1], envPixel[2], envPixel[3], envPixel[0], envPixel[1], envPixel[2], envPixel[3],
+                       envPixel[0], envPixel[1], envPixel[2], envPixel[3]}}}));
+            const auto iblEnv = renderer.buildIblFromEquirectangular(iblGroup, equirect);
+            const auto brdfLut = renderer.createTexture(
+                iblGroup, Resource::FloatTextureResource({}, Resource::FloatTextureDimension::Texture2D,
+                                                         {{1, 1, {0, 0, 0, 0x3c00}}}));
+            renderer.prepareIblResources(iblEnv.irradiance, iblEnv.prefiltered, brdfLut);
+
+            const auto white = renderer.createTexture(Resource::TextureResource({}, 1, 1, {255, 255, 255, 255}));
+            const auto plane = createLitPlane(renderer);
+            MaterialDesc matDesc{white, {0.8f, 0.7f, 0.6f}};
+            matDesc.shading = ShadingMode::Pbr;
+            const auto material = renderer.createMaterial(matDesc);
+            const std::array draws{DrawItem{plane, material, glm::translate(glm::mat4(1.0f), {0.0f, 0.0f, -2.0f})}};
+
+            const FrameExtent ext{64, 64};
+            glm::mat4 proj = glm::perspectiveRH_ZO(glm::radians(60.0f), 1.0f, 0.1f, 20.0f);
+            proj[1][1] *= -1.0f;
+            const CameraMatrices cam{glm::lookAtRH(glm::vec3(0, 1, 2), glm::vec3(0, 0, -2), glm::vec3(0, 1, 0)), proj};
+            FrameInput input{ext, cam, draws};
+            input.shadowDraws = draws;
+            ShadowFrame dirShadow{};
+            dirShadow.resolution = 512u;
+            input.shadow = dirShadow;
+            input.spotShadowResolution = 256u;
+            input.iblEnabled = true;
+            input.display.skyboxEnabled = true;
+            input.display.ssaoEnabled = true;
+            input.display.bloomEnabled = true;
+            input.outlineDraws = draws;
+            LocalLight spot;
+            spot.type = LocalLightType::Spot;
+            spot.position = {0.0f, 2.5f, 0.0f};
+            spot.direction = glm::normalize(glm::vec3(0.0f, -1.0f, -0.8f));
+            spot.intensity = 4.0f;
+            spot.range = 12.0f;
+            spot.castShadow = true;
+            input.lighting.localLights = {spot};
+
+            for (int frameIndex = 0; frameIndex < 2; ++frameIndex)
+            {
+                window->pollEvents();
+                ASSERT_TRUE(renderer.beginUiFrame());
+                const auto output = renderer.prepareSceneTarget(ext, true);
+                const auto viewportTex = renderer.sceneImage(output);
+                EXPECT_NE(viewportTex, 0u);
+                ImGui::Begin("DebugLabelCheck");
+                ImGui::TextUnformatted("Active");
+                ImGui::End();
+                renderer.imgui().endFrame();
+                renderer.drawSceneTarget(output, input, {0.05f, 0.06f, 0.08f, 1.0f}, [&](void* cmd) {
+                    renderer.imgui().recordDrawData(renderer.imgui().drawData(), cmd);
+                });
+            }
+            const auto captured = renderer.captureLastSceneViewport();
+            ASSERT_TRUE(captured);
+            EXPECT_EQ(captured->extent, ext);
+            EXPECT_EQ(captured->rgba8.size(), ext.width * ext.height * 4u);
+        }
+        expectCleanValidation();
+    }
 }  // namespace
