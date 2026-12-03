@@ -1,23 +1,86 @@
 # ShaderLoader 与 ShaderResource
 
-## 目标
+`ShaderLoader` 通过 `ResourceManager` 同步加载预编译的 SPIR-V 着色器二进制文件，生成 CPU 侧字节码载荷 `ShaderResource`，交由 `Renderer` 创建图形管线。运行时不内置 GLSL 编译器，所有生产 Shader 在构建阶段由 `cmake/shaders.cmake` 预编译为 `.spv`。
 
-通过已有 `ResourceManager` 同步加载预先编译的 SPIR-V，形成
-`虚拟路径 → ResourceId → ShaderLoader → ShaderResource → Renderer → VulkanPipeline` 链路。
+- **头文件**：`#include "runtime/resource/loader/shader_loader.h"`、`#include "runtime/resource/loader/shader_resource.h"`、`#include "runtime/resource/loader/spirv_reader.h"`
+- **命名空间**：`Incubator::Resource`（`readSpirv` 位于 `Incubator::Resource::Loader`）
 
-## 资源路径与读取
+---
 
-调用方将 SPIR-V 虚拟路径注册为 `ResourceType::SHADER`。ShaderLoader 借用 AssetSource，通过 resolve 得到绝对物理路径，再借用同一源的 FileIO 交给 readSpirv。SPIR-V 长度、字对齐和 magic 检查只在 `readSpirv` 二进制读取入口执行；ShaderLoader 不复制读文件或格式验证逻辑。`readSpirv` 的异常诊断使用 `Utils::Utf8::toUtf8String` 输出物理路径。运行时不调用编译器，调用方应预先提供编译产物。
+## 公开接口
 
-资源根由 AssetSource 构造时捕获，默认 cwd/assets；同一源统一用于模型、纹理和 Shader，之后不随 cwd 改变。
+```cpp
+class ShaderResource final : public ResourceObject
+{
+public:
+    ShaderResource(ResourceId id, std::vector<uint32_t> words);
 
-## CPU 与 GPU 所有权
+    const std::vector<uint32_t>& words() const noexcept;  // 本机字节序 32 位 SPIR-V 字数组
+};
 
-- ShaderResource 拥有 `readSpirv` 返回的 `std::vector<uint32_t>`，仅包含 CPU 侧代码。
-- 调用方通过 ResourceManager 获取资源，借给 `Renderer::prepareSceneResources`。Renderer 在该调用中复制载荷，成功返回后调用方可释放 ResourceId 的引用；Renderer 的副本用于后续 Pipeline 重建，Renderer 初始化不依赖 Shader。
-- VulkanPipeline 在创建阶段借用 CPU 字数组填写 `VkShaderModuleCreateInfo`。创建 Pipeline 后立即销毁临时 ShaderModule；Vulkan Pipeline 不引用 CPU 字数组。
-- Renderer 持有 CPU 字数组直到 Renderer 销毁。GPU Pipeline 与其他 GPU 资源按 Renderer/帧调度器的 Vulkan 生命周期销毁，ResourceManager 的 CPU 引用计数不控制 GPU 退役。
+class ShaderLoader final : public LoaderBase
+{
+public:
+    explicit ShaderLoader(AssetSource& source);
 
-## 失败语义
+    std::unique_ptr<ResourceObject> load(const ResourceId& id, std::string_view virtualPath) override;
+};
 
-文件缺失或 SPIR-V 格式错误由 `readSpirv` 抛出 I/O 异常，再由 ResourceManager 的 `load()` 门面记录并转换为 `nullptr`。调用方必须检查加载结果，不能将空资源传给 Renderer。
+namespace Loader
+{
+    // 从物理路径读取并校验 SPIR-V（非空、4 字节对齐、魔数 0x07230203）
+    std::vector<uint32_t> readSpirv(FileIO::FileIO& fileIO, const std::filesystem::path& path);
+}
+```
+
+---
+
+## CPU 与 GPU 生命周期
+
+```text
+虚拟路径 (.spv) ─(ShaderLoader / readSpirv)─► ShaderResource (CPU 字节码)
+                                                      │
+                                    Renderer::prepare*Resources(...)  [复制 SPIR-V 字码]
+                                                      ▼
+                                  Renderer 内部副本 ──► VulkanPipeline (VkShaderModule 仅创建期存在)
+```
+
+1. **按需加载与即时释放**：调用方通过 `ResourceManager::hold<ShaderResource>(ResourceType::SHADER, path)` 取得 `CpuResource`，并将其传给 `Renderer` 对应的准备接口。
+2. **所有权解耦**：`Renderer` 在 `prepare*Resources` 调用期间复制 SPIR-V 字数组；返回后即可释放 `CpuResource`，使 CPU 端 `ShaderResource` 立即卸载，不影响 `Renderer` 后续重建兼容管线或运行绘制。
+3. **失败处理**：文件缺失、短读、未按 4 字节对齐或 SPIR-V 魔数非法时，`readSpirv` 抛出带 UTF-8 物理路径的 `Error::Exception(IO)`；经 `ResourceManager::hold` 调用时转化为带 `failure()` 的空句柄。
+
+### 对应的 Renderer 准备入口
+
+| 阶段 / 特性 | Renderer 准备接口 | 对应 Shader（`<build>/assets/shaders/`） |
+|---|---|---|
+| 主场景着色 | `prepareSceneResources` | `cube.vert.spv`、`cube.frag.spv` |
+| 阴影深度（实心 / 镂空） | `prepareShadowResources` | `shadow.vert.spv`（及可选 `shadow_mask.vert.spv`、`shadow_mask.frag.spv`） |
+| 离屏显示 Pass | `prepareDisplayResources` | `display.vert.spv`、`display.frag.spv` |
+| 抗锯齿 | `prepareFxaaResources` | `fxaa.frag.spv` |
+| 环境天空盒 | `prepareSkyboxResources` | `skybox.vert.spv`、`skybox.frag.spv` |
+| HDR Bloom | `prepareBloomResources` | `bloom_prefilter.frag.spv`、`bloom_downsample.frag.spv`、`bloom_upsample.frag.spv` |
+| 屏幕空间环境光遮蔽 | `prepareSsaoResources` | `ssao.frag.spv`、`ssao_blur.frag.spv` |
+| 3D 调试辅助线 | `prepareDebugLineResources` | `debug_line.vert.spv`、`debug_line.frag.spv` |
+| 选中轮廓描边 | `prepareOutlineResources` | `outline_mask.frag.spv`、`outline_composite.frag.spv` |
+| HDRI → IBL 预计算 | `prepareEnvironmentPrecomputeResources` | `ibl_equirect_to_cube.frag.spv`、`ibl_irradiance.frag.spv`、`ibl_prefilter.frag.spv` |
+
+---
+
+## 使用示例
+
+```cpp
+auto& manager = Incubator::Resource::ResourceManager::instance();
+
+auto vert = manager.hold<Incubator::Resource::ShaderResource>(
+    Incubator::Resource::ResourceType::SHADER, "shaders/cube.vert.spv");
+auto frag = manager.hold<Incubator::Resource::ShaderResource>(
+    Incubator::Resource::ResourceType::SHADER, "shaders/cube.frag.spv");
+
+if (vert && frag)
+{
+    renderer.prepareSceneResources(
+        *vert.get<Incubator::Resource::ShaderResource>(),
+        *frag.get<Incubator::Resource::ShaderResource>());
+}
+// 作用域结束释放 vert / frag，Renderer 已独立持有字节码副本
+```

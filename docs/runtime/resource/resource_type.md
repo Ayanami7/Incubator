@@ -1,27 +1,24 @@
-# ResourceType 资源类型模块设计
+# ResourceType 资源类型
 
-## 目标
+`ResourceType` 定义引擎支持的封闭资源类型集合，同时充当资源对象类型标签与 `ResourceManager` 的 Loader 路由键。
 
-定义资源的**封闭类型集**。`ResourceType` 同时充当类型 tag（区分不同资源种）与 Loader 路由键（Manager 按类型分发加载器）。
+- **头文件**：`#include "runtime/resource/resource_type.h"`
+- **命名空间**：`Incubator::Resource`
 
-## 定义
+---
+
+## 枚举定义
 
 ```cpp
 enum class ResourceType : Utils::Hash
 {
     TEXTURE = Utils::constHash("TEXTURE"),
-    MODEL = Utils::constHash("MODEL"),
-    SHADER = Utils::constHash("SHADER"),
+    MODEL   = Utils::constHash("MODEL"),
+    SHADER  = Utils::constHash("SHADER"),
     INVALID = 0
 };
 ```
 
-- 底层为 `Utils::Hash`（uint64），显式值 = 字符串 `constHash`，跨会话稳定
-- `INVALID = 0` 为无效类型哨兵，任何入口（registerResource / fromPath）遇之拒绝
-- 枚举值使用 **UPPER_CASE**，与 `Log::Level` 约定一致
-
-## 扩展注意
-
-1. **封闭枚举**：改动需**重新编译全部依赖方**；预期演进方式是每次增量新增一个显式 `constHash` 值
-2. **值即哈希**：新增枚举值必须使用 `Utils::constHash("...")` 而非手写序数，否则破坏跨会话 ID 稳定
-3. 枚举值参与 ResourceId 计算（`combine(域种子, 类型tag, hash(规范化键))`），改动某类型值会改变该类型全部已有 ID——应在无存量数据时进行
+- 底层类型为 `Utils::Hash`（`uint64_t`），枚举值在编译期由 `Utils::constHash(...)` 确定，保证跨平台与跨会话稳定。
+- `INVALID = 0` 为无效类型哨兵；登记、ID 计算与加载入口遇到 `INVALID` 时拒绝操作。
+- 新增资源类型时须使用 `Utils::constHash("<NAME>")` 分配枚举值（避免手写递增序号），改动现有枚举值会改变该类型下所有资源的 `ResourceId`。

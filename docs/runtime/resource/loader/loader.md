@@ -1,71 +1,62 @@
-# Loader 桥模块设计
+# Loader 资源加载桥接
 
-## 目标
+Loader 层负责从 [AssetSource](../resource.md#单目录资产源) 读取磁盘文件并解析构造具体的 [ResourceObject](../resource_object.md) 载荷，按 `ResourceType` 注册到 [ResourceManager](../resource_manager.md)。
 
-把磁盘数据**解析并构建为 ResourceObject**。Loader 是资源层的"桥"：
-`AssetInfo → Loader::load → ResourceObject`，按 `ResourceType` 路由（封闭枚举的用处）。
-Loader 借用同一具体目录 `AssetSource`，由它将虚拟文件路径映射到绝对物理根，再通过已有 FileIO 读取；不建立挂载后端或第二套文件系统。
+- **头文件**：`#include "runtime/resource/loader/loader_base.h"`
+- **命名空间**：`Incubator::Resource`
+
+---
 
 ## LoaderBase 接口
 
 ```cpp
+struct LoaderResult
+{
+    std::unique_ptr<ResourceObject> object;
+    std::string failure;
+    bool reported = false;  // 标记失败是否已由 Loader 记录日志
+};
+
 class LoaderBase
 {
 public:
     virtual ~LoaderBase() = default;
 
-    // 返回本次调用的自有结果；默认适配旧 load，异常继续透传。
+    // 返回带详细原因的加载结果；默认适配器包装 load()
     virtual LoaderResult loadResult(const ResourceId& id, std::string_view virtualPath);
 
-    // 加载并构建 ResourceObject；失败可返回 nullptr 或透传加载异常
+    // 同步读取并构造 ResourceObject
     virtual std::unique_ptr<ResourceObject> load(const ResourceId& id,
                                                  std::string_view virtualPath) = 0;
 };
 ```
 
-- 按 `ResourceType` 注册到 `ResourceManager` 的路由表（`registerLoader`，同类型覆盖）
-- 参数：`id`（Registry 已登记）、`virtualPath`（AssetInfo 持有的规范化虚拟路径）
-- 成功返回的对象 state 由 `ResourceManager` 置为 READY（Loader 不负责状态）
+### 错误处理与虚拟路径契约
 
-## 失败约定
+1. **异常与失败传递**：
+   - Loader 在读取或解析失败时可直接抛出带具体上下文的 `Error::Exception`（或返回 `nullptr`）。
+   - 经 `ResourceManager::hold<T>()` 调用时，门面统一捕获异常并在需要时记录一次 `Error` 日志，将原因填充到 `CpuResource::failure()`；因此具体 Loader 无需各自重复 `try/catch` 记日志。
+   - 若调用方绕过 `ResourceManager` 直接调用 `load()`，则由调用方自行处理异常。
+2. **路径边界**：
+   - 传给 `load()` 的 `virtualPath` 已在登记边界通过 `canonicalizeResourceKey` 规范化。
+   - Loader 统一通过构造时注入的 `AssetSource`（`resolve` / `open`）访问文件；对于模型内部引用的纹理或 `.bin` / `.mtl` 等新声明路径，由 [ModelLoader](./model_loader.md) 按声明文件目录重新解析并复核资产根范围。
+3. **生命周期顺序**：Loader 借用 `AssetSource`，`AssetSource` 借用 `FileIO`。在销毁 `AssetSource` 或 `FileIO` 之前，必须先释放全部 `CpuResource` 持有并调用 `ResourceManager::instance().reset()` 销毁路由表中的 Loader。
 
-- **返回 nullptr 表示预期失败**（文件缺失等），Loader 内部应记录 error 日志
-- **异常失败**：读取/解析异常可透传。经 ResourceManager 加载时，Manager 记录一次错误并转换为 nullptr，Loader 无需重复捕获或记录同一异常。
-- **直接调用**：调用方遵循 Loader 的可抛异常契约并处理失败。Manager 的不抛异常门面语义不改变 Loader 本身的契约。
+---
 
-Manager 通过 `loadResult` 取得 `LoaderResult{object, failure, reported}`。失败原因字符串由结果拥有，
-reported 表示错误已记录；尚未记录时由 Manager 记录一次。默认适配器调用原 load，旧空返回仍视为已诊断，
-以保持已有扩展 Loader 的行为；需要在空返回时提供具体原因的 Loader 覆盖 loadResult。
-现有 Loader 透传具体读取或解析异常，Manager 保存原原因及虚拟路径，并通过 CpuResource 传递给消费者。
+## 扩展自定义 Loader 步骤
 
-## 虚拟路径解析最小约定
+1. 新建 `<name>_loader.h / .cpp`，继承 `LoaderBase` 并声明为 `final`（按需覆盖 `loadResult` 或实现 `load`）。
+2. 若引入新 CPU 载荷类型，新建继承 `ResourceObject` 的 `final` 派生类，并在 `ResourceType` 枚举中通过 `Utils::constHash(...)` 添加对应类型。
+3. 在 `src/runtime/CMakeLists.txt` 的 `RESOURCE_HEADERS` / `RESOURCE_SOURCES` 中登记新文件。
+4. 在 `test/runtime/CMakeLists.txt` 的 `runtime_asset_cpu_test` 中编写基于真实 `FileIO` + 临时目录或受控 Mock `FileHandle` 的测试。
 
-- Loader 通过 AssetSource::resolve/open 访问根内文件，不再自行拼接 assets 前缀。
-- 引擎路径字符串按 UTF-8 处理；AssetSource 校验非空相对文件路径、拒绝绝对/网络/词法越根路径，物理路径经 UTF-8 工具转换。不承诺文件链接解析后的物理隔离。
-- 虚拟路径已在登记边界规范化（拒绝盘符/UNC/越界 `..`），Loader 端无需重复处理文本逃逸
-- 模型内新声明的 sidecar/纹理路径属于新的输入边界，由 ModelLoader 按声明文件目录解析并检查根内范围；不继承模型登记路径的合法性保证。
-- AssetSource 构造时捕获绝对根，默认由当时 cwd/assets 解析，也可显式指定目录；后续文件访问不依赖 cwd。Demo 的场景、配置、布局和字体仍按原 cwd 约定处理。
-- **VFS 触发条件**：出现多资源根、`.pak` 打包、归档需求时，在 Loader 与 FileIO 之间插入 VFS 层（增量扩展，当前 YAGNI）
+---
 
-## FileIO 注入
+## 内置加载器索引
 
-Loader 构造函数注入 `AssetSource&`（例如 `ShaderLoader(source)` / `TextureLoader(source)`）；源借用消费者的 FileIO：
-
-- 生产与测试共用同一套真实 FileIO（`createPlatformFileIO()`）
-- 顺序为释放全部 CPU 持有及载荷 → reset 清除 Loader → bindAssetSource(nullptr) 解除绑定 → 销毁源 → 销毁 FileIO。reset 不替代 release；未清理完毕时更换或解除绑定抛 CONFIG，并保留原绑定及对象。
-- Editor 模型准备在此作用域内完成 ModelLoader 导入及 Model::prepareModel 的 PNG 依赖加载，返回的 PreparedModel 不借用 Loader 或 FileIO；最终用法见 [Editor](../../../app/editor.md)。
-- 文件定位测试用临时目录替换工作目录（虚拟路径 join 后落在临时目录）；短读、提前 EOF、读取异常与输入长度上限测试通过受控 FileIO/FileHandle 注入，不实际分配巨量文件。
-
-## 新增一个 Loader 的模板
-
-1. 新建 `<name>_loader.h/.cpp`（继承 `LoaderBase`，`final`）
-2. 若引入新载荷类型，另建 `<name>_resource.h/.cpp`（继承 `ResourceObject`，`final`）；载荷可复用则跳过
-3. 若为新资源种，在 `ResourceType` 增量添加显式 `constHash` 枚举值（需重编译）
-4. `CMakeLists.txt` 登记头文件/源文件
-5. 编写测试：真实 FileIO + 临时目录模式（归入 `runtime_asset_cpu_test`）
-
-## 文档索引
-
-- [shader_loader.md](./shader_loader.md) - SPIR-V CPU 载荷与异常门面接通
-- [texture_loader.md](./texture_loader.md) - PNG 完整读取、RGBA8 CPU 载荷与失败边界
-- [model_loader.md](./model_loader.md) - Assimp 经 FileIO 导入静态 glTF/OBJ，输出模型自有 CPU 数据
+| 加载器 | 文档 | 负责资源类型与格式 |
+|---|---|---|
+| `ShaderLoader` | [shader_loader.md](./shader_loader.md) | 预编译 SPIR-V 字节码 → `ShaderResource` |
+| `TextureLoader` | [texture_loader.md](./texture_loader.md) | PNG / JPEG → `TextureResource`；Radiance HDR / KTX1 → `FloatTextureResource` |
+| `ModelLoader` | [model_loader.md](./model_loader.md) | 静态 glTF 2.0 / GLB / OBJ → `ModelResource` |

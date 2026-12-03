@@ -1,10 +1,13 @@
-# ResourceObject 运行时对象模块设计
+# ResourceObject 运行时对象基类
 
-## 目标
+`ResourceObject` 是所有 CPU 侧已加载资源对象的抽象基类，仅保存身份与类型，具体资产载荷由派生类持有。
 
-运行时资源对象的**薄基类**。只保存身份与类型，**不保存载荷**；载荷由派生类持有，并由对应 Loader 创建。
+- **头文件**：`#include "runtime/resource/resource_object.h"`（实现位于 `resource_object.cpp`）
+- **命名空间**：`Incubator::Resource`
 
-## 定义
+---
+
+## 类型定义
 
 ```cpp
 class ResourceObject
@@ -12,8 +15,8 @@ class ResourceObject
 public:
     virtual ~ResourceObject() = default;
 
-    ResourceId id() const noexcept;
-    ResourceType type() const noexcept;
+    ResourceId id() const noexcept { return id_; }
+    ResourceType type() const noexcept { return type_; }
 
     ResourceObject(const ResourceObject&) = delete;
     ResourceObject& operator=(const ResourceObject&) = delete;
@@ -23,14 +26,14 @@ protected:
 };
 ```
 
-## 设计取舍
+---
 
-- **不存 path**：路径唯一真源在 `AssetInfo`（成就单一真源原则）；对象不需要重复备份
-- **不存预留异步状态**：同步加载成功即挂载可用，失败不挂载半成品对象，无需 `ResourceState` 状态机字段
-- **不设虚 `load()/unload()`**：加载/卸载职责全部在 Loader 与 ResourceManager（Loader 是唯一桥），避免把 IO 逻辑耦合进对象层
-- **禁拷贝**：运行时对象是共享单实体（引用计数共享），不按值复制
+## 设计要点与派生类
 
-## 派生约定
-
-具体载荷派生类（如 `ShaderResource`、`TextureResource`、`ModelResource`）由对应 Loader 构造并返回，Manager 校验后直接挂载。
-派生类建议声明 `final`（引擎对具体载荷不做进一步分发）。
+- **禁止拷贝**：`ResourceObject` 实例统一托管在 `ResourceRegistry` 的全局条目中，通过 `CpuResource` 引用计数共享。
+- **单一职责**：路径唯一真源位于 `AssetInfo`，加载与卸载逻辑由 `LoaderBase` 与 `ResourceManager` 承担，对象自身只保存不可变的 CPU 数据。
+- **内置派生类**（均声明为 `final`）：
+  - `ShaderResource`（`ResourceType::SHADER`）：保存 SPIR-V 二进制字数组。
+  - `TextureResource`（`ResourceType::TEXTURE`）：保存 sRGB RGBA8 二维像素。
+  - `FloatTextureResource`（`ResourceType::TEXTURE`）：保存线性 RGBA16F 浮点 2D 或 Cubemap 多级 mip 载荷。
+  - `ModelResource`（`ResourceType::MODEL`）：保存静态模型几何、材质、内嵌纹理、部分与节点层级。
