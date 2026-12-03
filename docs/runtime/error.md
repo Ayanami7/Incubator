@@ -1,105 +1,79 @@
-# Error 模块设计
+# Error 错误与异常模块
 
-## 目标
-提供统一的错误处理机制，基于 `std::source_location` 自动捕获调用上下文。
+Error 模块提供引擎统一的异常类型与错误分类，基于 `std::source_location` 在抛出点自动捕获调用上下文。
 
-## 文件结构
-```
-src/runtime/core/error/
-├── error.h
-└── error.cpp
-```
+- **头文件**：`#include "runtime/core/error/error.h"`（实现位于 `error.cpp`）
+- **命名空间**：`Incubator::Error`
 
-## 命名空间
+---
 
-```cpp
-namespace Incubator::Error
-```
+## 设计定位
 
-## 核心组件
+- **不可恢复或契约违背的失败**（文件读取异常、非法配置、Vulkan 初始化/提交失败等）抛出 `Error::Exception`，由负责处理的调用边界统一捕获并通过 `Log::logError` 记录。
+- **预期内的查询未命中或业务态加载失败**（如查找不存在的资源条目、`ResourceManager::hold` 加载失败）通过 `bool`、`std::optional` 或带 `failure()` 的返回值表达，不以异常作为常规分支。
 
-### Code 枚举
+---
+
+## 公开接口
+
+### Code 错误分类
 
 ```cpp
 enum class Code
 {
-    UNKNOWN,  ///< 未知/未分类错误
-    IO,       ///< 文件/输入输出错误
-    CONFIG,   ///< 配置解析错误
+    UNKNOWN,  ///< 未知或未分类错误
+    IO,       ///< 文件、目录或资源读取错误
+    CONFIG,   ///< 参数校验、场景/配置解析或状态契约错误
     NETWORK,  ///< 网络通信错误
-    RENDER    ///< 图形渲染错误
+    RENDER    ///< Vulkan 设备、着色器、材质或帧渲染错误
 };
+
+std::string toString(Code code);  // 例如 Code::IO → "IO"
 ```
 
-定义引擎中可能出现的错误分类，用于 `Exception` 构造和上层错误处理。
-
-### Exception 类
-
-继承自 `std::exception`，构造时自动捕获调用位置（文件名、行号、函数名）。
+### Exception 异常类
 
 ```cpp
 class Exception : public std::exception
 {
 public:
-    // 构造异常（loc 默认自动捕获当前调用点）
     Exception(Code code, std::string message,
               std::source_location loc = std::source_location::current());
 
-    // 获取格式化错误信息：包含错误代码、消息与调用位置的完整字符串
     const char* what() const noexcept override;
-
-    Code code() const noexcept;                      // 错误代码
-    const std::string& message() const noexcept;     // 用户定义的消息
-    const std::source_location& location() const noexcept;  // 调用位置
+    Code code() const noexcept;
+    const std::string& message() const noexcept;
+    const std::source_location& location() const noexcept;
 };
 ```
 
-### 辅助函数
+- **自动位置捕获**：默认参数 `std::source_location::current()` 在构造点记录文件名、行号与函数名。
+- **格式缓存**：`what()` 返回 `[CODE]  message  @file(line:function_name)`（构造时一次性格式化，文件名仅保留末段），例如：
+  ```text
+  [IO]  Failed to open file  @fileio.cpp(45:openFile)
+  ```
 
-```cpp
-std::string toString(Code code);   // Code → 字符串（如 Code::IO → "IO"）
-```
+---
 
 ## 使用示例
 
 ```cpp
-// 抛出异常（自动捕获调用位置）
-throw Error::Exception(Error::Code::IO, "Failed to open file");
+#include "runtime/core/error/error.h"
+#include "runtime/core/log/logger.h"
 
-// 捕获并处理异常
+// 抛出异常
+if (!valid)
+{
+    throw Incubator::Error::Exception(Incubator::Error::Code::CONFIG, "Invalid viewport extent");
+}
+
+// 在处理边界捕获并记录
 try
 {
-    // ... 代码
+    // ...
 }
-catch (const Error::Exception& e)
+catch (const Incubator::Error::Exception& e)
 {
-    Log::logError(logger, e, Log::Level::ERROR);  // 将异常输出到日志
+    Incubator::Log::logError(logger, e, Incubator::Log::Level::ERROR);
 }
 ```
-
-## 实现要点
-
-1. **自动位置捕获**：构造函数默认参数 `std::source_location::current()` 在调用点记录位置
-2. **一次性构建**：`what()` 的完整字符串在构造时构建一次（`what_cache_`），后续调用零重复开销
-3. **文件名精简**：`what()` 中只保留路径的最后一段文件名，避免输出完整绝对路径
-
-### what() 输出格式
-
-```
-[CODE]  message  @file(line:function_name)
-```
-
-示例：
-```
-[IO]  Failed to open file  @fileio.cpp(45:openFile)
-```
-
-## 设计定位
-
-- 异常用于**致命/不可恢复**信号（文件打开失败、配置错误等），调用方捕获统一处理
-- **预期失败的场景不使用异常**（如"查找不存在"），此类接口返回 `bool` / 无效值（见 ResourceRegistry）
-
-## 测试要点
-- 异常构造时的位置信息准确性
-- `what()` 返回的字符串格式正确性
-- 错误代码与消息的正确关联
