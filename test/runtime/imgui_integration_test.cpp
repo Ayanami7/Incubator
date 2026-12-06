@@ -1,3 +1,4 @@
+#include <GLFW/glfw3.h>
 #include <gtest/gtest.h>
 #include <imgui.h>
 #include <spdlog/sinks/ostream_sink.h>
@@ -13,7 +14,6 @@
 #include "runtime/render/integration/imgui_renderer.h"
 #include "runtime/render/renderer.h"
 #include "support/render_demo/scene_assets.h"
-#include "support/window_capture.h"
 
 namespace
 {
@@ -176,9 +176,9 @@ namespace
             }
             EXPECT_EQ(ImGui::GetPlatformIO().Viewports.Size, 1);
             EXPECT_NE(ImGui::GetIO().Fonts->TexID, ImTextureID{});
+            EXPECT_TRUE(ImGui::GetIO().Fonts->IsBuilt());
             const auto output = std::filesystem::current_path().parent_path() / "review/task01-imgui";
             std::filesystem::create_directories(output);
-            WindowCapture::save(WindowCapture::capture(*native), output / "native-dpi.ppm");
             std::ofstream(output / "native-dpi.txt") << "Native content scale: " << native->getContentScale()
                                                    << "\nFont raster size: " << ImGui::GetIO().FontDefault->FontSize
                                                    << "\nFontGlobalScale: " << ImGui::GetIO().FontGlobalScale << '\n';

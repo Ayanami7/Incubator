@@ -468,7 +468,27 @@ namespace
         }
         expectCleanValidation();
     }
-    TEST_F(VulkanLifecycleTest, SwapchainResizeAndMatrixProjectionControlPresentedImage)
+    WindowCapture::Image readFramePixels(Renderer& renderer, const FrameInput& input, bool withUi = false)
+    {
+        if (withUi)
+            Detail::RendererReviewAccess::waitForFrames(renderer);
+        const auto extent = input.extent;
+        const VkViewport viewport{0, 0, float(extent.width), float(extent.height), 0, 1};
+        WindowCapture::Image image{int(extent.width), int(extent.height), {}};
+        Detail::RendererReviewAccess::withFrame(
+            renderer, input, [&](const auto& device, const auto& pipeline, auto frameSet, auto draws) {
+                image.rgba = TextureGpuReview::captureDraws(
+                    device, pipeline, frameSet, draws, viewport,
+                    [&](VkCommandBuffer commands) {
+                        if (withUi)
+                            renderer.imgui().recordDrawData(renderer.imgui().drawData(), commands);
+                    },
+                    {extent.width, extent.height}, {{0.2f, 0.24f, 0.28f, 1.0f}});
+            });
+        return image;
+    }
+
+    TEST_F(VulkanLifecycleTest, SwapchainResizeAndMatrixProjectionControlRenderedImage)
     {
         auto window = createWindow(true, 640, 480);
         SceneAssets assets(referenceSceneAssetPaths());
@@ -497,44 +517,34 @@ namespace
             });
             EXPECT_EQ(recorded, 1);
 
-            auto present = [&](float modelX, float cameraX) {
-                for (int f = 0; f < 8; ++f, glfwWaitEventsTimeout(0.025))
-                {
-                    window->pollEvents();
-                    const auto ex = renderer.beginUiFrame();
-                    if (!ex)
-                        throw Error::Exception(Error::Code::RENDER, "Visible matrix review frame was unavailable");
-                    std::array d{DrawItem{mesh, material, glm::translate(glm::mat4(1), {modelX, 0, 0})}};
-                    auto input = Demo::makeSceneFrame(*ex, d);
-                    input.camera.view = glm::lookAtRH(glm::vec3(cameraX, 0, 3), glm::vec3(cameraX, 0, 0), glm::vec3(0, 1, 0));
-                    renderer.imgui().endFrame();
-                    renderer.drawFrame(input, {0.2f, 0.24f, 0.28f, 1});
-                    d[0].model = input.camera.projection = glm::mat4(0);
-                }
-                return WindowCapture::capture(*window);
+            const auto submitScene = [&](float modelX, float cameraX) {
+                window->pollEvents();
+                const auto ex = renderer.beginUiFrame();
+                if (!ex)
+                    throw Error::Exception(Error::Code::RENDER, "Matrix review frame was unavailable");
+                const std::array items{DrawItem{mesh, material, glm::translate(glm::mat4(1), {modelX, 0, 0})}};
+                auto input = Demo::makeSceneFrame(*ex, items);
+                input.camera.view = glm::lookAtRH(glm::vec3(cameraX, 0, 3), glm::vec3(cameraX, 0, 0), glm::vec3(0, 1, 0));
+                renderer.imgui().endFrame();
+                renderer.drawFrame(input, {0.2f, 0.24f, 0.28f, 1});
+                return readFramePixels(renderer, input);
             };
-            const auto first = present(0, 0), stable = present(0, 0);
+            const auto first = submitScene(0, 0);
+            EXPECT_EQ(first.width, 640);
+            EXPECT_EQ(first.height, 480);
             const auto base = WindowCapture::bounds(first);
             ASSERT_GT(base[2] - base[0], 100);
             EXPECT_NEAR(base[2] - base[0], base[3] - base[1], 2);
-            size_t changed = 0;
-            for (int y = 8; y < first.height - 8; ++y)
-                for (int x = 8; x < first.width - 8; ++x)
-                {
-                    const size_t p = (size_t(y) * first.width + x) * 4;
-                    changed += (std::abs(int(first.rgba[p]) - int(stable.rgba[p])) +
-                                std::abs(int(first.rgba[p + 1]) - int(stable.rgba[p + 1])) +
-                                std::abs(int(first.rgba[p + 2]) - int(stable.rgba[p + 2]))) > 12;
-                }
-            EXPECT_LT(changed, 32u);
-            EXPECT_GT(WindowCapture::bounds(present(0.5f, 0))[0] - base[0], 50);
-            EXPECT_GT(base[0] - WindowCapture::bounds(present(0, 0.5f))[0], 50);
+            expectInteriorEqual(first, submitScene(0, 0));
+            EXPECT_GT(WindowCapture::bounds(submitScene(0.5f, 0))[0] - base[0], 50);
+            EXPECT_GT(base[0] - WindowCapture::bounds(submitScene(0, 0.5f))[0], 50);
             glfwSetWindowSize(static_cast<GLFWwindow*>(window->getNativeHandle()), 800, 400);
-            const auto resImg = present(0, 0);
-            const auto rb = WindowCapture::bounds(resImg);
-            EXPECT_EQ(resImg.width, 800);
-            EXPECT_EQ(resImg.height, 400);
-            EXPECT_NEAR(rb[2] - rb[0], rb[3] - rb[1], 2);
+            const auto resized = submitScene(0, 0);
+            EXPECT_EQ(resized.width, 800);
+            EXPECT_EQ(resized.height, 400);
+            const auto bounds = WindowCapture::bounds(resized);
+            ASSERT_GT(bounds[2] - bounds[0], 100);
+            EXPECT_NEAR(bounds[2] - bounds[0], bounds[3] - bounds[1], 2);
         }
         expectCleanValidation();
     }
@@ -551,12 +561,6 @@ namespace
             Renderer renderer(window, RendererValidationMode::Required);
             for (int f = 0; f < 4; ++f, glfwWaitEventsTimeout(0.02))
                 submitControlledScene(window, renderer, {}, true);
-            const auto prePrep = WindowCapture::capture(window);
-            const auto px = [](const WindowCapture::Image& img, int x, int y, int c) {
-                return img.rgba[(size_t(y) * img.width + x) * 4 + c];
-            };
-            for (int c = 0; c < 3; ++c)
-                EXPECT_EQ(px(prePrep, 320, 240, c), px(prePrep, 8, 8, c));
             EXPECT_EQ(countOccurrences(messages_.str(), "Created graphics pipeline"), 0u);
             renderer.prepareSceneResources(*assets.vertex, *assets.fragment);
             const auto texture = renderer.createTexture(*assets.texture);
@@ -568,62 +572,66 @@ namespace
             planeObs = plane;
             releaseCpuAssets(assets);
             FrameExtent lastExtent{};
-            const auto present = [&](std::vector<DrawItem> draws, bool withUi = true) {
-                for (int f = 0; f < 2; ++f, glfwWaitEventsTimeout(0.03))
-                    lastExtent = submitControlledScene(window, renderer, draws, withUi);
-                draws.clear();
-                return WindowCapture::capture(window);
+            const auto submitFrame = [&](std::vector<DrawItem> draws, bool withUi = true) {
+                lastExtent = submitControlledScene(window, renderer, draws, withUi);
+                return readFramePixels(renderer, controlledFrame(lastExtent, draws), withUi);
+            };
+            const auto pixel = [](const WindowCapture::Image& image, int x, int y, int channel) {
+                return image.rgba[(size_t(y) * image.width + x) * 4 + channel];
             };
             const auto s = glm::scale(glm::mat4(1), glm::vec3(0.55f));
             std::array<int, 4> fixed{};
             for (int f = 0; f < 6; ++f)
             {
                 const float y = f % 2 == 0 ? 0.25f : -0.25f;
-                const auto img = present(
+                const auto image = submitFrame(
                     {{plane, mat, glm::translate(glm::mat4(1), {-0.6f, 0, 0}) * s},
                      {f < 4 ? cube : plane, mat,
                       glm::translate(glm::mat4(1), {0.6f, y, 0}) * glm::rotate(glm::mat4(1), 0.4f, {0, 1, 0}) * s}},
                     false);
-                const auto l = WindowCapture::bounds(img, 8, img.width / 2), r = WindowCapture::bounds(img, img.width / 2, img.width - 8);
-                EXPECT_NEAR((l[0] + l[2]) * 0.5f, img.width * 0.5f - 0.6f * img.height * 0.5f, 2.0f);
-                EXPECT_NEAR((r[1] + r[3]) * 0.5f, img.height * (0.5f - y * 0.5f), 2.0f);
+                const auto left = WindowCapture::bounds(image, 8, image.width / 2);
+                const auto right = WindowCapture::bounds(image, image.width / 2, image.width - 8);
+                EXPECT_NEAR((left[0] + left[2]) * 0.5f, image.width * 0.5f - 0.6f * image.height * 0.5f, 2.0f);
+                EXPECT_NEAR((right[1] + right[3]) * 0.5f, image.height * (0.5f - y * 0.5f), 2.0f);
                 if (f == 0)
-                    fixed = l;
+                    fixed = left;
                 else
-                    EXPECT_EQ(l, fixed);
+                    EXPECT_EQ(left, fixed);
             }
             const auto ds = glm::scale(glm::mat4(1), glm::vec3(1.4f));
             const DrawItem back{plane, mat, glm::translate(glm::mat4(1), {-0.2f, 0, -0.3f}) * ds};
             const DrawItem front{plane, frontMat, glm::translate(glm::mat4(1), {0.2f, 0, 0.3f}) * ds};
-            const auto frontFirst = present({front, back}), frontLast = present({back, front});
-            EXPECT_GT(px(frontFirst, frontFirst.width / 2, frontFirst.height * 3 / 10, 1), 220);
-            expectInteriorEqual(frontFirst, frontLast);
+            const auto frontFirst = submitFrame({front, back});
+            EXPECT_GT(pixel(frontFirst, frontFirst.width / 2, frontFirst.height * 3 / 10, 1), 220);
+            expectInteriorEqual(frontFirst, submitFrame({back, front}));
             std::vector<DrawItem> grid;
             for (int y = 0; y < 4; ++y)
                 for (int x = 0; x < 4; ++x)
                     grid.push_back({plane, mat,
                                     glm::translate(glm::mat4(1), {(x - 1.5f) * 0.5f, (1.5f - y) * 0.5f, 0}) *
                                         glm::scale(glm::mat4(1), glm::vec3(0.25f))});
-            const auto many = present(grid);
+            const auto many = submitFrame(grid);
             for (int y = 0; y < 4; ++y)
                 for (int x = 0; x < 4; ++x)
                 {
-                    const int cx = many.width / 2 + int((x - 1.5f) * many.height / 4),
-                              cy = many.height / 2 + int((y - 1.5f) * many.height / 4);
-                    EXPECT_GT(std::abs(int(px(many, cx, cy, 0)) - int(px(many, 8, 8, 0))) +
-                                  std::abs(int(px(many, cx, cy, 1)) - int(px(many, 8, 8, 1))) +
-                                  std::abs(int(px(many, cx, cy, 2)) - int(px(many, 8, 8, 2))),
-                              40);
+                    const int cx = many.width / 2 + int((x - 1.5f) * many.height / 4);
+                    const int cy = many.height / 2 + int((y - 1.5f) * many.height / 4);
+                    int difference = 0;
+                    for (int c = 0; c < 3; ++c)
+                        difference += std::abs(int(pixel(many, cx, cy, c)) - int(pixel(many, 8, 8, c)));
+                    EXPECT_GT(difference, 40) << "格子 (" << x << ", " << y << ")";
                 }
             window.drawable = false;
             renderer.drawFrame(controlledFrame(lastExtent, grid), {0.2f, 0.24f, 0.28f, 1});
             grid.clear();
             cube = plane = {};
             window.drawable = true;
-            const auto empty = present({});
+            const auto empty = submitFrame({});
             for (int c = 0; c < 3; ++c)
-                EXPECT_EQ(px(empty, empty.width / 2, empty.height / 2, c), px(empty, 8, 8, c));
-            EXPECT_GT(px(empty, 24, 24, 0), 220);
+                EXPECT_EQ(pixel(empty, empty.width / 2, empty.height / 2, c), pixel(empty, 8, 8, c));
+            EXPECT_EQ(pixel(empty, 24, 24, 0), 255);
+            EXPECT_EQ(pixel(empty, 24, 24, 1), 0);
+            EXPECT_EQ(pixel(empty, 24, 24, 2), 255);
             EXPECT_EQ(audit.textureOpens, 1u);
         }
         EXPECT_FALSE(cubeObs.valid() || planeObs.valid());

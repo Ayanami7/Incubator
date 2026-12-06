@@ -236,15 +236,17 @@ namespace TextureGpuReview
     inline std::vector<uint8_t> captureDraws(const VulkanDevice& device, const VulkanPipeline& pipeline,
                                              VkDescriptorSet frameSet, std::span<const VulkanDrawItem> draws,
                                              VkViewport viewport = {0, 0, 384, 256, 0, 1},
-                                             const std::function<void(VkCommandBuffer)>& recordUi = {})
+                                             const std::function<void(VkCommandBuffer)>& recordUi = {},
+                                             VkExtent2D extent = {384, 256},
+                                             VkClearColorValue clearColor = {{128.0f / 255.0f, 128.0f / 255.0f,
+                                                                              128.0f / 255.0f, 1.0f}})
     {
-        constexpr VkExtent2D EXTENT{384, 256};
         const auto format = pipeline.colorFormat();
-        VulkanImage color(device, EXTENT, format, VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT,
+        VulkanImage color(device, extent, format, VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT,
                           VK_IMAGE_ASPECT_COLOR_BIT);
-        VulkanImage depth(device, EXTENT, device.findDepthFormat(), VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT,
+        VulkanImage depth(device, extent, device.findDepthFormat(), VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT,
                           VK_IMAGE_ASPECT_DEPTH_BIT);
-        Readback readback(device);
+        Readback readback(device, size_t(extent.width) * extent.height * 4);
         device.executeImmediate([&](VkCommandBuffer commands) {
             VkImageMemoryBarrier2 toColor{};
             toColor.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER_2;
@@ -276,8 +278,7 @@ namespace TextureGpuReview
             attachment.imageLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
             attachment.loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR;
             attachment.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
-            const float gray = 128.0f / 255.0f;
-            attachment.clearValue.color = {{gray, gray, gray, 1.0f}};
+            attachment.clearValue.color = clearColor;
             auto depthAttachment = attachment;
             depthAttachment.imageView = depth.view();
             depthAttachment.imageLayout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL;
@@ -285,13 +286,13 @@ namespace TextureGpuReview
             depthAttachment.clearValue.depthStencil = {1.0f, 0};
             VkRenderingInfo rendering{};
             rendering.sType = VK_STRUCTURE_TYPE_RENDERING_INFO;
-            rendering.renderArea.extent = EXTENT;
+            rendering.renderArea.extent = extent;
             rendering.layerCount = 1;
             rendering.colorAttachmentCount = 1;
             rendering.pColorAttachments = &attachment;
             rendering.pDepthAttachment = &depthAttachment;
             vkCmdBeginRendering(commands, &rendering);
-            const VkRect2D scissor{{0, 0}, EXTENT};
+            const VkRect2D scissor{{0, 0}, extent};
             vkCmdSetViewport(commands, 0, 1, &viewport);
             vkCmdSetScissor(commands, 0, 1, &scissor);
             VulkanCommandList::drawIndexed(commands, pipeline, frameSet, draws);
@@ -311,7 +312,7 @@ namespace TextureGpuReview
             vkCmdPipelineBarrier2(commands, &dependency);
             VkBufferImageCopy copy{};
             copy.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
-            copy.imageExtent = {EXTENT.width, EXTENT.height, 1};
+            copy.imageExtent = {extent.width, extent.height, 1};
             vkCmdCopyImageToBuffer(commands, color.handle(), VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, readback.buffer, 1,
                                    &copy);
             VkBufferMemoryBarrier2 toHost{};
