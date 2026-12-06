@@ -45,12 +45,26 @@ namespace Incubator
             Required
         };
 
+        /// @brief 离屏视口各渲染 Pass 的 GPU 耗时细分（毫秒）；当帧未执行或不支持时间戳时为 std::nullopt。
+        struct ViewportPassTimings
+        {
+            std::optional<double> directionalShadowMs;  ///< 方向光级联阴影深度 Pass 耗时。
+            std::optional<double> spotShadowMs;         ///< 聚光灯阴影深度 Pass 耗时。
+            std::optional<double> sceneMainMs;          ///< HDR 主场景 Pass（含天空盒与调试线）耗时。
+            std::optional<double> outlineMs;            ///< 选中实体轮廓掩码与合成 Pass 耗时。
+            std::optional<double> ssaoMs;               ///< SSAO 环境光遮蔽与双边模糊 Pass 耗时。
+            std::optional<double> bloomMs;              ///< HDR Bloom 降/升采样链耗时。
+            std::optional<double> displayMs;            ///< Display 色调映射与 sRGB 输出 Pass 耗时。
+            std::optional<double> fxaaMs;               ///< LDR FXAA 抗锯齿 Pass 耗时。
+        };
+
         /// @brief 最近一次已完成的离屏视口帧统计样本。
         struct ViewportStats
         {
             bool hasCompletedSample = false;     ///< 是否已有至少一帧完成的离屏视口样本。
             bool gpuTimestampAvailable = false;  ///< 当前图形队列是否支持有效 GPU 时间戳。
             std::optional<double> gpuTimeMs;     ///< 最近一次完成样本的离屏视口 GPU 总耗时（毫秒）。
+            ViewportPassTimings passTimings{};   ///< 最近一次完成样本的各 Pass GPU 耗时细分。
             uint32_t sceneDrawCount = 0;         ///< 与该完成样本同帧的主场景绘制项数。
             uint32_t shadowDrawCount = 0;        ///< 与该完成样本同帧的阴影绘制项数（关闭阴影时为 0）。
         };

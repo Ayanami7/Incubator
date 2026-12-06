@@ -3,6 +3,7 @@
 #include <array>
 
 #include "runtime/core/error/error.h"
+#include "runtime/render/vulkan/vulkan_frame_scheduler.h"
 #include "runtime/render/vulkan/vulkan_pipeline.h"
 #include "runtime/render/vulkan/vulkan_swapchain.h"
 
@@ -24,12 +25,12 @@ namespace Incubator
                 }
             }  // namespace
 
-            void VulkanCommandList::record(VkCommandBuffer commandBuffer, const VulkanSwapchain& swapchain,
-                                           uint32_t imageIndex, const VkClearColorValue& clearColor, VkImage depthImage,
-                                           VkImageView depthView,
-                                           const std::function<void(VkCommandBuffer)>& recordScene,
-                                           const std::function<void(VkCommandBuffer)>& beforeScene,
-                                           VkQueryPool timestampPool)
+            void VulkanCommandList::record(
+                VkCommandBuffer commandBuffer, const VulkanSwapchain& swapchain, uint32_t imageIndex,
+                const VkClearColorValue& clearColor, VkImage depthImage, VkImageView depthView,
+                const std::function<void(VkCommandBuffer)>& recordScene,
+                const std::function<void(VkCommandBuffer, ViewportTimestampRecorder*)>& beforeScene,
+                VkQueryPool timestampPool, uint32_t* activePassMask)
             {
                 VkCommandBufferBeginInfo beginInfo{};
                 beginInfo.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO;
@@ -38,16 +39,20 @@ namespace Incubator
 
                 if (beforeScene)
                 {
+                    uint32_t localActiveMask = 0u;
                     if (timestampPool != VK_NULL_HANDLE)
                     {
-                        vkCmdResetQueryPool(commandBuffer, timestampPool, 0, 2);
+                        vkCmdResetQueryPool(commandBuffer, timestampPool, 0, VIEWPORT_TIMESTAMP_QUERY_COUNT);
                         vkCmdWriteTimestamp2(commandBuffer, VK_PIPELINE_STAGE_2_TOP_OF_PIPE_BIT, timestampPool, 0);
                     }
-                    beforeScene(commandBuffer);
+                    ViewportTimestampRecorder recorder(commandBuffer, timestampPool, localActiveMask);
+                    beforeScene(commandBuffer, timestampPool != VK_NULL_HANDLE ? &recorder : nullptr);
                     if (timestampPool != VK_NULL_HANDLE)
                     {
                         vkCmdWriteTimestamp2(commandBuffer, VK_PIPELINE_STAGE_2_BOTTOM_OF_PIPE_BIT, timestampPool, 1);
                     }
+                    if (activePassMask != nullptr)
+                        *activePassMask = localActiveMask;
                 }
 
                 VkImageMemoryBarrier2 toColor{};

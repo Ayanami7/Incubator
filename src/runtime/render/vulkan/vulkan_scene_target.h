@@ -13,6 +13,7 @@
 
 namespace Incubator::Render::Vulkan
 {
+    class ViewportTimestampRecorder;
     class VulkanDevice;
 
     /// @brief 显示 Pass 片元 Push Constants 布局（与 display.frag 对应）。
@@ -135,7 +136,8 @@ namespace Incubator::Render::Vulkan
                     const VulkanDisplayPass* fxaaPass = nullptr, const VulkanBloomParams& bloom = {},
                     const VulkanDisplayPass* outlineCompositePass = nullptr,
                     const std::function<void(VkCommandBuffer)>& drawOutlineMask = {},
-                    const VulkanOutlineParams& outlineParams = {}, const VulkanSsaoParams& ssao = {});
+                    const VulkanOutlineParams& outlineParams = {}, const VulkanSsaoParams& ssao = {},
+                    ViewportTimestampRecorder* timestamps = nullptr);
 
         /// @brief 为已分配的离屏场景目标按需补充同尺寸 FXAA 输出图像。
         void ensureFxaaTarget();
@@ -153,7 +155,7 @@ namespace Incubator::Render::Vulkan
         void ensureBloomMips(const VulkanBloomParams& bloom);
         void ensureOutlineMaskTarget();
         void ensureSsaoTargets(const VulkanSsaoParams& ssao);
-        void recordSsao(VkCommandBuffer cmd, const VulkanSsaoParams& ssao);
+        void recordSsao(VkCommandBuffer cmd, const VulkanSsaoParams& ssao, ViewportTimestampRecorder* timestamps);
 
         const VulkanDevice& device_;
         std::shared_ptr<VulkanImage> hdrColor_;

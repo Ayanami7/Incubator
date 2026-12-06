@@ -7,6 +7,7 @@
 #include "runtime/core/log/logger.h"
 #include "runtime/render/vulkan/vulkan_debug_utils.h"
 #include "runtime/render/vulkan/vulkan_device.h"
+#include "runtime/render/vulkan/vulkan_frame_scheduler.h"
 
 namespace Incubator::Render::Vulkan
 {
@@ -374,9 +375,11 @@ namespace Incubator::Render::Vulkan
         Log::Registry::get("render.vulkan").debug("Created SSAO targets: {}x{}", extent.width, extent.height);
     }
 
-    void VulkanSceneTarget::recordSsao(VkCommandBuffer cmd, const VulkanSsaoParams& ssao)
+    void VulkanSceneTarget::recordSsao(VkCommandBuffer cmd, const VulkanSsaoParams& ssao,
+                                         ViewportTimestampRecorder* timestamps)
     {
         ScopedCommandLabel ssaoLabel(device_, cmd, "SSAO", ScopedCommandLabel::POSTPROCESS_COLOR);
+        ScopedViewportPassTimestamp ssaoTimestamp(timestamps, ViewportTimestampPass::Ssao);
         constexpr auto colorStage = VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT;
         constexpr auto colorWrite = VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT;
         constexpr auto shaderStage = VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT;
@@ -515,7 +518,8 @@ namespace Incubator::Render::Vulkan
                                    const VulkanDisplayPass* fxaaPass, const VulkanBloomParams& bloom,
                                    const VulkanDisplayPass* outlineCompositePass,
                                    const std::function<void(VkCommandBuffer)>& drawOutlineMask,
-                                   const VulkanOutlineParams& outlineParams, const VulkanSsaoParams& ssao)
+                                   const VulkanOutlineParams& outlineParams, const VulkanSsaoParams& ssao,
+                                   ViewportTimestampRecorder* timestamps)
     {
         if (!ldrColor_)
             throw Error::Exception(Error::Code::RENDER, "Display pass requires dual HDR/LDR scene target");
@@ -553,6 +557,7 @@ namespace Incubator::Render::Vulkan
         VkRect2D scissor{{0, 0}, hdrColor_->extent()};
         {
             ScopedCommandLabel sceneLabel(device_, cmd, "Scene Main", ScopedCommandLabel::SCENE_COLOR);
+            ScopedViewportPassTimestamp sceneTimestamp(timestamps, ViewportTimestampPass::SceneMain);
             const std::array hdrBarriers = {
                 makeImageBarrier(hdrColor_->handle(), VK_IMAGE_ASPECT_COLOR_BIT,
                                  initialized_ ? VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL : VK_IMAGE_LAYOUT_UNDEFINED,
@@ -601,7 +606,7 @@ namespace Incubator::Render::Vulkan
             vkCmdEndRendering(cmd);
         }
         if (doSsao)
-            recordSsao(cmd, ssao);
+            recordSsao(cmd, ssao, timestamps);
         depthSampled_ = doSsao;
 
         // 2. HDR 主场景写入 -> 片元采样；若启用 Bloom 则先转第 0 级目标并执行降/升采样链。
@@ -614,6 +619,7 @@ namespace Incubator::Render::Vulkan
         if (doBloom)
         {
             ScopedCommandLabel bloomLabel(device_, cmd, "Bloom", ScopedCommandLabel::POSTPROCESS_COLOR);
+            ScopedViewportPassTimestamp bloomTimestamp(timestamps, ViewportTimestampPass::Bloom);
             const std::array prefilterBarriers = {
                 hdrToShader,
                 makeImageBarrier(bloomMips_[0]->handle(), VK_IMAGE_ASPECT_COLOR_BIT, VK_IMAGE_LAYOUT_UNDEFINED,
@@ -681,6 +687,7 @@ namespace Incubator::Render::Vulkan
 
         {
             ScopedCommandLabel displayLabel(device_, cmd, "Display", ScopedCommandLabel::POSTPROCESS_COLOR);
+            ScopedViewportPassTimestamp displayTimestamp(timestamps, ViewportTimestampPass::Display);
             const std::array displayBarriers = {
                 doBloom ? makeImageBarrier(bloomMips_[0]->handle(), VK_IMAGE_ASPECT_COLOR_BIT,
                                            VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
@@ -727,6 +734,7 @@ namespace Incubator::Render::Vulkan
         if (fxaaPass)
         {
             ScopedCommandLabel fxaaLabel(device_, cmd, "FXAA", ScopedCommandLabel::POSTPROCESS_COLOR);
+            ScopedViewportPassTimestamp fxaaTimestamp(timestamps, ViewportTimestampPass::Fxaa);
             // 3. 显示 Pass 写入 -> FXAA 片元采样；同时将 FXAA 目标转换为色彩附件。
             const std::array fxaaBarriers = {
                 makeImageBarrier(ldrColor_->handle(), VK_IMAGE_ASPECT_COLOR_BIT,
@@ -771,6 +779,7 @@ namespace Incubator::Render::Vulkan
         if (doOutline)
         {
             ScopedCommandLabel outlineLabel(device_, cmd, "Selection Outline", ScopedCommandLabel::POSTPROCESS_COLOR);
+            ScopedViewportPassTimestamp outlineTimestamp(timestamps, ViewportTimestampPass::Outline);
             // 选中实体轮廓掩码 Pass（R8_UNORM），不依赖深度测试以在遮挡时保持轮廓可见。
             const auto maskToWrite = makeImageBarrier(
                 outlineMask_->handle(), VK_IMAGE_ASPECT_COLOR_BIT,

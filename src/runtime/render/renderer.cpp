@@ -502,11 +502,13 @@ namespace Incubator::Render
                     }
                 },
                 resources,
-                [&](VkCommandBuffer cmd) {
+                [&](VkCommandBuffer cmd, Vulkan::ViewportTimestampRecorder* timestamps) {
                     if (shadow)
                     {
                         Vulkan::ScopedCommandLabel shadowLabel(device_, cmd, "Shadow (Directional)",
                                                                Vulkan::ScopedCommandLabel::SHADOW_COLOR);
+                        Vulkan::ScopedViewportPassTimestamp shadowTimestamp(
+                            timestamps, Vulkan::ViewportTimestampPass::DirectionalShadow);
                         recordShadowPass(cmd, *shadow, bindingSet_->descriptorSet(index), shadowDraws, shadowPipelines,
                                          0);
                     }
@@ -514,6 +516,8 @@ namespace Incubator::Render
                     {
                         Vulkan::ScopedCommandLabel spotLabel(device_, cmd, "Shadow (Spot)",
                                                              Vulkan::ScopedCommandLabel::SHADOW_COLOR);
+                        Vulkan::ScopedViewportPassTimestamp spotTimestamp(
+                            timestamps, Vulkan::ViewportTimestampPass::SpotShadow);
                         recordShadowPass(cmd, *spotShadow, bindingSet_->descriptorSet(index), shadowDraws, spotPipelines,
                                          MAX_SHADOW_CASCADES);
                     }
@@ -540,7 +544,7 @@ namespace Incubator::Render
                                            },
                                            output.fxaaEnabled() ? fxaaPass_.get() : nullptr, bloomParams,
                                            doOutline ? outlineCompositePass_.get() : nullptr, drawOutlineMask,
-                                           outlineParams, ssao);
+                                           outlineParams, ssao, timestamps);
                 },
                 sampleInput))
         {
@@ -559,6 +563,7 @@ namespace Incubator::Render
         {
             stats.hasCompletedSample = true;
             stats.gpuTimeMs = sample->gpuTimeMs;
+            stats.passTimings = sample->passTimings;
             stats.sceneDrawCount = sample->sceneDrawCount;
             stats.shadowDrawCount = sample->shadowDrawCount;
         }

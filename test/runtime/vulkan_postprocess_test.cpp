@@ -1543,4 +1543,162 @@ namespace
         }
         expectCleanValidation();
     }
+
+    TEST_F(VulkanPostprocessTest, PassTimingsTrackActivePassesAndClearSkippedOnes)
+    {
+        auto window = createWindow();
+        SceneAssets assets;
+        const auto shader = [](const char* path) {
+            return Resource::ResourceManager::instance().hold<Resource::ShaderResource>(Resource::ResourceType::SHADER,
+                                                                                        path);
+        };
+        const auto ao = shader("shaders/ssao.frag.spv");
+        const auto aoBlur = shader("shaders/ssao_blur.frag.spv");
+        const auto shadowVert = shader("shaders/shadow.vert.spv");
+        const auto bloomPre = shader("shaders/bloom_prefilter.frag.spv");
+        const auto bloomDown = shader("shaders/bloom_downsample.frag.spv");
+        const auto bloomUp = shader("shaders/bloom_upsample.frag.spv");
+        const auto fxaa = shader("shaders/fxaa.frag.spv");
+        const auto maskFrag = shader("shaders/outline_mask.frag.spv");
+        const auto compFrag = shader("shaders/outline_composite.frag.spv");
+        ASSERT_TRUE(ao && aoBlur && shadowVert && bloomPre && bloomDown && bloomUp && fxaa && maskFrag && compFrag);
+
+        {
+            Renderer renderer(*window, RendererValidationMode::Required);
+            renderer.prepareSceneResources(*assets.vertex, *assets.fragment);
+            renderer.prepareShadowResources(*shadowVert.get<Resource::ShaderResource>());
+            renderer.prepareDisplayResources(*assets.displayVertex, *assets.displayFragment);
+            renderer.prepareSsaoResources(*ao.get<Resource::ShaderResource>(), *aoBlur.get<Resource::ShaderResource>());
+            renderer.prepareBloomResources(*bloomPre.get<Resource::ShaderResource>(),
+                                           *bloomDown.get<Resource::ShaderResource>(),
+                                           *bloomUp.get<Resource::ShaderResource>());
+            renderer.prepareFxaaResources(*fxaa.get<Resource::ShaderResource>());
+            renderer.prepareOutlineResources(*maskFrag.get<Resource::ShaderResource>(),
+                                             *compFrag.get<Resource::ShaderResource>());
+
+            const auto white = renderer.createTexture(Resource::TextureResource({}, 1, 1, {255, 255, 255, 255}));
+            const auto plane = createLitPlane(renderer);
+            MaterialDesc matDesc{white, {0.8f, 0.7f, 0.6f}};
+            matDesc.shading = ShadingMode::Lambert;
+            const auto material = renderer.createMaterial(matDesc);
+            const std::array draws{DrawItem{plane, material, glm::translate(glm::mat4(1.0f), {0.0f, 0.0f, -2.0f})}};
+
+            const FrameExtent ext{128, 128};
+            glm::mat4 proj = glm::perspectiveRH_ZO(glm::radians(60.0f), 1.0f, 0.1f, 20.0f);
+            proj[1][1] *= -1.0f;
+            const CameraMatrices cam{glm::lookAtRH(glm::vec3(0, 1, 2), glm::vec3(0, 0, -2), glm::vec3(0, 1, 0)), proj};
+
+            struct PassToggleConfig
+            {
+                bool dirShadow = false;
+                bool spotShadow = false;
+                bool outline = false;
+                bool ssao = false;
+                bool bloom = false;
+                bool fxaa = false;
+            };
+
+            const auto expectTiming = [](const std::optional<double>& timing, bool shouldHaveValue) {
+                if (shouldHaveValue)
+                {
+                    ASSERT_TRUE(timing.has_value());
+                    EXPECT_TRUE(std::isfinite(*timing));
+                    EXPECT_GE(*timing, 0.0);
+                }
+                else
+                {
+                    EXPECT_FALSE(timing.has_value());
+                }
+            };
+
+            const auto submitAndVerify = [&](const PassToggleConfig& cfg) {
+                window->pollEvents();
+                ASSERT_TRUE(renderer.beginUiFrame());
+                const auto output = renderer.prepareSceneTarget(ext, cfg.fxaa);
+                ImGui::Begin("PassTimingCheck");
+                ImGui::Image(static_cast<ImTextureID>(renderer.sceneImage(output)),
+                             ImVec2(float(ext.width), float(ext.height)));
+                ImGui::End();
+                renderer.imgui().endFrame();
+
+                FrameInput input{ext, cam, draws};
+                input.display.ssaoEnabled = cfg.ssao;
+                input.display.bloomEnabled = cfg.bloom;
+                if (cfg.dirShadow)
+                {
+                    ShadowSettings settings;
+                    settings.enabled = true;
+                    input.shadow = makeShadowFrame(settings, input.lighting.direction);
+                }
+                if (cfg.spotShadow)
+                {
+                    input.spotShadowResolution = 256u;
+                    LocalLight spot;
+                    spot.type = LocalLightType::Spot;
+                    spot.position = {0.0f, 2.5f, 0.0f};
+                    spot.direction = glm::normalize(glm::vec3(0.0f, -1.0f, -0.8f));
+                    spot.intensity = 4.0f;
+                    spot.range = 12.0f;
+                    spot.castShadow = true;
+                    input.lighting.localLights = {spot};
+                }
+                if (cfg.dirShadow || cfg.spotShadow)
+                    input.shadowDraws = draws;
+                if (cfg.outline)
+                    input.outlineDraws = draws;
+
+                renderer.drawSceneTarget(output, input, {0.05f, 0.06f, 0.08f, 1.0f}, [&](void* cmd) {
+                    renderer.imgui().recordDrawData(renderer.imgui().drawData(), cmd);
+                });
+                Detail::RendererReviewAccess::waitForFrames(renderer);
+
+                const auto stats = renderer.lastViewportStats();
+                EXPECT_TRUE(stats.hasCompletedSample);
+                EXPECT_EQ(stats.sceneDrawCount, 1u);
+                if (!stats.gpuTimestampAvailable)
+                {
+                    EXPECT_FALSE(stats.gpuTimeMs.has_value());
+                    expectTiming(stats.passTimings.directionalShadowMs, false);
+                    expectTiming(stats.passTimings.spotShadowMs, false);
+                    expectTiming(stats.passTimings.sceneMainMs, false);
+                    expectTiming(stats.passTimings.outlineMs, false);
+                    expectTiming(stats.passTimings.ssaoMs, false);
+                    expectTiming(stats.passTimings.bloomMs, false);
+                    expectTiming(stats.passTimings.displayMs, false);
+                    expectTiming(stats.passTimings.fxaaMs, false);
+                    return;
+                }
+
+                expectTiming(stats.gpuTimeMs, true);
+                expectTiming(stats.passTimings.sceneMainMs, true);
+                expectTiming(stats.passTimings.displayMs, true);
+                expectTiming(stats.passTimings.directionalShadowMs, cfg.dirShadow);
+                expectTiming(stats.passTimings.spotShadowMs, cfg.spotShadow);
+                expectTiming(stats.passTimings.outlineMs, cfg.outline);
+                expectTiming(stats.passTimings.ssaoMs, cfg.ssao);
+                expectTiming(stats.passTimings.bloomMs, cfg.bloom);
+                expectTiming(stats.passTimings.fxaaMs, cfg.fxaa);
+            };
+
+            // 1. 基础渲染：仅 SceneMain 与 Display 激活，其余 6 个可选 Pass 严格为 std::nullopt。
+            submitAndVerify({});
+            // 2. 逐一开启各个可选 Pass，确认各自独立激活且互不污染。
+            submitAndVerify({.dirShadow = true});
+            submitAndVerify({.spotShadow = true});
+            submitAndVerify({.outline = true});
+            submitAndVerify({.ssao = true});
+            submitAndVerify({.bloom = true});
+            submitAndVerify({.fxaa = true});
+            // 3. 全量开启全部 8 个 Pass。
+            submitAndVerify({.dirShadow = true,
+                             .spotShadow = true,
+                             .outline = true,
+                             .ssao = true,
+                             .bloom = true,
+                             .fxaa = true});
+            // 4. 全部关闭后，可选 Pass 恢复 std::nullopt（验证多帧交替无残留）。
+            submitAndVerify({});
+        }
+        expectCleanValidation();
+    }
 }  // namespace

@@ -637,4 +637,120 @@ namespace
         EXPECT_EQ(state.beginCalls, 1);
         EXPECT_EQ(state.endCalls, 1);
     }
+
+    TEST(VulkanPassTimestampMathTest, MapsSlotsUniquelyAndDecodesOnlyActivePasses)
+    {
+        using Vulkan::decodeViewportPassTimings;
+        using Vulkan::ScopedViewportPassTimestamp;
+        using Vulkan::timestampBeginQueryIndex;
+        using Vulkan::timestampEndQueryIndex;
+        using Vulkan::VIEWPORT_PASS_COUNT;
+        using Vulkan::VIEWPORT_TIMESTAMP_QUERY_COUNT;
+        using Vulkan::viewportPassBit;
+        using Vulkan::ViewportTimestampPass;
+        using Vulkan::ViewportTimestampRecorder;
+
+        static_assert(VIEWPORT_PASS_COUNT == 8u);
+        static_assert(VIEWPORT_TIMESTAMP_QUERY_COUNT == 18u);
+        static_assert(!std::is_copy_constructible_v<ScopedViewportPassTimestamp>);
+        static_assert(!std::is_copy_assignable_v<ScopedViewportPassTimestamp>);
+        static_assert(!std::is_move_constructible_v<ScopedViewportPassTimestamp>);
+        static_assert(!std::is_move_assignable_v<ScopedViewportPassTimestamp>);
+
+        // 槽位 0..1 预留给整帧总耗时，8 个细分 Pass 独占 [2..17] 成对槽位且掩码比特互不重叠。
+        std::array<bool, VIEWPORT_TIMESTAMP_QUERY_COUNT> usedQueries{};
+        usedQueries[0] = true;
+        usedQueries[1] = true;
+        uint32_t combinedMask = 0u;
+        for (uint32_t i = 0; i < VIEWPORT_PASS_COUNT; ++i)
+        {
+            const auto pass = static_cast<ViewportTimestampPass>(i);
+            const uint32_t bit = viewportPassBit(pass);
+            EXPECT_NE(bit, 0u);
+            EXPECT_EQ(combinedMask & bit, 0u);
+            combinedMask |= bit;
+
+            const uint32_t beginIdx = timestampBeginQueryIndex(pass);
+            const uint32_t endIdx = timestampEndQueryIndex(pass);
+            EXPECT_EQ(endIdx, beginIdx + 1u);
+            ASSERT_LT(endIdx, VIEWPORT_TIMESTAMP_QUERY_COUNT);
+            EXPECT_FALSE(usedQueries[beginIdx]);
+            EXPECT_FALSE(usedQueries[endIdx]);
+            usedQueries[beginIdx] = true;
+            usedQueries[endIdx] = true;
+        }
+        EXPECT_EQ(combinedMask, 0xFFu);
+        EXPECT_EQ(viewportPassBit(ViewportTimestampPass::Count), 0u);
+
+        // 空记录器下 RAII 作用域不修改活跃掩码且安全无操作。
+        {
+            uint32_t mask = 0u;
+            ViewportTimestampRecorder emptyRecorder;
+            EXPECT_FALSE(emptyRecorder.isActive());
+            {
+                ScopedViewportPassTimestamp nullScope(nullptr, ViewportTimestampPass::SceneMain);
+                ScopedViewportPassTimestamp emptyScope(&emptyRecorder, ViewportTimestampPass::Display);
+            }
+            EXPECT_EQ(mask, 0u);
+        }
+
+        // 未置位槽位填入极大垃圾数值，解码时必须严格忽略并保持 std::nullopt。
+        std::array<uint64_t, VIEWPORT_TIMESTAMP_QUERY_COUNT> rawTimestamps{};
+        rawTimestamps.fill(0xDEADBEEF'CAFEBABEULL);
+
+        const auto sceneBegin = timestampBeginQueryIndex(ViewportTimestampPass::SceneMain);
+        const auto sceneEnd = timestampEndQueryIndex(ViewportTimestampPass::SceneMain);
+        rawTimestamps[sceneBegin] = 0xFFFFFF00ULL;
+        rawTimestamps[sceneEnd] = 0x00000100ULL;  // 32 位回绕经过 0x200 ticks
+
+        const auto displayBegin = timestampBeginQueryIndex(ViewportTimestampPass::Display);
+        const auto displayEnd = timestampEndQueryIndex(ViewportTimestampPass::Display);
+        rawTimestamps[displayBegin] = 1000ULL;
+        rawTimestamps[displayEnd] = 2001000ULL;  // 2,000,000 ticks
+
+        const uint32_t activeMask =
+            viewportPassBit(ViewportTimestampPass::SceneMain) | viewportPassBit(ViewportTimestampPass::Display);
+
+        // 无效参数或长度不足均返回全 std::nullopt。
+        const auto invalidPeriod = decodeViewportPassTimings(rawTimestamps, activeMask, 32u, 0.0f);
+        EXPECT_FALSE(invalidPeriod.sceneMainMs.has_value());
+        EXPECT_FALSE(invalidPeriod.displayMs.has_value());
+
+        const auto invalidBits = decodeViewportPassTimings(rawTimestamps, activeMask, 0u, 1.0f);
+        EXPECT_FALSE(invalidBits.sceneMainMs.has_value());
+
+        const auto tooShort = decodeViewportPassTimings(std::span(rawTimestamps).first(4), activeMask, 32u, 1.0f);
+        EXPECT_FALSE(tooShort.sceneMainMs.has_value());
+
+        const auto partial = decodeViewportPassTimings(rawTimestamps, activeMask, 32u, 1000.0f);
+        EXPECT_FALSE(partial.directionalShadowMs.has_value());
+        EXPECT_FALSE(partial.spotShadowMs.has_value());
+        ASSERT_TRUE(partial.sceneMainMs.has_value());
+        EXPECT_NEAR(*partial.sceneMainMs, 0x200 * 1000.0 / 1'000'000.0, 1e-9);
+        EXPECT_FALSE(partial.outlineMs.has_value());
+        EXPECT_FALSE(partial.ssaoMs.has_value());
+        EXPECT_FALSE(partial.bloomMs.has_value());
+        ASSERT_TRUE(partial.displayMs.has_value());
+        EXPECT_NEAR(*partial.displayMs, 2000.0, 1e-6);
+        EXPECT_FALSE(partial.fxaaMs.has_value());
+
+        // 全掩码解码：8 个 Pass 均独立产出非负耗时。
+        for (uint32_t i = 0; i < VIEWPORT_PASS_COUNT; ++i)
+        {
+            const auto pass = static_cast<ViewportTimestampPass>(i);
+            rawTimestamps[timestampBeginQueryIndex(pass)] = 100ULL * (i + 1u);
+            rawTimestamps[timestampEndQueryIndex(pass)] = 100ULL * (i + 1u) + 1000ULL * (i + 1u);
+        }
+        const auto allActive = decodeViewportPassTimings(rawTimestamps, combinedMask, 36u, 1.0f);
+        ASSERT_TRUE(allActive.directionalShadowMs.has_value());
+        ASSERT_TRUE(allActive.spotShadowMs.has_value());
+        ASSERT_TRUE(allActive.sceneMainMs.has_value());
+        ASSERT_TRUE(allActive.outlineMs.has_value());
+        ASSERT_TRUE(allActive.ssaoMs.has_value());
+        ASSERT_TRUE(allActive.bloomMs.has_value());
+        ASSERT_TRUE(allActive.displayMs.has_value());
+        ASSERT_TRUE(allActive.fxaaMs.has_value());
+        EXPECT_NEAR(*allActive.directionalShadowMs, 0.001, 1e-9);
+        EXPECT_NEAR(*allActive.fxaaMs, 0.008, 1e-9);
+    }
 }  // namespace

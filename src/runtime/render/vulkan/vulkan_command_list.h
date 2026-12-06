@@ -16,6 +16,7 @@ namespace Incubator
     {
         namespace Vulkan
         {
+            class ViewportTimestampRecorder;
             class VulkanPipeline;
             class VulkanSwapchain;
 
@@ -77,11 +78,12 @@ namespace Incubator
             class VulkanCommandList
             {
             public:
-                static void record(VkCommandBuffer commandBuffer, const VulkanSwapchain& swapchain, uint32_t imageIndex,
-                                   const VkClearColorValue& clearColor, VkImage depthImage, VkImageView depthView,
-                                   const std::function<void(VkCommandBuffer)>& recordScene,
-                                   const std::function<void(VkCommandBuffer)>& beforeScene = {},
-                                   VkQueryPool timestampPool = VK_NULL_HANDLE);
+                static void record(
+                    VkCommandBuffer commandBuffer, const VulkanSwapchain& swapchain, uint32_t imageIndex,
+                    const VkClearColorValue& clearColor, VkImage depthImage, VkImageView depthView,
+                    const std::function<void(VkCommandBuffer)>& recordScene,
+                    const std::function<void(VkCommandBuffer, ViewportTimestampRecorder*)>& beforeScene = {},
+                    VkQueryPool timestampPool = VK_NULL_HANDLE, uint32_t* activePassMask = nullptr);
 
                 static void drawIndexed(VkCommandBuffer commandBuffer, const VulkanPipeline& pipeline,
                                         VkDescriptorSet frameSet, std::span<const VulkanDrawItem> draws);

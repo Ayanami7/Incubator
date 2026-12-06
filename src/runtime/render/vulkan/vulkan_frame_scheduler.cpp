@@ -29,6 +29,29 @@ namespace Incubator
                 }
             }  // namespace
 
+            void ViewportTimestampRecorder::beginPass(ViewportTimestampPass pass) noexcept
+            {
+                if (!isActive())
+                    return;
+                const uint32_t passIndex = static_cast<uint32_t>(pass);
+                if (passIndex >= VIEWPORT_PASS_COUNT)
+                    return;
+                vkCmdWriteTimestamp2(commandBuffer_, VK_PIPELINE_STAGE_2_TOP_OF_PIPE_BIT, queryPool_,
+                                     timestampBeginQueryIndex(pass));
+            }
+
+            void ViewportTimestampRecorder::endPass(ViewportTimestampPass pass) noexcept
+            {
+                if (!isActive())
+                    return;
+                const uint32_t passIndex = static_cast<uint32_t>(pass);
+                if (passIndex >= VIEWPORT_PASS_COUNT)
+                    return;
+                vkCmdWriteTimestamp2(commandBuffer_, VK_PIPELINE_STAGE_2_BOTTOM_OF_PIPE_BIT, queryPool_,
+                                     timestampEndQueryIndex(pass));
+                *activePassMask_ |= viewportPassBit(pass);
+            }
+
             VulkanFrameScheduler::VulkanFrameScheduler(const VulkanDevice& device)
                 : device_(device),
                   supportsTimestamps_(device.supportsGraphicsTimestamps()),
@@ -88,7 +111,7 @@ namespace Incubator
                             VkQueryPoolCreateInfo queryInfo{};
                             queryInfo.sType = VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO;
                             queryInfo.queryType = VK_QUERY_TYPE_TIMESTAMP;
-                            queryInfo.queryCount = 2;
+                            queryInfo.queryCount = VIEWPORT_TIMESTAMP_QUERY_COUNT;
                             checkVk(vkCreateQueryPool(device_.handle(), &queryInfo, nullptr, &frame.timestampPool),
                                     "vkCreateQueryPool");
                             setObjectName(device_, VK_OBJECT_TYPE_QUERY_POOL, debugObjectHandle(frame.timestampPool),
@@ -251,25 +274,56 @@ namespace Incubator
 
                 if (supportsTimestamps_ && frame.timestampPool != VK_NULL_HANDLE)
                 {
-                    std::array<uint64_t, 2> timestamps{};
-                    const VkResult queryResult = vkGetQueryPoolResults(
-                        device_.handle(), frame.timestampPool, 0, 2, sizeof(timestamps), timestamps.data(),
+                    // 仅按需读取整帧总耗时槽位及已置位 Pass 槽位，禁止读取未写入的 query。
+                    std::array<uint64_t, VIEWPORT_TIMESTAMP_QUERY_COUNT> timestamps{};
+                    bool totalReady = false;
+                    const VkResult totalResult = vkGetQueryPoolResults(
+                        device_.handle(), frame.timestampPool, 0, 2, sizeof(uint64_t) * 2u, timestamps.data(),
                         sizeof(uint64_t), VK_QUERY_RESULT_64_BIT);
-                    if (queryResult == VK_SUCCESS)
+                    if (totalResult == VK_SUCCESS)
                     {
+                        totalReady = true;
                         sample.gpuTimeMs = computeTimestampDurationMs(
                             timestamps[0], timestamps[1], device_.queueFamilies().graphicsTimestampValidBits,
                             device_.properties().limits.timestampPeriod);
                     }
-                    else if (queryResult != VK_NOT_READY)
+                    else if (totalResult != VK_NOT_READY)
                     {
-                        checkVk(queryResult, "vkGetQueryPoolResults");
+                        checkVk(totalResult, "vkGetQueryPoolResults");
+                    }
+
+                    if (totalReady && frame.pendingActivePassMask != 0u)
+                    {
+                        uint32_t readablePassMask = 0u;
+                        for (uint32_t passIndex = 0; passIndex < VIEWPORT_PASS_COUNT; ++passIndex)
+                        {
+                            const auto pass = static_cast<ViewportTimestampPass>(passIndex);
+                            const uint32_t bit = viewportPassBit(pass);
+                            if ((frame.pendingActivePassMask & bit) == 0u)
+                                continue;
+                            const uint32_t beginQuery = timestampBeginQueryIndex(pass);
+                            const VkResult passResult = vkGetQueryPoolResults(
+                                device_.handle(), frame.timestampPool, beginQuery, 2, sizeof(uint64_t) * 2u,
+                                &timestamps[beginQuery], sizeof(uint64_t), VK_QUERY_RESULT_64_BIT);
+                            if (passResult == VK_SUCCESS)
+                            {
+                                readablePassMask |= bit;
+                            }
+                            else if (passResult != VK_NOT_READY)
+                            {
+                                checkVk(passResult, "vkGetQueryPoolResults(pass)");
+                            }
+                        }
+                        sample.passTimings = decodeViewportPassTimings(
+                            timestamps, readablePassMask, device_.queueFamilies().graphicsTimestampValidBits,
+                            device_.properties().limits.timestampPeriod);
                     }
                 }
 
                 frame.viewportStatsPending = false;
                 frame.pendingSceneDrawCount = 0;
                 frame.pendingShadowDrawCount = 0;
+                frame.pendingActivePassMask = 0u;
                 lastCompletedViewportSample_ = sample;
                 ++completedViewportSampleCount_;
             }
@@ -293,12 +347,12 @@ namespace Incubator
                 }
             }
 
-            bool VulkanFrameScheduler::renderAndPresent(const VulkanSwapchain& swapchain,
-                                                        const VkClearColorValue& clearColor,
-                                                        const std::function<void(VkCommandBuffer)>& recordScene,
-                                                        std::span<const std::shared_ptr<void>> inFlightResources,
-                                                        const std::function<void(VkCommandBuffer)>& beforeScene,
-                                                        const std::optional<ViewportSampleInput>& viewportSample)
+            bool VulkanFrameScheduler::renderAndPresent(
+                const VulkanSwapchain& swapchain, const VkClearColorValue& clearColor,
+                const std::function<void(VkCommandBuffer)>& recordScene,
+                std::span<const std::shared_ptr<void>> inFlightResources,
+                const std::function<void(VkCommandBuffer, ViewportTimestampRecorder*)>& beforeScene,
+                const std::optional<ViewportSampleInput>& viewportSample)
             {
                 FrameSlot& frame = frames_[frameIndex_];
                 checkVk(vkWaitForFences(device_.handle(), 1, &frame.completionFence, VK_TRUE,
@@ -344,9 +398,10 @@ namespace Incubator
                 checkVk(vkResetCommandPool(device_.handle(), frame.commandPool, 0), "vkResetCommandPool");
                 const VkQueryPool timestampPool =
                     (viewportSample.has_value() && supportsTimestamps_) ? frame.timestampPool : VK_NULL_HANDLE;
+                uint32_t recordedPassMask = 0u;
                 VulkanCommandList::record(frame.commandBuffer, swapchain, imageIndex, clearColor,
                                           frame.depthAttachment->handle(), frame.depthAttachment->view(), recordScene,
-                                          beforeScene, timestampPool);
+                                          beforeScene, timestampPool, &recordedPassMask);
 
                 VkSemaphoreSubmitInfo waitInfo{};
                 waitInfo.sType = VK_STRUCTURE_TYPE_SEMAPHORE_SUBMIT_INFO;
@@ -377,6 +432,7 @@ namespace Incubator
                     frame.viewportStatsPending = true;
                     frame.pendingSceneDrawCount = viewportSample->sceneDrawCount;
                     frame.pendingShadowDrawCount = viewportSample->shadowDrawCount;
+                    frame.pendingActivePassMask = supportsTimestamps_ ? recordedPassMask : 0u;
                 }
                 imageOwners_[imageIndex] = frame.completionFence;
 
