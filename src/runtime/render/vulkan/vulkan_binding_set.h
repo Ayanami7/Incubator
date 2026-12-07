@@ -101,6 +101,8 @@ namespace Incubator
                 const VulkanImage& metallicRoughnessFallback() const noexcept;
                 /// @brief 返回自发光采样使用的 1×1 白图。
                 const VulkanImage& emissiveFallback() const noexcept { return metallicRoughnessFallback(); }
+                /// @brief 返回持有的内部回退纹理显存分配字节数之和。
+                uint64_t fallbackAllocationSize() const noexcept;
 
             private:
                 void updateShadowImage(uint32_t frameIndex, uint32_t binding, const VulkanImage* image,

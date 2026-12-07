@@ -122,6 +122,11 @@ namespace Incubator
             {
                 return descriptorSet_;
             }
+
+            VkDeviceSize VulkanMaterialBinding::uniformAllocationSize() const noexcept
+            {
+                return uniform_ ? uniform_->allocationSize() : 0;
+            }
         }  // namespace Vulkan
     }  // namespace Render
 }  // namespace Incubator

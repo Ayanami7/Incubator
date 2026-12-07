@@ -205,6 +205,7 @@ namespace Incubator
                     QueueFamilyIndices queues;
                     VkPhysicalDeviceProperties properties{};
                     bool swapchainMaintenance1 = false;
+                    bool memoryBudget = false;
                     bool portabilitySubset = false;
                     bool wireframeSupported = false;
                     PhysicalDeviceCandidate summary{};
@@ -267,6 +268,7 @@ namespace Incubator
                     evaluated.device = physicalDevice;
                     evaluated.wireframeSupported = features.features.fillModeNonSolid == VK_TRUE;
                     evaluated.swapchainMaintenance1 = hasMaintenance1Ext && maintenance1.swapchainMaintenance1 == VK_TRUE;
+                    evaluated.memoryBudget = hasDeviceExtension(extensions, VK_EXT_MEMORY_BUDGET_EXTENSION_NAME);
 #ifdef VK_KHR_PORTABILITY_SUBSET_EXTENSION_NAME
                     evaluated.portabilitySubset =
                         hasDeviceExtension(extensions, VK_KHR_PORTABILITY_SUBSET_EXTENSION_NAME);
@@ -303,6 +305,26 @@ namespace Incubator
                     }
                 }
                 return bestIndex;
+            }
+
+            std::optional<DeviceMemoryBudget> aggregateDeviceLocalMemoryBudget(
+                const VkPhysicalDeviceMemoryProperties& memoryProperties,
+                const VkPhysicalDeviceMemoryBudgetPropertiesEXT& budgetProperties) noexcept
+            {
+                const uint32_t heapCount = std::min<uint32_t>(memoryProperties.memoryHeapCount, VK_MAX_MEMORY_HEAPS);
+                DeviceMemoryBudget result{};
+                bool hasDeviceLocalHeap = false;
+                for (uint32_t i = 0; i < heapCount; ++i)
+                {
+                    if ((memoryProperties.memoryHeaps[i].flags & VK_MEMORY_HEAP_DEVICE_LOCAL_BIT) == 0u)
+                        continue;
+                    hasDeviceLocalHeap = true;
+                    result.usageBytes += budgetProperties.heapUsage[i];
+                    result.budgetBytes += budgetProperties.heapBudget[i];
+                }
+                if (!hasDeviceLocalHeap)
+                    return std::nullopt;
+                return result;
             }
 
             VulkanDevice::VulkanDevice(const VulkanInstance& instance, const GlfwSurface& surface)
@@ -372,6 +394,7 @@ namespace Incubator
                 queueFamilies_ = selected.queues;
                 properties_ = selected.properties;
                 swapchainMaintenance1Enabled_ = selected.swapchainMaintenance1;
+                memoryBudgetEnabled_ = selected.memoryBudget;
                 wireframeSupported_ = selected.wireframeSupported;
 
                 const std::set<uint32_t> uniqueFamilies = {queueFamilies_.graphics, queueFamilies_.present};
@@ -405,6 +428,10 @@ namespace Incubator
                 if (swapchainMaintenance1Enabled_)
                 {
                     enabledExtensions.push_back(VK_EXT_SWAPCHAIN_MAINTENANCE_1_EXTENSION_NAME);
+                }
+                if (memoryBudgetEnabled_)
+                {
+                    enabledExtensions.push_back(VK_EXT_MEMORY_BUDGET_EXTENSION_NAME);
                 }
 #ifdef VK_KHR_PORTABILITY_SUBSET_EXTENSION_NAME
                 if (selected.portabilitySubset)
@@ -488,6 +515,24 @@ namespace Incubator
             bool VulkanDevice::supportsSwapchainMaintenance1() const noexcept
             {
                 return swapchainMaintenance1Enabled_;
+            }
+
+            bool VulkanDevice::supportsMemoryBudget() const noexcept
+            {
+                return memoryBudgetEnabled_;
+            }
+
+            std::optional<DeviceMemoryBudget> VulkanDevice::queryDeviceLocalMemoryBudget() const
+            {
+                if (!memoryBudgetEnabled_ || physicalDevice_ == VK_NULL_HANDLE)
+                    return std::nullopt;
+                VkPhysicalDeviceMemoryBudgetPropertiesEXT budgetProps{};
+                budgetProps.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MEMORY_BUDGET_PROPERTIES_EXT;
+                VkPhysicalDeviceMemoryProperties2 properties2{};
+                properties2.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MEMORY_PROPERTIES_2;
+                properties2.pNext = &budgetProps;
+                vkGetPhysicalDeviceMemoryProperties2(physicalDevice_, &properties2);
+                return aggregateDeviceLocalMemoryBudget(properties2.memoryProperties, budgetProps);
             }
 
             uint32_t VulkanDevice::findMemoryType(uint32_t typeFilter, VkMemoryPropertyFlags required,

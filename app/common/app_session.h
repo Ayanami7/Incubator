@@ -145,6 +145,12 @@ namespace Incubator::App
             requireOpen();
             return renderer_->lastViewportStats();
         }
+        /// @brief 返回当前渲染器的 GPU 显存分类统计与可选设备本地堆预算。
+        Render::GpuMemoryStats gpuMemoryStats() const
+        {
+            requireOpen();
+            return renderer_->memoryStats();
+        }
 
     private:
         struct FrameCallbacks

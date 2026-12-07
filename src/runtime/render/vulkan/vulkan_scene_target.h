@@ -96,10 +96,12 @@ namespace Incubator::Render::Vulkan
         VkPipelineLayout pipelineLayout() const noexcept { return pipelineLayout_; }
         VkPipeline pipeline() const noexcept { return pipeline_; }
         VkSampler sampler() const noexcept { return sampler_.handle(); }
-        /// @brief 返回多输入显示 Pass 未启用 Bloom 时的 1×1 黑色占位纹理。
+        /// @brief 返回未启用 Bloom 时的 1×1 黑色占位纹理。
         const VulkanImage& fallbackBloom() const noexcept { return *fallbackBloom_; }
-        /// @brief 返回显示 Pass 未启用 SSAO 时的 1×1 白色占位纹理。
+        /// @brief 返回未启用 SSAO 时的 1×1 白色占位纹理。
         const VulkanImage& fallbackSsao() const noexcept { return *fallbackSsao_; }
+        /// @brief 返回持有的占位纹理显存分配字节数之和。
+        uint64_t fallbackAllocationSize() const noexcept;
 
     private:
         const VulkanDevice& device_;
@@ -144,6 +146,8 @@ namespace Incubator::Render::Vulkan
 
         const VulkanImage& color(bool fxaa = false) const;
         const VulkanImage& hdrColor() const { return *hdrColor_; }
+        /// @brief 返回当前已分配离屏渲染目标（主场景、显示、FXAA、轮廓、深度、SSAO 与 Bloom）显存字节数之和。
+        uint64_t allocationSize() const noexcept;
         /// @brief 在独立目标完成录制后取出 LDR 图像；调用后该目标只能析构。
         std::shared_ptr<VulkanImage> takeDisplayColor() noexcept { return std::move(ldrColor_); }
 

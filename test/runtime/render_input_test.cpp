@@ -753,4 +753,30 @@ namespace
         EXPECT_NEAR(*allActive.directionalShadowMs, 0.001, 1e-9);
         EXPECT_NEAR(*allActive.fxaaMs, 0.008, 1e-9);
     }
+
+    TEST(VulkanDeviceMemoryBudgetTest, SumsOnlyDeviceLocalHeapsAndHandlesMissingHeap)
+    {
+        VkPhysicalDeviceMemoryProperties memProps{};
+        VkPhysicalDeviceMemoryBudgetPropertiesEXT budgetProps{};
+        memProps.memoryHeapCount = 3;
+        memProps.memoryHeaps[0].flags = VK_MEMORY_HEAP_DEVICE_LOCAL_BIT;
+        memProps.memoryHeaps[1].flags = 0;  // 系统内存堆，不应计入设备本地堆统计。
+        memProps.memoryHeaps[2].flags = VK_MEMORY_HEAP_DEVICE_LOCAL_BIT;
+        budgetProps.heapUsage[0] = 128ull * 1024 * 1024;
+        budgetProps.heapBudget[0] = 4096ull * 1024 * 1024;
+        budgetProps.heapUsage[1] = 2048ull * 1024 * 1024;
+        budgetProps.heapBudget[1] = 8192ull * 1024 * 1024;
+        budgetProps.heapUsage[2] = 64ull * 1024 * 1024;
+        budgetProps.heapBudget[2] = 512ull * 1024 * 1024;
+
+        const auto aggregated = Vulkan::aggregateDeviceLocalMemoryBudget(memProps, budgetProps);
+        ASSERT_TRUE(aggregated.has_value());
+        EXPECT_EQ(aggregated->usageBytes, (128ull + 64ull) * 1024 * 1024);
+        EXPECT_EQ(aggregated->budgetBytes, (4096ull + 512ull) * 1024 * 1024);
+
+        VkPhysicalDeviceMemoryProperties hostOnly{};
+        hostOnly.memoryHeapCount = 1;
+        hostOnly.memoryHeaps[0].flags = 0;
+        EXPECT_FALSE(Vulkan::aggregateDeviceLocalMemoryBudget(hostOnly, budgetProps).has_value());
+    }
 }  // namespace

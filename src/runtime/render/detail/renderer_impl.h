@@ -339,6 +339,7 @@ namespace Incubator::Render
                              const std::array<float, 4>& clearColor, const std::function<void(void*)>& ui);
         std::optional<CapturedViewportImage> captureLastSceneViewport();
         ViewportStats lastViewportStats() const noexcept;
+        GpuMemoryStats memoryStats() const;
         uint64_t completedViewportSampleCount() const noexcept;
         Integration::ImGuiRenderer& imgui();
 

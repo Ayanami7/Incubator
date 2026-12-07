@@ -560,6 +560,13 @@ namespace Incubator::Editor
             ImGui::MenuItem("Wireframe", nullptr, &app.wireframeEnabled(), app.renderer().wireframeSupported());
             ImGui::Separator();
             const auto stats = app.viewportStats();
+            const auto memStats = app.gpuMemoryStats();
+            const auto toMb = [](uint64_t bytes) { return static_cast<double>(bytes) / (1024.0 * 1024.0); };
+            const auto formatMemorySize = [&](uint64_t bytes) {
+                if (bytes < 1024u * 1024u)
+                    return fmt::format("{:.1f} KB", static_cast<double>(bytes) / 1024.0);
+                return fmt::format("{:.2f} MB", toMb(bytes));
+            };
             ImGui::Text("CPU frame: %.2f ms", app.lastFrameTime().deltaSeconds() * 1000.0);
             if (!stats.gpuTimestampAvailable)
                 ImGui::TextUnformatted("GPU viewport: Unavailable");
@@ -576,6 +583,54 @@ namespace Incubator::Editor
             {
                 ImGui::TextUnformatted("Scene draws: --");
                 ImGui::TextUnformatted("Shadow draws: --");
+            }
+            ImGui::Text("GPU memory: %.1f MB", toMb(memStats.totalAllocatedBytes));
+            if (ImGui::BeginMenu("Pass timings"))
+            {
+                if (!stats.gpuTimestampAvailable)
+                {
+                    ImGui::TextUnformatted("GPU timestamps: Unavailable");
+                }
+                else
+                {
+                    const auto drawPassTiming = [&](const char* name, const std::optional<double>& ms) {
+                        if (!stats.hasCompletedSample)
+                            ImGui::Text("%s: --", name);
+                        else if (ms.has_value())
+                            ImGui::Text("%s: %.2f ms", name, *ms);
+                        else
+                            ImGui::Text("%s: Off", name);
+                    };
+                    drawPassTiming("Directional shadow", stats.passTimings.directionalShadowMs);
+                    drawPassTiming("Spot shadow", stats.passTimings.spotShadowMs);
+                    drawPassTiming("Scene main", stats.passTimings.sceneMainMs);
+                    drawPassTiming("Selection outline", stats.passTimings.outlineMs);
+                    drawPassTiming("SSAO", stats.passTimings.ssaoMs);
+                    drawPassTiming("Bloom", stats.passTimings.bloomMs);
+                    drawPassTiming("Display", stats.passTimings.displayMs);
+                    drawPassTiming("FXAA", stats.passTimings.fxaaMs);
+                }
+                ImGui::EndMenu();
+            }
+            if (ImGui::BeginMenu("GPU memory"))
+            {
+                ImGui::Text("Meshes (%u): %s", memStats.meshCount, formatMemorySize(memStats.meshBytes).c_str());
+                ImGui::Text("Textures (%u): %s", memStats.textureCount,
+                            formatMemorySize(memStats.textureBytes).c_str());
+                ImGui::Text("Render targets: %s", formatMemorySize(memStats.renderTargetBytes).c_str());
+                ImGui::Text("Uniform/Misc: %s", formatMemorySize(memStats.uniformAndMiscBytes).c_str());
+                ImGui::Separator();
+                ImGui::Text("Total: %s", formatMemorySize(memStats.totalAllocatedBytes).c_str());
+                if (memStats.deviceUsageBytes.has_value() && memStats.deviceBudgetBytes.has_value())
+                {
+                    ImGui::Text("Device heap: %.1f / %.1f MB", toMb(*memStats.deviceUsageBytes),
+                                toMb(*memStats.deviceBudgetBytes));
+                }
+                else
+                {
+                    ImGui::TextUnformatted("Device heap: Unavailable");
+                }
+                ImGui::EndMenu();
             }
             ImGui::EndPopup();
         }

@@ -1643,4 +1643,99 @@ namespace
         }
         cleanValidation();
     }
+
+    TEST_F(EditorRenderWiringTest, DisplayPopupDiagnosticsAndMemoryStatsRenderAt1280x720ReadOnly)
+    {
+        copyShowcaseModels();
+        {
+            Editor::EditorApp session(options(false, 1280, 720));
+            Editor::EditorScene editor;
+            int frame = 0;
+            int step = 0;
+            bool verified = false;
+            auto* handle = static_cast<GLFWwindow*>(session.window().getNativeHandle());
+            enableGlfwCallbacks(handle, false);
+
+            session.run(
+                {[&](auto& app) { editor.initialize(app, "assets/scenes/mixed.json"); },
+                 [&](auto& app, const auto&) {
+                     if (++frame > 180)
+                     {
+                         ADD_FAILURE() << "Display popup diagnostics test timeout at step=" << step;
+                         app.requestExit();
+                         return;
+                     }
+                     auto* sceneWin = ImGui::FindWindowByName("Scene");
+                     if (frame < 6 || !sceneWin || !app.sceneOutput().valid())
+                         return;
+                     if (!app.viewportStats().hasCompletedSample)
+                         return;
+
+                     const auto mem = app.gpuMemoryStats();
+                     EXPECT_GT(mem.meshCount, 0u);
+                     EXPECT_GT(mem.textureCount, 0u);
+                     EXPECT_GT(mem.meshBytes, 0u);
+                     EXPECT_GT(mem.textureBytes, 0u);
+                     EXPECT_GT(mem.renderTargetBytes, 0u);
+                     EXPECT_GT(mem.uniformAndMiscBytes, 0u);
+                     EXPECT_EQ(mem.totalAllocatedBytes,
+                               mem.meshBytes + mem.textureBytes + mem.renderTargetBytes + mem.uniformAndMiscBytes);
+                     EXPECT_EQ(mem.deviceUsageBytes.has_value(), mem.deviceBudgetBytes.has_value());
+
+                     auto& popups = ImGui::GetCurrentContext()->OpenPopupStack;
+                     switch (step)
+                     {
+                         case 0:
+                             if (popups.empty())
+                                 ImGui::ActivateItemByID(sceneWin->GetID("###viewport-display"));
+                             else if (auto* popup = popups.back().Window; popup && !popup->Hidden)
+                             {
+                                 EXPECT_EQ(popups.back().PopupId, sceneWin->GetID("Viewport display"));
+                                 // 弹窗在 1280x720 下保持紧凑且不超出窗口边界。
+                                 EXPECT_GE(popup->Pos.x, 0.0f);
+                                 EXPECT_GE(popup->Pos.y, 0.0f);
+                                 EXPECT_LE(popup->Pos.x + popup->Size.x, 1280.0f);
+                                 EXPECT_LE(popup->Pos.y + popup->Size.y, 720.0f);
+                                 ImGui::ActivateItemByID(popup->GetID("Pass timings"));
+                                 ++step;
+                             }
+                             break;
+                         case 1:
+                             if (popups.size() >= 2 && popups.back().Window && !popups.back().Window->Hidden)
+                             {
+                                 auto* sub = popups.back().Window;
+                                 EXPECT_LE(sub->Pos.y + sub->Size.y, 720.0f);
+                                 ImGui::ClosePopupToLevel(1, true);
+                                 ++step;
+                             }
+                             break;
+                         case 2:
+                             if (popups.size() == 1 && popups.back().Window && !popups.back().Window->Hidden)
+                             {
+                                 ImGui::ActivateItemByID(popups.back().Window->GetID("GPU memory"));
+                                 ++step;
+                             }
+                             break;
+                         case 3:
+                             if (popups.size() >= 2 && popups.back().Window && !popups.back().Window->Hidden)
+                             {
+                                 auto* sub = popups.back().Window;
+                                 EXPECT_LE(sub->Pos.y + sub->Size.y, 720.0f);
+                                 EXPECT_FALSE(editor.controller().isDirty());
+                                 EXPECT_FALSE(editor.controller().canUndo());
+                                 verified = true;
+                                 app.requestExit();
+                             }
+                             break;
+                     }
+                 },
+                 [&](auto& app) { editor.ui(app); },
+                 [&](auto& app) { editor.controller().cancelInteraction(app); },
+                 [&](auto& app, auto extent, const auto& input) { editor.input(app, extent, input); },
+                 [&](auto& app) { editor.layout(app); },
+                 [&](auto& app) { editor.controller().requestClose(app); }});
+            EXPECT_TRUE(verified);
+        }
+        cleanValidation();
+    }
 }  // namespace

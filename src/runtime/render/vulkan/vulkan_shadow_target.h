@@ -44,6 +44,11 @@ namespace Incubator::Render::Vulkan
         {
             return *image_;
         }
+        /// @brief 返回阴影深度图实际分配的显存字节数。
+        VkDeviceSize allocationSize() const noexcept
+        {
+            return image_ ? image_->allocationSize() : 0;
+        }
 
     private:
         const VulkanDevice& device_;

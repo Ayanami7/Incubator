@@ -35,6 +35,8 @@ namespace Incubator
                 VulkanMaterialBinding& operator=(const VulkanMaterialBinding&) = delete;
 
                 VkDescriptorSet descriptorSet() const noexcept;
+                /// @brief 返回该材质参数统一缓冲分配的显存字节数。
+                VkDeviceSize uniformAllocationSize() const noexcept;
 
             private:
                 const VulkanDevice& device_;

@@ -69,6 +69,20 @@ namespace Incubator
             uint32_t shadowDrawCount = 0;        ///< 与该完成样本同帧的阴影绘制项数（关闭阴影时为 0）。
         };
 
+        /// @brief 渲染器实时 GPU 显存分类统计（字节）与可选设备本地堆预算。
+        struct GpuMemoryStats
+        {
+            uint64_t meshBytes = 0;                     ///< 所有存活网格顶点与索引缓冲占用字节数。
+            uint64_t textureBytes = 0;                  ///< 所有存活纹理（含 2D、Cubemap 与 IBL）占用字节数。
+            uint64_t renderTargetBytes = 0;             ///< 离屏视口目标、阴影深度图与帧槽深度附件占用字节数。
+            uint64_t uniformAndMiscBytes = 0;           ///< 帧/材质统一缓冲、调试线动态缓冲与内部占位纹理占用字节数。
+            uint64_t totalAllocatedBytes = 0;           ///< 上述四类分配字节数精确之和。
+            uint32_t meshCount = 0;                     ///< 当前存活的网格对象数量。
+            uint32_t textureCount = 0;                  ///< 当前存活的纹理对象数量。
+            std::optional<uint64_t> deviceUsageBytes;   ///< 支持 VK_EXT_memory_budget 时设备本地堆当前占用字节数。
+            std::optional<uint64_t> deviceBudgetBytes;  ///< 支持 VK_EXT_memory_budget 时设备本地堆可用预算字节数。
+        };
+
         /// @brief 显式回读的最近一次成功提交的离屏视口 LDR 图像。
         struct CapturedViewportImage
         {
@@ -251,6 +265,8 @@ namespace Incubator
                                                    FrameExtent extent = {128, 128});
             /// @brief 返回最近一次已完成的离屏视口帧统计样本（非等待读取）。
             ViewportStats lastViewportStats() const noexcept;
+            /// @brief 实时汇总当前渲染器各分类 GPU 显存占用及可选设备本地堆预算。
+            GpuMemoryStats memoryStats() const;
 
             /// @brief 判断当前设备是否支持主场景线框预览。
             bool wireframeSupported() const noexcept;

@@ -194,6 +194,8 @@ namespace Incubator
                 bool supportsTimestamps() const noexcept;
                 const std::optional<CompletedViewportSample>& lastCompletedViewportSample() const noexcept;
                 uint64_t completedViewportSampleCount() const noexcept;
+                /// @brief 返回各帧槽交换链深度附件显存分配字节数之和。
+                uint64_t depthAttachmentsAllocationSize() const noexcept;
                 bool renderAndPresent(
                     const VulkanSwapchain& swapchain, const VkClearColorValue& clearColor,
                     const std::function<void(VkCommandBuffer)>& recordScene,

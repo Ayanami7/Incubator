@@ -238,6 +238,16 @@ namespace Incubator::Render::Vulkan
             vkDestroyDescriptorSetLayout(device_.handle(), setLayout_, nullptr);
     }
 
+    uint64_t VulkanDisplayPass::fallbackAllocationSize() const noexcept
+    {
+        uint64_t total = 0;
+        if (fallbackBloom_)
+            total += fallbackBloom_->allocationSize();
+        if (fallbackSsao_)
+            total += fallbackSsao_->allocationSize();
+        return total;
+    }
+
     VulkanSceneTarget::VulkanSceneTarget(const VulkanDevice& device, VkExtent2D extent, VkFormat depthFormat,
                                          VkFormat colorFormat, bool dualTarget)
         : device_(device)
@@ -266,6 +276,25 @@ namespace Incubator::Render::Vulkan
     {
         if (descriptorPool_ != VK_NULL_HANDLE)
             vkDestroyDescriptorPool(device_.handle(), descriptorPool_, nullptr);
+    }
+
+    uint64_t VulkanSceneTarget::allocationSize() const noexcept
+    {
+        uint64_t total = 0;
+        const auto addImage = [&](const std::shared_ptr<VulkanImage>& image) {
+            if (image)
+                total += image->allocationSize();
+        };
+        addImage(hdrColor_);
+        addImage(ldrColor_);
+        addImage(fxaaColor_);
+        addImage(outlineMask_);
+        addImage(depth_);
+        addImage(ssaoRaw_);
+        addImage(ssaoBlur_);
+        for (const auto& mip : bloomMips_)
+            addImage(mip);
+        return total;
     }
 
     void VulkanSceneTarget::ensureFxaaTarget()

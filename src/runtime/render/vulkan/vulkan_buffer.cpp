@@ -178,6 +178,11 @@ namespace Incubator
             {
                 return size_;
             }
+
+            VkDeviceSize VulkanBuffer::allocationSize() const noexcept
+            {
+                return allocationSize_;
+            }
         }  // namespace Vulkan
     }  // namespace Render
 }  // namespace Incubator

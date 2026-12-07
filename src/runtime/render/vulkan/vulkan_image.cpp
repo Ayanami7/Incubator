@@ -59,9 +59,10 @@ namespace Incubator
 
                     VkMemoryRequirements requirements{};
                     vkGetImageMemoryRequirements(device_.handle(), image_, &requirements);
+                    allocationSize_ = requirements.size;
                     VkMemoryAllocateInfo allocateInfo{};
                     allocateInfo.sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO;
-                    allocateInfo.allocationSize = requirements.size;
+                    allocateInfo.allocationSize = allocationSize_;
                     allocateInfo.memoryTypeIndex =
                         device_.findMemoryType(requirements.memoryTypeBits, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT,
                                                VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
@@ -289,6 +290,11 @@ namespace Incubator
             bool VulkanImage::isCubemap() const noexcept
             {
                 return isCubemap_;
+            }
+
+            VkDeviceSize VulkanImage::allocationSize() const noexcept
+            {
+                return allocationSize_;
             }
 
             std::shared_ptr<VulkanImage> VulkanImage::uploadRgba16f(

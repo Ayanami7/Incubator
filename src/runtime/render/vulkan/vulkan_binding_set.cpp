@@ -404,6 +404,21 @@ namespace Incubator
             {
                 return *metallicRoughnessFallback_;
             }
+
+            uint64_t VulkanBindingSet::fallbackAllocationSize() const noexcept
+            {
+                uint64_t total = 0;
+                const auto addImage = [&](const std::shared_ptr<VulkanImage>& image) {
+                    if (image)
+                        total += image->allocationSize();
+                };
+                addImage(shadowFallback_);
+                addImage(normalFallback_);
+                addImage(metallicRoughnessFallback_);
+                addImage(iblCubeFallback_);
+                addImage(iblLutFallback_);
+                return total;
+            }
         }  // namespace Vulkan
     }  // namespace Render
 }  // namespace Incubator

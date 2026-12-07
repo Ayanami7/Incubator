@@ -1701,4 +1701,163 @@ namespace
         }
         expectCleanValidation();
     }
+
+    TEST_F(VulkanPostprocessTest, GpuMemoryStatsTrackResourcesTargetsAndBudget)
+    {
+        auto window = createWindow();
+        SceneAssets assets;
+        {
+            Renderer renderer(*window, RendererValidationMode::Required);
+            const auto expectSumExact = [](const GpuMemoryStats& s) {
+                EXPECT_EQ(s.totalAllocatedBytes,
+                          s.meshBytes + s.textureBytes + s.renderTargetBytes + s.uniformAndMiscBytes);
+            };
+
+            const auto initial = renderer.memoryStats();
+            EXPECT_EQ(initial.meshCount, 0u);
+            EXPECT_EQ(initial.textureCount, 0u);
+            EXPECT_EQ(initial.meshBytes, 0u);
+            EXPECT_EQ(initial.textureBytes, 0u);
+            EXPECT_GT(initial.renderTargetBytes, 0u);    // 交换链帧槽深度附件已创建。
+            EXPECT_GT(initial.uniformAndMiscBytes, 0u);  // FrameData UBO 已创建。
+            expectSumExact(initial);
+            EXPECT_EQ(initial.deviceUsageBytes.has_value(), initial.deviceBudgetBytes.has_value());
+            if (initial.deviceUsageBytes.has_value())
+            {
+                EXPECT_GT(*initial.deviceBudgetBytes, 0u);
+                EXPECT_GE(*initial.deviceUsageBytes, 0u);
+            }
+
+            // 1. 准备管线与独立资源组：验证 Mesh/Texture 创建与释放的精确计数和字节变化。
+            const auto shader = [](const char* path) {
+                return Resource::ResourceManager::instance().hold<Resource::ShaderResource>(
+                    Resource::ResourceType::SHADER, path);
+            };
+            const auto shadowVert = shader("shaders/shadow.vert.spv");
+            const auto fxaaFrag = shader("shaders/fxaa.frag.spv");
+            const auto bloomPrefilter = shader("shaders/bloom_prefilter.frag.spv");
+            const auto bloomDown = shader("shaders/bloom_downsample.frag.spv");
+            const auto bloomUp = shader("shaders/bloom_upsample.frag.spv");
+            const auto ssaoFrag = shader("shaders/ssao.frag.spv");
+            const auto ssaoBlurFrag = shader("shaders/ssao_blur.frag.spv");
+            ASSERT_TRUE(shadowVert && fxaaFrag && bloomPrefilter && bloomDown && bloomUp && ssaoFrag && ssaoBlurFrag);
+
+            renderer.prepareSceneResources(*assets.vertex, *assets.fragment);
+            renderer.prepareDisplayResources(*assets.displayVertex, *assets.displayFragment);
+            renderer.prepareShadowResources(*shadowVert.get<Resource::ShaderResource>());
+            renderer.prepareFxaaResources(*fxaaFrag.get<Resource::ShaderResource>());
+            renderer.prepareBloomResources(*bloomPrefilter.get<Resource::ShaderResource>(),
+                                           *bloomDown.get<Resource::ShaderResource>(),
+                                           *bloomUp.get<Resource::ShaderResource>());
+            renderer.prepareSsaoResources(*ssaoFrag.get<Resource::ShaderResource>(),
+                                          *ssaoBlurFrag.get<Resource::ShaderResource>());
+
+            auto primaryGroup = renderer.createResources();
+            const auto planeData = Demo::makePlaneMesh();
+            const auto mesh1 = renderer.createMesh(primaryGroup, planeData.vertices, planeData.indices);
+            const std::vector<uint8_t> texPixels(128u * 128u * 4u, 200u);
+            const Resource::TextureResource texRes1(Resource::ResourceId{}, 128u, 128u, texPixels);
+            const auto tex1 = renderer.createTexture(primaryGroup, texRes1);
+            const auto mat1 = renderer.createMaterial(primaryGroup, {tex1});
+            releaseCpuAssets(assets);
+
+            const auto afterFirst = renderer.memoryStats();
+            EXPECT_EQ(afterFirst.meshCount, 1u);
+            EXPECT_EQ(afterFirst.textureCount, 1u);
+            EXPECT_GT(afterFirst.meshBytes, 0u);
+            EXPECT_GT(afterFirst.textureBytes, 0u);
+            EXPECT_GT(afterFirst.uniformAndMiscBytes, initial.uniformAndMiscBytes);
+            expectSumExact(afterFirst);
+
+            {
+                auto tempGroup = renderer.createResources();
+                const auto mesh2 = renderer.createMesh(tempGroup, planeData.vertices, planeData.indices);
+                const std::vector<uint8_t> bigPixels(256u * 256u * 4u, 180u);
+                const Resource::TextureResource texRes2(Resource::ResourceId{}, 256u, 256u, bigPixels);
+                const auto tex2 = renderer.createTexture(tempGroup, texRes2);
+                const auto mat2 = renderer.createMaterial(tempGroup, {tex2});
+
+                const auto afterTemp = renderer.memoryStats();
+                EXPECT_EQ(afterTemp.meshCount, 2u);
+                EXPECT_EQ(afterTemp.textureCount, 2u);
+                EXPECT_GT(afterTemp.meshBytes, afterFirst.meshBytes);
+                EXPECT_GT(afterTemp.textureBytes, afterFirst.textureBytes);
+                EXPECT_GT(afterTemp.uniformAndMiscBytes, afterFirst.uniformAndMiscBytes);
+                expectSumExact(afterTemp);
+            }
+            const auto afterTempDestroy = renderer.memoryStats();
+            EXPECT_EQ(afterTempDestroy.meshCount, 1u);
+            EXPECT_EQ(afterTempDestroy.textureCount, 1u);
+            EXPECT_EQ(afterTempDestroy.meshBytes, afterFirst.meshBytes);
+            EXPECT_EQ(afterTempDestroy.textureBytes, afterFirst.textureBytes);
+            EXPECT_EQ(afterTempDestroy.uniformAndMiscBytes, afterFirst.uniformAndMiscBytes);
+            expectSumExact(afterTempDestroy);
+
+            // 2. 离屏目标与开关变化（SSAO、Bloom、FXAA、Shadow、Resize）追踪 renderTargetBytes。
+            const std::array draws{DrawItem{mesh1, mat1, glm::mat4(1.0f)}};
+            const auto submitConfig = [&](FrameExtent ext, bool ssao, bool bloom, bool fxaa, bool dirShadow) {
+                glm::mat4 proj =
+                    glm::perspectiveRH_ZO(glm::radians(60.0f), float(ext.width) / float(ext.height), 0.1f, 20.0f);
+                proj[1][1] *= -1.0f;
+                const CameraMatrices cam{
+                    glm::lookAtRH(glm::vec3(0, 1, 2), glm::vec3(0, 0, -2), glm::vec3(0, 1, 0)), proj};
+                for (int frame = 0; frame < 2; ++frame)
+                {
+                    window->pollEvents();
+                    EXPECT_TRUE(renderer.beginUiFrame().has_value());
+                    const auto output = renderer.prepareSceneTarget(ext, fxaa);
+                    renderer.imgui().endFrame();
+                    FrameInput input{ext, cam, draws};
+                    input.display.ssaoEnabled = ssao;
+                    input.display.bloomEnabled = bloom;
+                    if (dirShadow)
+                    {
+                        ShadowSettings s;
+                        s.enabled = true;
+                        input.shadow = makeShadowFrame(s, input.lighting.direction);
+                        input.shadowDraws = draws;
+                    }
+                    renderer.drawSceneTarget(output, input, {0.05f, 0.06f, 0.08f, 1.0f}, [&](void* cmd) {
+                        renderer.imgui().recordDrawData(renderer.imgui().drawData(), cmd);
+                    });
+                }
+                Detail::RendererReviewAccess::waitForFrames(renderer);
+                const auto s = renderer.memoryStats();
+                expectSumExact(s);
+                return s;
+            };
+
+            const auto baseStats = submitConfig({320, 240}, false, false, false, false);
+            EXPECT_GT(baseStats.renderTargetBytes, initial.renderTargetBytes);
+
+            const auto ssaoOnStats = submitConfig({320, 240}, true, false, false, false);
+            EXPECT_GT(ssaoOnStats.renderTargetBytes, baseStats.renderTargetBytes);
+
+            const auto ssaoOffStats = submitConfig({320, 240}, false, false, false, false);
+            EXPECT_EQ(ssaoOffStats.renderTargetBytes, baseStats.renderTargetBytes);
+
+            const auto bloomOnStats = submitConfig({320, 240}, false, true, false, false);
+            EXPECT_GT(bloomOnStats.renderTargetBytes, baseStats.renderTargetBytes);
+
+            const auto fxaaOnStats = submitConfig({320, 240}, false, false, true, false);
+            EXPECT_GT(fxaaOnStats.renderTargetBytes, bloomOnStats.renderTargetBytes);
+
+            const auto shadowOnStats = submitConfig({320, 240}, false, false, false, true);
+            EXPECT_GT(shadowOnStats.renderTargetBytes, fxaaOnStats.renderTargetBytes);
+
+            const auto largeStats = submitConfig({640, 480}, false, false, false, true);
+            EXPECT_GT(largeStats.renderTargetBytes, shadowOnStats.renderTargetBytes);
+
+            const auto smallStats = submitConfig({160, 120}, false, false, false, true);
+            EXPECT_LT(smallStats.renderTargetBytes, largeStats.renderTargetBytes);
+
+            // 移走后的 Renderer 查询返回空零统计。
+            Renderer moved(std::move(renderer));
+            const auto movedFromStats = renderer.memoryStats();
+            EXPECT_EQ(movedFromStats.totalAllocatedBytes, 0u);
+            EXPECT_EQ(movedFromStats.meshCount, 0u);
+            EXPECT_EQ(movedFromStats.textureCount, 0u);
+        }
+        expectCleanValidation();
+    }
 }  // namespace

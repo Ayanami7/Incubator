@@ -63,6 +63,8 @@ namespace Incubator
                 uint32_t mipLevels() const noexcept;
                 uint32_t arrayLayers() const noexcept;
                 bool isCubemap() const noexcept;
+                /// @brief 返回该图像实际绑定的 VkDeviceMemory 分配字节数。
+                VkDeviceSize allocationSize() const noexcept;
 
             private:
                 const VulkanDevice& device_;
@@ -71,6 +73,7 @@ namespace Incubator
                 VkDeviceMemory memory_ = VK_NULL_HANDLE;
                 VkExtent2D extent_{};
                 VkFormat format_ = VK_FORMAT_UNDEFINED;
+                VkDeviceSize allocationSize_ = 0;
                 uint32_t mipLevels_ = 1;
                 uint32_t arrayLayers_ = 1;
                 bool isCubemap_ = false;

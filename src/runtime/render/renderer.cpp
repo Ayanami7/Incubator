@@ -570,6 +570,84 @@ namespace Incubator::Render
         return stats;
     }
 
+    GpuMemoryStats Renderer::Impl::memoryStats() const
+    {
+        GpuMemoryStats stats;
+        for (const auto& entry : meshes_)
+        {
+            if (const auto mesh = entry.object.lock())
+            {
+                ++stats.meshCount;
+                if (mesh->vertexBuffer)
+                    stats.meshBytes += mesh->vertexBuffer->allocationSize();
+                if (mesh->indexBuffer)
+                    stats.meshBytes += mesh->indexBuffer->allocationSize();
+            }
+        }
+        for (const auto& entry : textures_)
+        {
+            if (const auto texture = entry.object.lock())
+            {
+                ++stats.textureCount;
+                if (texture->image)
+                    stats.textureBytes += texture->image->allocationSize();
+            }
+        }
+        for (const auto& target : sceneTargets_)
+        {
+            if (target && target->target)
+                stats.renderTargetBytes += target->target->allocationSize();
+        }
+        if (lastSubmittedOutput_ && lastSubmittedOutput_->target && lastSubmittedOutput_ != sceneTargets_[0] &&
+            lastSubmittedOutput_ != sceneTargets_[1])
+        {
+            stats.renderTargetBytes += lastSubmittedOutput_->target->allocationSize();
+        }
+        for (const auto& shadow : shadowTargets_)
+        {
+            if (shadow)
+                stats.renderTargetBytes += shadow->allocationSize();
+        }
+        for (const auto& spotShadow : spotShadowTargets_)
+        {
+            if (spotShadow)
+                stats.renderTargetBytes += spotShadow->allocationSize();
+        }
+        if (scheduler_)
+            stats.renderTargetBytes += scheduler_->depthAttachmentsAllocationSize();
+
+        for (const auto& ubo : uniformBuffers_)
+        {
+            if (ubo)
+                stats.uniformAndMiscBytes += ubo->allocationSize();
+        }
+        for (const auto& debugBuffer : debugLineBuffers_)
+        {
+            if (debugBuffer)
+                stats.uniformAndMiscBytes += debugBuffer->allocationSize();
+        }
+        if (thumbnailUniform_)
+            stats.uniformAndMiscBytes += thumbnailUniform_->allocationSize();
+        for (const auto& entry : materials_)
+        {
+            if (const auto material = entry.object.lock())
+                stats.uniformAndMiscBytes += material->binding.uniformAllocationSize();
+        }
+        if (bindingSet_)
+            stats.uniformAndMiscBytes += bindingSet_->fallbackAllocationSize();
+        if (displayPass_)
+            stats.uniformAndMiscBytes += displayPass_->fallbackAllocationSize();
+
+        stats.totalAllocatedBytes =
+            stats.meshBytes + stats.textureBytes + stats.renderTargetBytes + stats.uniformAndMiscBytes;
+        if (const auto budget = device_.queryDeviceLocalMemoryBudget())
+        {
+            stats.deviceUsageBytes = budget->usageBytes;
+            stats.deviceBudgetBytes = budget->budgetBytes;
+        }
+        return stats;
+    }
+
     uint64_t Renderer::Impl::completedViewportSampleCount() const noexcept
     {
         return scheduler_->completedViewportSampleCount();
@@ -719,6 +797,13 @@ namespace Incubator::Render
         if (!impl_)
             return {};
         return impl_->lastViewportStats();
+    }
+
+    GpuMemoryStats Renderer::memoryStats() const
+    {
+        if (!impl_)
+            return {};
+        return impl_->memoryStats();
     }
 
     bool Renderer::wireframeSupported() const noexcept

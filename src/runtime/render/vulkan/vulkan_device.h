@@ -39,6 +39,18 @@ namespace Incubator
             /// 支持 swapchainMaintenance1、支持图形时间戳、API 版本更高；同分保留先枚举项。
             std::optional<size_t> selectBestPhysicalDevice(std::span<const PhysicalDeviceCandidate> candidates) noexcept;
 
+            /// @brief 设备本地显存堆的当前已用字节数与可用预算字节数。
+            struct DeviceMemoryBudget
+            {
+                uint64_t usageBytes = 0;   ///< 全部设备本地堆当前已用总字节数。
+                uint64_t budgetBytes = 0;  ///< 全部设备本地堆可用预算总字节数。
+            };
+
+            /// @brief 汇总全部带 VK_MEMORY_HEAP_DEVICE_LOCAL_BIT 标志的显存堆占用与预算；无设备本地堆时返回 std::nullopt。
+            std::optional<DeviceMemoryBudget> aggregateDeviceLocalMemoryBudget(
+                const VkPhysicalDeviceMemoryProperties& memoryProperties,
+                const VkPhysicalDeviceMemoryBudgetPropertiesEXT& budgetProperties) noexcept;
+
             class VulkanDevice
             {
             public:
@@ -58,6 +70,10 @@ namespace Incubator
                 bool supportsGraphicsTimestamps() const noexcept;
                 /// @brief 判断当前逻辑设备是否已启用 VK_EXT_swapchain_maintenance1。
                 bool supportsSwapchainMaintenance1() const noexcept;
+                /// @brief 判断当前逻辑设备是否已启用 VK_EXT_memory_budget。
+                bool supportsMemoryBudget() const noexcept;
+                /// @brief 查询全部设备本地显存堆的使用量与预算；扩展不可用时返回 std::nullopt。
+                std::optional<DeviceMemoryBudget> queryDeviceLocalMemoryBudget() const;
                 /// @brief 判断逻辑设备是否已启用非填充多边形光栅化。
                 bool wireframeSupported() const noexcept { return wireframeSupported_; }
                 /// @brief 返回关联实例缓存的 vkCmdBeginDebugUtilsLabelEXT 函数指针（不可用时为空）。
@@ -90,6 +106,7 @@ namespace Incubator
                 VkPhysicalDeviceProperties properties_{};
                 VkPhysicalDeviceMemoryProperties memoryProperties_{};
                 bool swapchainMaintenance1Enabled_ = false;
+                bool memoryBudgetEnabled_ = false;
                 bool wireframeSupported_ = false;
                 PFN_vkCmdBeginDebugUtilsLabelEXT cmdBeginDebugUtilsLabel_ = nullptr;
                 PFN_vkCmdEndDebugUtilsLabelEXT cmdEndDebugUtilsLabel_ = nullptr;

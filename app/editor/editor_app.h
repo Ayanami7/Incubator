@@ -166,6 +166,11 @@ namespace Incubator::Editor
         {
             return session_.viewportStats();
         }
+        /// @brief 返回当前渲染器的 GPU 显存分类统计与可选设备本地堆预算。
+        Render::GpuMemoryStats gpuMemoryStats() const
+        {
+            return session_.gpuMemoryStats();
+        }
 
     private:
         AssetThumbnailCache thumbnails_;

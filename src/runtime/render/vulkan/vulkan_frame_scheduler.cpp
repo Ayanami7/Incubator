@@ -263,6 +263,17 @@ namespace Incubator
                 return completedViewportSampleCount_;
             }
 
+            uint64_t VulkanFrameScheduler::depthAttachmentsAllocationSize() const noexcept
+            {
+                uint64_t total = 0;
+                for (const FrameSlot& frame : frames_)
+                {
+                    if (frame.depthAttachment)
+                        total += frame.depthAttachment->allocationSize();
+                }
+                return total;
+            }
+
             void VulkanFrameScheduler::consumeFrameViewportSample(FrameSlot& frame)
             {
                 if (!frame.viewportStatsPending)

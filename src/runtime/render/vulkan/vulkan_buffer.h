@@ -35,6 +35,8 @@ namespace Incubator
                 void read(VkDeviceSize offset, std::span<std::byte> out) const;
                 VkBuffer handle() const noexcept;
                 VkDeviceSize size() const noexcept;
+                /// @brief 返回该缓冲实际绑定的 VkDeviceMemory 分配字节数。
+                VkDeviceSize allocationSize() const noexcept;
 
             private:
                 const VulkanDevice& device_;
