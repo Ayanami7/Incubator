@@ -12,7 +12,7 @@ Render 是 `IncubatorRuntime` 中基于 **Vulkan 1.3** 的具体图形渲染模�
 | 能力类别 | 要求说明 |
 |---|---|
 | **最低基线** | Windows、单窗口、主线程录制提交；Vulkan API 1.3（必需启用 `dynamicRendering` 与 `synchronization2`）、`VK_KHR_swapchain`、图形与呈现队列；可采样深度格式（`D32_SFLOAT` / `D16_UNORM`）与 HDR 附件格式（`R16G16B16A16_SFLOAT`） |
-| **可选特性** | 精确呈现 Fence 扩展（不支持时自动回退至队列同步）；图形队列时间戳（不支持时 `ViewportStats::gpuTimestampAvailable = false`）；`fillModeNonSolid`（主场景线框预览，查询入口为 `wireframeSupported()`） |
+| **可选特性** | 精确呈现 Fence 扩展（不支持时自动回退至队列同步）；图形队列时间戳（不支持时 `ViewportStats::gpuTimestampAvailable = false` 且全部 `passTimings` 为 `std::nullopt`）；`fillModeNonSolid`（主场景线框预览，查询入口为 `wireframeSupported()`）；`VK_EXT_debug_utils` 实例扩展（与 Validation 解耦，可用时自动启用并为 GPU 对象命名及录制各 Pass 调试标签）；`VK_EXT_memory_budget` 设备扩展（可用时供 `GpuMemoryStats` 回传设备本地堆占用与预算，不可用时返回 `std::nullopt`） |
 | **物理设备排序** | 从满足基线的候选中按确定性优先级选取：独立显卡 > 集成显卡 > 虚拟 GPU > CPU > 其他 → 图形与呈现同队列族 → 支持精确呈现扩展 → 支持图形时间戳 → 更高 API 版本 |
 | **Validation 模式** | `RendererValidationMode::Disabled`（默认）/ `Optional`（缺少层或调试扩展时记告警并继续）/ `Required`（缺少则初始化失败） |
 
@@ -178,7 +178,8 @@ resources.reset();
 - **`DebugLine`**（`frame_input.h`）：`start`、`end`、`color`（有限且各分量 `>= 0` 的线性 RGB，允许 HDR `> 1`）、`alpha`。
 - **`FrameInput`**（`frame_input.h`）：包含 `extent`、`camera`、借用的 `draws` / `shadowDraws` / `debugLines` / `outlineDraws` `std::span`、`lighting`、可选 `shadow`、`display`、`iblEnabled`、`outlineColor`（sRGB RGBA）、`spotShadowResolution`、`spotShadowDepthBias`、`spotShadowNormalBias` 以及 `wireframe`。
 - **`DisplaySettings`**（`display.h`）：`toneMapping`（`Off` / `Reinhard` / `AcesFilmic`）、`exposureEv`（`[-8, +8]`）、`skyboxEnabled`、`bloomEnabled`、`bloomThreshold`（`>= 0`）、`bloomIntensity`（`[0, 4]`）、`ssaoEnabled`、`ssaoRadius`（`[0.05, 5]`）、`ssaoBias`（`[0, 0.5]`）、`ssaoIntensity`（`[0, 4]`）。
-- **`ViewportStats`**（`renderer.h`）：由 `lastViewportStats()` 非等待读取最近一次已完成视口帧统计样本，包含 `hasCompletedSample`、`gpuTimestampAvailable`、`gpuTimeMs`、`sceneDrawCount`、`shadowDrawCount`。
+- **`ViewportStats` 与 `ViewportPassTimings`**（`renderer.h`）：由 `lastViewportStats()` 非等待读取最近一次已完成视口帧统计样本，包含 `hasCompletedSample`、`gpuTimestampAvailable`、`gpuTimeMs`、`passTimings`（覆盖 `directionalShadowMs`、`spotShadowMs`、`sceneMainMs`、`outlineMs`、`ssaoMs`、`bloomMs`、`displayMs`、`fxaaMs` 共 8 个离屏 Pass；当帧未执行或队列不支持时间戳时严格为 `std::nullopt`）、`sceneDrawCount`、`shadowDrawCount`。
+- **`GpuMemoryStats` 与 `memoryStats()`**（`renderer.h`）：由 `Renderer::memoryStats()` 实时汇总当前存活 GPU 资源的实际分配字节数与对象计数（`meshBytes`/`meshCount`、`textureBytes`/`textureCount`、`renderTargetBytes`、`uniformAndMiscBytes` 及四类之和 `totalAllocatedBytes`），支持 `VK_EXT_memory_budget` 时同步返回 `deviceUsageBytes` 与 `deviceBudgetBytes`。
 - **`CapturedViewportImage`**（`renderer.h`）：由 `captureLastSceneViewport()` 同步等待并回读最近一次成功提交的离屏视口最终 `RGBA8` 图像（`extent` + `rgba8`），无输出时返回 `std::nullopt`。
 
 ### 辅助接口与 IBL 预计算

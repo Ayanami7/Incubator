@@ -53,7 +53,7 @@
 | **子系统与场景访问** | `window()`、`renderer()`、`fileIO()`、`assetSource()`、`scene()`、`setScene(std::unique_ptr<Scene>)` |
 | **预览与背景配置** | `clearColor()`、`shadowSettings()`、`fxaaEnabled()`、`wireframeEnabled()`、`iblEnabled()` |
 | **离屏视口与扩展回调** | `setDebugLineBuilder(...)`、`setGpuCleanup(...)`、`setSelectedEntitiesProvider(...)`、`sceneOutput()`、`drawSceneImage()`、`viewportRegion()`、`sceneExtent()`、`sceneDrawList()` |
-| **状态与统计** | `lastFrameTime()`、`viewportStats()` |
+| **状态与统计** | `lastFrameTime()`、`viewportStats()`、`gpuMemoryStats()` |
 
 ### 按需 GPU 资源准备
 
