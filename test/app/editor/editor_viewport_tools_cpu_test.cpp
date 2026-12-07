@@ -952,8 +952,20 @@ namespace
                                              });
         EXPECT_TRUE(hasViewRing);
 
+        // X/Y/Z 旋转环仅保留朝向相机的前半球弧线，斜视角下段数应少于完整 48 段。
+        const auto axisSegmentCount = [&](Editor::GizmoAxis axis) {
+            return std::count_if(worldRotate.segments.begin(), worldRotate.segments.end(),
+                                 [axis](const Editor::GizmoSegment& seg) { return seg.axis == axis; });
+        };
+        EXPECT_GT(axisSegmentCount(Editor::GizmoAxis::X), 0);
+        EXPECT_LT(axisSegmentCount(Editor::GizmoAxis::X), 48);
+        EXPECT_GT(axisSegmentCount(Editor::GizmoAxis::Y), 0);
+        EXPECT_LT(axisSegmentCount(Editor::GizmoAxis::Y), 48);
+        EXPECT_GT(axisSegmentCount(Editor::GizmoAxis::Z), 0);
+        EXPECT_LT(axisSegmentCount(Editor::GizmoAxis::Z), 48);
+
         // 球内非环区域命中 Trackball，球外命中 None。
-        const glm::vec2 insideSphere = worldRotate.screenOrigin + glm::vec2(25.0f, 25.0f);
+        const glm::vec2 insideSphere = worldRotate.screenOrigin + glm::vec2(35.0f, -35.0f);
         EXPECT_EQ(Editor::pickGizmoAxis(insideSphere, worldRotate, 8.0f), Editor::GizmoAxis::Trackball);
         const glm::vec2 outsideSphere = worldRotate.screenOrigin + glm::vec2(worldRotate.trackballScreenRadius * 2.0f, 0.0f);
         EXPECT_EQ(Editor::pickGizmoAxis(outsideSphere, worldRotate, 8.0f), Editor::GizmoAxis::None);

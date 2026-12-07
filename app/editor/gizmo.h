@@ -189,7 +189,8 @@ namespace Incubator::Editor
     GizmoDragState beginSelectionGizmoDrag(const Scene::Scene& scene, std::span<const Scene::EntityId> selection,
                                             Scene::EntityId primary, GizmoMode mode, GizmoAxis axis,
                                             Render::FrameExtent extent, const App::ViewportRegion& region,
-                                            glm::vec2 cursorPosition, GizmoSpace space);
+                                            glm::vec2 cursorPosition, GizmoSpace space,
+                                            float screenLength = 90.0f);
 
     /// @brief 根据当前鼠标位置与相机求解 Gizmo 拖拽产生的新变换，支持鼠标跨出视口边界的非裁剪射线。
     /// @param state 可变拖拽状态，维护上一有效帧变换并在首帧缺失参考时补齐。

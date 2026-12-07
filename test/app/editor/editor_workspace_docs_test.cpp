@@ -872,7 +872,7 @@ namespace
                              EXPECT_EQ(editor.controller().gizmoSpace(), Editor::GizmoSpace::Local);
                              EXPECT_TRUE(editor.controller().snapSettings().enabled);
                              EXPECT_FALSE(editor.debugOptions().showGrid);
-                             EXPECT_FALSE(editor.debugOptions().showSelectionBounds);
+                             EXPECT_TRUE(editor.debugOptions().showSelectionBounds);
                              EXPECT_TRUE(editor.debugOptions().showShadowBounds);
                              EXPECT_EQ(app.wireframeEnabled(), app.renderer().wireframeSupported());
                              verified = true;

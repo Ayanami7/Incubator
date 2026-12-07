@@ -453,7 +453,8 @@ namespace
                      {
                          triggerEmptyDragThisFrame = false;
                          const auto ex = app.sceneExtent(); const auto& reg = app.viewportRegion();
-                         const auto g = Editor::projectGizmo(app.scene(), emptyEntityId, Editor::GizmoMode::Translate, ex, reg);
+                         const auto g = Editor::projectGizmo(app.scene(), emptyEntityId, Editor::GizmoMode::Translate,
+                                                             ex, reg, 90.0f * app.window().getContentScale());
                          const glm::vec2 mid = (g.segments[0].segment.start + g.segments[0].segment.end) * 0.5f;
                          editor.input(app, ex, makeViewportInput(reg, mid, false, true, true, false));
                          editor.input(app, ex, makeViewportInput(reg, mid + glm::vec2(80, 0), false, false, true, false));
@@ -469,9 +470,10 @@ namespace
                      switch (step)
                      {
                          case 0: {
-                             EXPECT_TRUE(s.box > 0 && s.x > 0 && s.y > 0 && s.z > 0 && s.hi == 0 && s.maxBox < s.minGizmo && s.clipped);
+                             EXPECT_TRUE(s.box == 0 && s.x > 0 && s.y > 0 && s.z > 0 && s.hi == 0 && s.clipped);
                              translateVertexCount = s.x + s.y + s.z;
-                             const auto g = Editor::projectGizmo(app.scene(), modeledId, Editor::GizmoMode::Translate, ex, reg);
+                             const auto g = Editor::projectGizmo(app.scene(), modeledId, Editor::GizmoMode::Translate,
+                                                                 ex, reg, 90.0f * app.window().getContentScale());
                              xMidScreen = (g.segments[0].segment.start + g.segments[0].segment.end) * 0.5f;
                              editor.input(app, ex, makeViewportInput(reg, xMidScreen, false, false, false, false));
                              EXPECT_EQ(editor.controller().hoveredGizmoAxis(), Editor::GizmoAxis::X);

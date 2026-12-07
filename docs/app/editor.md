@@ -110,7 +110,7 @@ Editor 的视口相机控制由 [OrbitCamera](./common.md#轨道相机) 与 `UiI
 
 1. **逻辑与视图完全解耦**：
    - `EditorController`、`EditorOperations`、`EditorSelection`、`editor_log_buffer.h`、`selection_overlay.h`、`gizmo.h`、`viewport_debug_lines.h` 与 `viewport_screenshot.h` **不依赖 ImGui**，负责文档工作流、状态机、日志环形缓冲、选框投影、事务折叠、射线计算与 3D 辅助线组装，可直接由 `editor_cpu_test` 脱离窗口与 Vulkan 独立验证。
-   - `EditorApp`（`editor_app.h`）负责组合 `AppSession` 与回调接线；`Workspace`（`workspace.h`）管理停靠布局恢复与面板可见性；`AssetThumbnailCache`（`asset_thumbnail_cache.h`）管理异步缩略图 LRU 缓存；`EditorScene` 与 `EditorTheme` 作为薄 ImGui 视图层，负责面板绘制、暗灰工作室主题应用、输入采集及在 `sceneDrawList()` 上绘制选框、黄色世界 AABB 边框与 Gizmo 叠加线段。
+   - `EditorApp`（`editor_app.h`）负责组合 `AppSession` 与回调接线；`Workspace`（`workspace.h`）管理停靠布局恢复与面板可见性；`AssetThumbnailCache`（`asset_thumbnail_cache.h`）管理异步缩略图 LRU 缓存；`EditorScene` 与 `EditorTheme` 作为薄 ImGui 视图层，负责面板绘制、暗灰工作室主题应用、输入采集及在 `sceneDrawList()` 上绘制选框与 Gizmo 叠加线段。
 2. **渲染管线与状态划分**：
    - 场景图像尺寸跟随 `Scene` 面板剩余内容区，由 `App::viewportExtent` 换算像素尺寸，并通过 `Renderer::drawSceneTarget` 执行完整的离屏 HDR 与后处理管线（阶段流程见 [Render 模块文档](../runtime/render.md#离屏视口与多阶段管线)）。
    - 场景实体、相机、`clearColor`、`Lighting`、`DisplaySettings`（含 SSAO 参数）与 `environmentPath`（自定义 HDRI 路径）随场景持久化；选中集、脏标记、Undo 栈、吸附设置、`ShadowSettings`、辅助线开关、`Wireframe`、`Shadow bounds` 以及 `FXAA`/`IBL` 预览开关属于当前编辑会话状态。

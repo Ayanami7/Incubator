@@ -415,8 +415,18 @@ namespace Incubator::Editor
         }
         else
         {
+            constexpr double kRotateInnerScale = 75.0 / 90.0;
+            constexpr double kRotateOuterScale = 85.0 / 75.0;
+            const double ringRadius = worldLength * kRotateInnerScale;
             result.segments.reserve(static_cast<size_t>(4 * ROTATE_RING_SEGMENTS));
             const double step = glm::two_pi<double>() / static_cast<double>(ROTATE_RING_SEGMENTS);
+
+            const glm::dvec3 toCamera = glm::dvec3(camera.position()) - origin;
+            const double toCameraLen = glm::length(toCamera);
+            const bool hasViewAxis = std::isfinite(toCameraLen) && toCameraLen > 1e-6;
+            const glm::dvec3 viewAxis = hasViewAxis ? (toCamera / toCameraLen) : glm::dvec3(0.0, 0.0, 1.0);
+
+            // X/Y/Z 旋转环仅输出朝向相机的前半球弧线，避免背面交叉遮挡；正对相机的赤道环保留完整 360°。
             for (const auto& basis : bases)
             {
                 for (int i = 0; i < ROTATE_RING_SEGMENTS; ++i)
@@ -424,19 +434,22 @@ namespace Incubator::Editor
                     const double a0 = step * static_cast<double>(i);
                     const double a1 = step * static_cast<double>((i + 1) % ROTATE_RING_SEGMENTS);
                     const glm::dvec3 p0 =
-                        origin + (basis.u * std::cos(a0) + basis.v * std::sin(a0)) * worldLength;
+                        origin + (basis.u * std::cos(a0) + basis.v * std::sin(a0)) * ringRadius;
                     const glm::dvec3 p1 =
-                        origin + (basis.u * std::cos(a1) + basis.v * std::sin(a1)) * worldLength;
+                        origin + (basis.u * std::cos(a1) + basis.v * std::sin(a1)) * ringRadius;
+                    if (hasViewAxis)
+                    {
+                        const glm::dvec3 midOffset = (p0 + p1) * 0.5 - origin;
+                        if (glm::dot(midOffset, viewAxis) < -1e-4 * ringRadius)
+                            continue;
+                    }
                     emitWorldSegment(basis.axis, p0, p1);
                 }
             }
 
             // 绘制屏幕空间外环（绕视线轴旋转），并记录球面自由轨球命中半径。
-            const glm::dvec3 toCamera = glm::dvec3(camera.position()) - origin;
-            const double toCameraLen = glm::length(toCamera);
-            if (std::isfinite(toCameraLen) && toCameraLen > 1e-6)
+            if (hasViewAxis)
             {
-                const glm::dvec3 viewAxis = toCamera / toCameraLen;
                 const glm::dquat camRot = glm::normalize(glm::dquat(camera.rotation()));
                 glm::dvec3 viewU = camRot * glm::dvec3(1.0, 0.0, 0.0);
                 viewU = viewU - viewAxis * glm::dot(viewU, viewAxis);
@@ -452,7 +465,7 @@ namespace Incubator::Editor
                     viewU /= viewULen;
                 }
                 const glm::dvec3 viewV = glm::normalize(glm::cross(viewAxis, viewU));
-                const double outerRadius = worldLength * 1.15;
+                const double outerRadius = ringRadius * kRotateOuterScale;
                 for (int i = 0; i < ROTATE_RING_SEGMENTS; ++i)
                 {
                     const double a0 = step * static_cast<double>(i);
@@ -465,7 +478,7 @@ namespace Incubator::Editor
                 {
                     result.screenOrigin = *projectedOrigin;
                     if (const auto projectedRim =
-                            clipToScreen(viewProjection * glm::dvec4(origin + viewU * worldLength, 1.0), region))
+                            clipToScreen(viewProjection * glm::dvec4(origin + viewU * ringRadius, 1.0), region))
                     {
                         const float radiusPx = glm::length(*projectedRim - *projectedOrigin);
                         if (std::isfinite(radiusPx) && radiusPx > 0.0f)
@@ -476,7 +489,7 @@ namespace Incubator::Editor
                     }
                     if (!result.hasTrackball)
                     {
-                        result.trackballScreenRadius = screenLength;
+                        result.trackballScreenRadius = screenLength * static_cast<float>(kRotateInnerScale);
                         result.hasTrackball = true;
                     }
                 }
@@ -697,7 +710,7 @@ namespace Incubator::Editor
     GizmoDragState beginSelectionGizmoDrag(const Scene::Scene& scene, std::span<const Scene::EntityId> selection,
                                             Scene::EntityId primary, GizmoMode mode, GizmoAxis axis,
                                             Render::FrameExtent extent, const App::ViewportRegion& region,
-                                            glm::vec2 cursorPosition, GizmoSpace space)
+                                            glm::vec2 cursorPosition, GizmoSpace space, float screenLength)
     {
         if (selection.size() == 1)
         {
@@ -705,7 +718,7 @@ namespace Incubator::Editor
             if (!target)
                 return {};
             return beginGizmoDrag(target->id, mode, axis, target->local, scene.camera(), extent, region, cursorPosition,
-                                  90.0f, glm::vec3(target->worldPosition), target->inverseParent, space,
+                                  screenLength, glm::vec3(target->worldPosition), target->inverseParent, space,
                                   target->parentRotation);
         }
         auto targets = groupTargets(scene, selection);
@@ -714,7 +727,7 @@ namespace Incubator::Editor
         // 用质心和单位缩放复用单实体的几何求解，组变换再分发到各有效实体。
         const Scene::Transform pivot(groupCenter(targets), glm::quat(groupOrientation(scene, primary, space)));
         auto drag = beginGizmoDrag(primary, mode, axis, pivot, scene.camera(), extent, region, cursorPosition,
-                                   90.0f, std::nullopt, glm::dmat4(1), space);
+                                   screenLength, std::nullopt, glm::dmat4(1), space);
         if (drag.active)
         {
             drag.groupSelection.assign(selection.begin(), selection.end());

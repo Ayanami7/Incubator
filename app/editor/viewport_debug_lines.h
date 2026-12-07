@@ -18,7 +18,7 @@ namespace Incubator::Editor
     struct ViewportDebugOptions
     {
         bool showGrid = true;              ///< XZ 地面参考网格与主轴指示。
-        bool showSelectionBounds = true;   ///< 选中实体世界空间 AABB 线框。
+        bool showSelectionBounds = false;  ///< 选中实体世界空间 AABB 线框（默认关闭，平时由轮廓描边提示选中）。
         bool showLightGizmos = true;       ///< 方向光与局部光源（点光/聚光）3D 指示线。
         bool showSelectionOutline = true;  ///< 选中实体离屏轮廓描边。
         bool showShadowBounds = false;     ///< 方向光阴影范围和有效聚光灯阴影视锥。

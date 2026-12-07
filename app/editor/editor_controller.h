@@ -458,7 +458,7 @@ namespace Incubator::Editor
 
         void input(Scene::Scene& scene, std::array<float, 4>& clearColor, Render::FrameExtent extent,
                    const App::ViewportRegion& region, Input::PointerValue windowSize, const App::UiInput& uiInput,
-                   float dragThreshold = 6.0f);
+                   float dragThreshold = 6.0f, float dpiScale = 1.0f);
         void input(EditorApp& app, Render::FrameExtent extent, const App::UiInput& uiInput, float dragThreshold = 6.0f);
 
         void resetCamera(Scene::Scene& scene);
@@ -467,9 +467,9 @@ namespace Incubator::Editor
         void handleShortcuts(Scene::Scene& scene, std::array<float, 4>& clearColor, const ShortcutInput& state);
         void handleShortcuts(EditorApp& app, const ShortcutInput& state);
 
-        /// @brief 组装纯 C++ 视口叠加辅助线段批次（先 AABB 框线、再非高亮 Gizmo 轴、最后高亮轴）。
+        /// @brief 组装纯 C++ 视口叠加辅助线段批次（先非高亮 Gizmo 轴、最后高亮轴，以及框选矩形）。
         ViewportOverlay buildViewportOverlay(const Scene::Scene& scene, Render::FrameExtent extent,
-                                             const App::ViewportRegion& region) const;
+                                             const App::ViewportRegion& region, float dpiScale = 1.0f) const;
         ViewportOverlay buildViewportOverlay(EditorApp& app) const;
 
         Render::FrameExtent lastExtent() const noexcept

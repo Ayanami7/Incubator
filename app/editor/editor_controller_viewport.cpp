@@ -171,11 +171,22 @@ namespace Incubator::Editor
         return focusSelected(app.scene(), extent);
     }
 
+    namespace
+    {
+        float safeDpiScale(float dpiScale) noexcept
+        {
+            return (std::isfinite(dpiScale) && dpiScale > 0.0f) ? dpiScale : 1.0f;
+        }
+    }  // namespace
+
     void EditorController::input(Scene::Scene& scene, std::array<float, 4>& clearColor, Render::FrameExtent extent,
                                  const App::ViewportRegion& region, Input::PointerValue windowSize,
-                                 const App::UiInput& uiInput, float dragThreshold)
+                                 const App::UiInput& uiInput, float dragThreshold, float dpiScale)
     {
         extent_ = extent;
+        const float scale = safeDpiScale(dpiScale);
+        const float gizmoScreenLength = 90.0f * scale;
+        const float gizmoPickTolerance = 8.0f * scale;
         if (fileAction_ != FileAction::None || pendingAction_ != PendingAction::None)
         {
             orbit_.cancel();
@@ -224,9 +235,9 @@ namespace Incubator::Editor
                 if (!cameraGesture && !uiInput.captureMouse)
                 {
                     const auto gizmo =
-                        projectGizmo(scene, selectedEntities(), selected(), gizmoMode_, extent, region, 90.0f,
-                                     gizmoSpace_);
-                    hoveredGizmoAxis_ = pickGizmoAxis(cursorScreenPos, gizmo);
+                        projectGizmo(scene, selectedEntities(), selected(), gizmoMode_, extent, region,
+                                     gizmoScreenLength, gizmoSpace_);
+                    hoveredGizmoAxis_ = pickGizmoAxis(cursorScreenPos, gizmo, gizmoPickTolerance);
                 }
                 else
                 {
@@ -241,8 +252,9 @@ namespace Incubator::Editor
             (!marqueeDrag_ || !marqueeDrag_->active))
         {
             const auto gizmo =
-                projectGizmo(scene, selectedEntities(), selected(), gizmoMode_, extent, region, 90.0f, gizmoSpace_);
-            hoveredGizmoAxis_ = pickGizmoAxis(cursorScreenPos, gizmo);
+                projectGizmo(scene, selectedEntities(), selected(), gizmoMode_, extent, region, gizmoScreenLength,
+                             gizmoSpace_);
+            hoveredGizmoAxis_ = pickGizmoAxis(cursorScreenPos, gizmo, gizmoPickTolerance);
         }
         else
         {
@@ -255,7 +267,8 @@ namespace Incubator::Editor
             if (hoveredGizmoAxis_ != GizmoAxis::None)
             {
                 auto drag = beginSelectionGizmoDrag(scene, selectedEntities(), selected(), gizmoMode_,
-                                                    hoveredGizmoAxis_, extent, region, cursorScreenPos, gizmoSpace_);
+                                                    hoveredGizmoAxis_, extent, region, cursorScreenPos, gizmoSpace_,
+                                                    gizmoScreenLength);
                 if (drag.active)
                 {
                     commitPanelTransactions(scene, clearColor);
@@ -366,7 +379,7 @@ namespace Incubator::Editor
         int height = 0;
         app.window().getWindowSize(width, height);
         input(app.scene(), app.clearColor(), extent, app.viewportRegion(), {double(width), double(height)}, uiInput,
-              dragThreshold);
+              dragThreshold, app.window().getContentScale());
     }
 
     void EditorController::resetCamera(Scene::Scene& scene)
@@ -432,7 +445,7 @@ namespace Incubator::Editor
     }
 
     ViewportOverlay EditorController::buildViewportOverlay(const Scene::Scene& scene, Render::FrameExtent extent,
-                                                           const App::ViewportRegion& region) const
+                                                           const App::ViewportRegion& region, float dpiScale) const
     {
         ViewportOverlay overlay;
         overlay.clipMin = {static_cast<float>(region.origin.x), static_cast<float>(region.origin.y)};
@@ -441,15 +454,14 @@ namespace Incubator::Editor
         if (extent.width && extent.height && region.size.x > 0 && region.size.y > 0)
             overlay.marqueeRect = marqueeRect(region);
 
-        const auto boxSegments = projectSelectionBoxes(scene, selectedEntities(), extent, region);
-        const auto gizmo = projectGizmo(scene, selectedEntities(), selected(), gizmoMode_, extent, region, 90.0f,
-                                        gizmoSpace_);
-        if (boxSegments.empty() && gizmo.segments.empty())
+        const float scale = safeDpiScale(dpiScale);
+        const auto gizmo = projectGizmo(scene, selectedEntities(), selected(), gizmoMode_, extent, region,
+                                        90.0f * scale, gizmoSpace_);
+        if (gizmo.segments.empty())
             return overlay;
 
-        constexpr OverlayColor kBoxColor{255, 200, 64, 255};
         constexpr OverlayColor kHighlightColor{255, 240, 100, 255};
-        constexpr OverlayColor kTrackballViewColor{235, 240, 250, 240};
+        constexpr OverlayColor kTrackballViewColor{235, 240, 250, 220};
         const GizmoAxis highlightedAxis = gizmoDrag_.active ? gizmoDrag_.axis : hoveredGizmoAxis_;
         const auto axisDefaultColor = [](GizmoAxis axis) -> OverlayColor {
             switch (axis)
@@ -457,16 +469,14 @@ namespace Incubator::Editor
                 case GizmoAxis::X: return {230, 70, 70, 255};
                 case GizmoAxis::Y: return {70, 210, 90, 255};
                 case GizmoAxis::Z: return {70, 140, 245, 255};
-                case GizmoAxis::View: return {185, 195, 210, 200};
+                case GizmoAxis::View: return {185, 195, 210, 88};
                 case GizmoAxis::Trackball:
                 case GizmoAxis::None: break;
             }
             return {255, 255, 255, 255};
         };
 
-        overlay.lines.reserve(boxSegments.size() + gizmo.segments.size());
-        for (const auto& segment : boxSegments)
-            overlay.lines.push_back({segment, kBoxColor, 2.0f});
+        overlay.lines.reserve(gizmo.segments.size());
         for (const bool drawHighlighted : {false, true})
         {
             for (const auto& gizmoSegment : gizmo.segments)
@@ -475,12 +485,21 @@ namespace Incubator::Editor
                     gizmoSegment.axis != GizmoAxis::None && gizmoSegment.axis == highlightedAxis;
                 if (highlighted != drawHighlighted)
                     continue;
+                const bool isViewRing = gizmoSegment.axis == GizmoAxis::View;
+                const bool isTrackballHint =
+                    !highlighted && isViewRing && highlightedAxis == GizmoAxis::Trackball;
                 OverlayColor color = highlighted ? kHighlightColor : axisDefaultColor(gizmoSegment.axis);
-                float thickness = highlighted ? 3.5f : 2.5f;
-                if (!highlighted && gizmoSegment.axis == GizmoAxis::View && highlightedAxis == GizmoAxis::Trackball)
+                float thickness = (highlighted ? 3.5f : (isViewRing ? 1.3f : 2.2f)) * scale;
+                if (isTrackballHint)
                 {
                     color = kTrackballViewColor;
-                    thickness = 3.0f;
+                    thickness = 2.4f * scale;
+                }
+                else if (gizmoDrag_.active && !highlighted)
+                {
+                    // 拖拽期间淡化非活跃轴，聚焦当前旋转/平移方向。
+                    color.a = static_cast<uint8_t>(color.a / 4);
+                    thickness = (isViewRing ? 1.0f : 1.5f) * scale;
                 }
                 overlay.lines.push_back({gizmoSegment.segment, color, thickness});
             }
@@ -490,7 +509,8 @@ namespace Incubator::Editor
 
     ViewportOverlay EditorController::buildViewportOverlay(EditorApp& app) const
     {
-        return buildViewportOverlay(app.scene(), app.sceneExtent(), app.viewportRegion());
+        return buildViewportOverlay(app.scene(), app.sceneExtent(), app.viewportRegion(),
+                                    app.window().getContentScale());
     }
 
     void EditorController::cancelGizmoDrag(Scene::Scene& scene, std::array<float, 4>& clearColor)
