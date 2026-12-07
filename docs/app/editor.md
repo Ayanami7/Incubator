@@ -94,7 +94,7 @@ Set-Location build
   > **构建副本提示**：从 `build/` 运行时，相对路径打开/保存的是部署副本；需长期入库的场景应显式保存回仓库 `assets/scenes/` 并配置部署规则。
 - **未保存保护**：文档存在未保存改动（标题栏与状态栏显示 `*`）时，触发 `Open`、`Clear scene`、`Exit` 或关闭窗口会弹出三态确认窗（`Save` / `Discard` / `Cancel`）。
 - **快捷键**：`Ctrl+Z`（撤销）、`Ctrl+Y` / `Ctrl+Shift+Z`（重做，上限 64 步，回到已保存修订号自动清除脏标记）、`Ctrl+S`（保存）、`Ctrl+D`（复制）、`Delete`（删除）、`F`（仅在存在有效选中包围盒时聚焦选中；无选中时不重置相机，需重置时使用工具条 `Reset view` 恢复 `(0,0,6)`）、`W`/`E`/`R`/`X`（Gizmo 模式与坐标系）。文本输入、弹窗与活跃拖拽期间自动屏蔽单键快捷键。
-- **视口诊断与截图**：视口 `Display` 菜单提供 `Grid`、`Selection bounds`、`Light gizmos`、`Wireframe`、`Shadow bounds` 预览开关，顶层只读展示 `CPU frame`、`GPU viewport`、`Scene draws`、`Shadow draws` 与 `GPU memory` 汇总，并在嵌套子菜单 `Pass timings`（8 个离屏 Pass 细分耗时，未执行项显示 `Off`）与 `GPU memory`（网格、纹理、离屏目标、统一/杂项缓冲分类占用、总计及可选设备本地堆预算）中呈现详细诊断信息。`File → Export Screenshot...` 调用 `Renderer::captureLastSceneViewport()` 将最近完成的离屏图像（含后处理与选中轮廓、不含 ImGui UI）导出为标准 PNG。
+- **视口诊断与截图**：视口 `Display` 菜单提供 `Grid`、`Selection bounds`、`Light gizmos`、`Wireframe`、`Shadow bounds`、`Stats overlay`（默认关闭，开启后在视口右上角以半透明鼠标穿透浮窗实时展示 0.25s 平滑 CPU/FPS、GPU 耗时、绘制数、8 个 Pass 细分与显存分类）预览开关，顶层只读展示 `CPU frame`、`GPU viewport`、`Scene draws`、`Shadow draws` 与 `GPU memory` 汇总，并在嵌套子菜单 `Pass timings`（8 个离屏 Pass 细分耗时，未执行项显示 `Off`）与 `GPU memory`（网格、纹理、离屏目标、统一/杂项缓冲分类占用、总计及可选设备本地堆预算）中呈现详细诊断信息。`File → Export Screenshot...` 调用 `Renderer::captureLastSceneViewport()` 将最近完成的离屏图像（含后处理与选中轮廓、不含 ImGui UI）导出为标准 PNG。
 
 ---
 

@@ -224,8 +224,10 @@ namespace Incubator::Editor
             controller_.save(app);
         if (confirm)
             controller_.confirmFileAction(app);
+        updateSmoothedFrameStats(app.lastFrameTime().deltaSeconds());
         handleShortcuts(app);
         drawSelectionOverlay(app);
+        drawStatsOverlay(app);
     }
 
     void EditorScene::handleShortcuts(Editor::EditorApp& app)
@@ -291,6 +293,136 @@ namespace Incubator::Editor
                               rect->borderThickness);
         }
         drawList->PopClipRect();
+    }
+
+    namespace
+    {
+        double bytesToMb(uint64_t bytes) noexcept
+        {
+            return static_cast<double>(bytes) / (1024.0 * 1024.0);
+        }
+
+        std::string formatMemorySize(uint64_t bytes)
+        {
+            if (bytes < 1024u * 1024u)
+                return fmt::format("{:.1f} KB", static_cast<double>(bytes) / 1024.0);
+            return fmt::format("{:.2f} MB", bytesToMb(bytes));
+        }
+    }  // namespace
+
+    void EditorScene::updateSmoothedFrameStats(double deltaSeconds) noexcept
+    {
+        if (!std::isfinite(deltaSeconds) || deltaSeconds <= 0.0 || deltaSeconds > 1.0)
+            return;
+        if (displayedCpuMs_ <= 0.0)
+        {
+            displayedCpuMs_ = deltaSeconds * 1000.0;
+            displayedFps_ = 1.0 / deltaSeconds;
+        }
+        statsAccumSeconds_ += deltaSeconds;
+        ++statsAccumFrames_;
+        if (statsAccumSeconds_ >= 0.25 && statsAccumFrames_ > 0)
+        {
+            displayedCpuMs_ = (statsAccumSeconds_ / static_cast<double>(statsAccumFrames_)) * 1000.0;
+            displayedFps_ = static_cast<double>(statsAccumFrames_) / statsAccumSeconds_;
+            statsAccumSeconds_ = 0.0;
+            statsAccumFrames_ = 0;
+        }
+    }
+
+    void EditorScene::drawStatsOverlay(Editor::EditorApp& app) const
+    {
+        if (!showStatsOverlay_ || !viewportOpen_)
+            return;
+        const auto& region = app.viewportRegion();
+        if (!app.sceneDrawList() || !std::isfinite(region.origin.x) || !std::isfinite(region.origin.y) ||
+            !std::isfinite(region.size.x) || !std::isfinite(region.size.y) || region.size.x <= 1.0 ||
+            region.size.y <= 1.0)
+            return;
+
+        const float rawScale = app.window().getContentScale();
+        const float scale = (std::isfinite(rawScale) && rawScale > 0.0f) ? rawScale : 1.0f;
+        const float padding = 8.0f * scale;
+        const float maxWidth = std::max(1.0f, static_cast<float>(region.size.x) - 2.0f * padding);
+        const float maxHeight = std::max(1.0f, static_cast<float>(region.size.y) - 2.0f * padding);
+        const ImVec2 anchor(static_cast<float>(region.origin.x + region.size.x) - padding,
+                            static_cast<float>(region.origin.y) + padding);
+
+        ImGui::SetNextWindowPos(anchor, ImGuiCond_Always, ImVec2(1.0f, 0.0f));
+        ImGui::SetNextWindowSizeConstraints(ImVec2(0.0f, 0.0f), ImVec2(maxWidth, maxHeight));
+        ImGui::SetNextWindowBgAlpha(0.72f);
+        constexpr ImGuiWindowFlags kOverlayFlags =
+            ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoSavedSettings |
+            ImGuiWindowFlags_NoFocusOnAppearing | ImGuiWindowFlags_NoNav | ImGuiWindowFlags_NoMove |
+            ImGuiWindowFlags_NoDocking | ImGuiWindowFlags_NoInputs | ImGuiWindowFlags_NoScrollbar;
+        if (!ImGui::Begin("##viewport-stats-overlay", nullptr, kOverlayFlags))
+        {
+            ImGui::End();
+            return;
+        }
+
+        const auto stats = app.viewportStats();
+        const auto memStats = app.gpuMemoryStats();
+        const double dt = app.lastFrameTime().deltaSeconds();
+        const double cpuMs = displayedCpuMs_ > 0.0 ? displayedCpuMs_ : dt * 1000.0;
+        const double fps = displayedFps_ > 0.0 ? displayedFps_ : (dt > 0.0 ? 1.0 / dt : 0.0);
+        ImGui::Text("CPU: %.2f ms (%.0f FPS)", cpuMs, fps);
+        if (!stats.gpuTimestampAvailable)
+            ImGui::TextUnformatted("GPU: Unavailable");
+        else if (!stats.gpuTimeMs)
+            ImGui::TextUnformatted("GPU: --");
+        else
+            ImGui::Text("GPU: %.2f ms", *stats.gpuTimeMs);
+
+        if (stats.hasCompletedSample)
+            ImGui::Text("Draws: %u scene / %u shadow", stats.sceneDrawCount, stats.shadowDrawCount);
+        else
+            ImGui::TextUnformatted("Draws: --");
+
+        ImGui::Text("VRAM: %.1f MB", bytesToMb(memStats.totalAllocatedBytes));
+
+        // 按实际行高动态判断视口高度是否足以展开 Pass 细分与显存分类；小视口仅保留核心 4 行。
+        const float detailMinHeight =
+            ImGui::GetTextLineHeightWithSpacing() * 19.0f + ImGui::GetStyle().WindowPadding.y * 2.0f;
+        if (maxHeight >= detailMinHeight && maxWidth >= 200.0f * scale)
+        {
+            ImGui::Separator();
+            if (!stats.gpuTimestampAvailable)
+            {
+                ImGui::TextColored(EditorTheme::mutedTextColor(), "Pass timings: Unavailable");
+            }
+            else
+            {
+                const auto drawPass = [&](const char* label, const std::optional<double>& ms) {
+                    if (!stats.hasCompletedSample)
+                        ImGui::TextColored(EditorTheme::mutedTextColor(), "%s: --", label);
+                    else if (ms.has_value())
+                        ImGui::Text("%s: %.2f ms", label, *ms);
+                    else
+                        ImGui::TextColored(EditorTheme::mutedTextColor(), "%s: Off", label);
+                };
+                drawPass("Dir shadow", stats.passTimings.directionalShadowMs);
+                drawPass("Spot shadow", stats.passTimings.spotShadowMs);
+                drawPass("Scene main", stats.passTimings.sceneMainMs);
+                drawPass("Outline", stats.passTimings.outlineMs);
+                drawPass("SSAO", stats.passTimings.ssaoMs);
+                drawPass("Bloom", stats.passTimings.bloomMs);
+                drawPass("Display", stats.passTimings.displayMs);
+                drawPass("FXAA", stats.passTimings.fxaaMs);
+            }
+
+            ImGui::Separator();
+            ImGui::Text("Meshes (%u): %s", memStats.meshCount, formatMemorySize(memStats.meshBytes).c_str());
+            ImGui::Text("Textures (%u): %s", memStats.textureCount, formatMemorySize(memStats.textureBytes).c_str());
+            ImGui::Text("Targets: %s", formatMemorySize(memStats.renderTargetBytes).c_str());
+            ImGui::Text("Uniform/Misc: %s", formatMemorySize(memStats.uniformAndMiscBytes).c_str());
+            if (memStats.deviceUsageBytes.has_value() && memStats.deviceBudgetBytes.has_value())
+            {
+                ImGui::Text("Device heap: %.1f / %.1f MB", bytesToMb(*memStats.deviceUsageBytes),
+                            bytesToMb(*memStats.deviceBudgetBytes));
+            }
+        }
+        ImGui::End();
     }
 
     void EditorScene::menu(Editor::EditorApp& app)
@@ -558,15 +690,10 @@ namespace Incubator::Editor
             ImGui::MenuItem("Light gizmos", nullptr, &debugOptions_.showLightGizmos);
             ImGui::MenuItem("Shadow bounds", nullptr, &debugOptions_.showShadowBounds);
             ImGui::MenuItem("Wireframe", nullptr, &app.wireframeEnabled(), app.renderer().wireframeSupported());
+            ImGui::MenuItem("Stats overlay", nullptr, &showStatsOverlay_);
             ImGui::Separator();
             const auto stats = app.viewportStats();
             const auto memStats = app.gpuMemoryStats();
-            const auto toMb = [](uint64_t bytes) { return static_cast<double>(bytes) / (1024.0 * 1024.0); };
-            const auto formatMemorySize = [&](uint64_t bytes) {
-                if (bytes < 1024u * 1024u)
-                    return fmt::format("{:.1f} KB", static_cast<double>(bytes) / 1024.0);
-                return fmt::format("{:.2f} MB", toMb(bytes));
-            };
             ImGui::Text("CPU frame: %.2f ms", app.lastFrameTime().deltaSeconds() * 1000.0);
             if (!stats.gpuTimestampAvailable)
                 ImGui::TextUnformatted("GPU viewport: Unavailable");
@@ -584,7 +711,7 @@ namespace Incubator::Editor
                 ImGui::TextUnformatted("Scene draws: --");
                 ImGui::TextUnformatted("Shadow draws: --");
             }
-            ImGui::Text("GPU memory: %.1f MB", toMb(memStats.totalAllocatedBytes));
+            ImGui::Text("GPU memory: %.1f MB", bytesToMb(memStats.totalAllocatedBytes));
             if (ImGui::BeginMenu("Pass timings"))
             {
                 if (!stats.gpuTimestampAvailable)
@@ -623,8 +750,8 @@ namespace Incubator::Editor
                 ImGui::Text("Total: %s", formatMemorySize(memStats.totalAllocatedBytes).c_str());
                 if (memStats.deviceUsageBytes.has_value() && memStats.deviceBudgetBytes.has_value())
                 {
-                    ImGui::Text("Device heap: %.1f / %.1f MB", toMb(*memStats.deviceUsageBytes),
-                                toMb(*memStats.deviceBudgetBytes));
+                    ImGui::Text("Device heap: %.1f / %.1f MB", bytesToMb(*memStats.deviceUsageBytes),
+                                bytesToMb(*memStats.deviceBudgetBytes));
                 }
                 else
                 {

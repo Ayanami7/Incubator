@@ -1721,6 +1721,31 @@ namespace
                              {
                                  auto* sub = popups.back().Window;
                                  EXPECT_LE(sub->Pos.y + sub->Size.y, 720.0f);
+                                 ImGui::ClosePopupToLevel(1, true);
+                                 ++step;
+                             }
+                             break;
+                         case 4:
+                             if (popups.size() == 1 && popups.back().Window && !popups.back().Window->Hidden)
+                             {
+                                 EXPECT_FALSE(editor.statsOverlayVisible());
+                                 ImGui::ActivateItemByID(ImHashStr("", 0, popups.back().Window->GetID("Stats overlay")));
+                                 ++step;
+                             }
+                             break;
+                         case 5:
+                             if (auto* overlayWin = ImGui::FindWindowByName("##viewport-stats-overlay");
+                                 overlayWin && !overlayWin->Hidden && overlayWin->Size.x > 0.0f &&
+                                 overlayWin->Size.y > 0.0f)
+                             {
+                                 EXPECT_TRUE(editor.statsOverlayVisible());
+                                 const auto& reg = app.viewportRegion();
+                                 EXPECT_GE(overlayWin->Pos.x, static_cast<float>(reg.origin.x));
+                                 EXPECT_GE(overlayWin->Pos.y, static_cast<float>(reg.origin.y));
+                                 EXPECT_LE(overlayWin->Pos.x + overlayWin->Size.x,
+                                           static_cast<float>(reg.origin.x + reg.size.x) + 1.0f);
+                                 EXPECT_LE(overlayWin->Pos.y + overlayWin->Size.y,
+                                           static_cast<float>(reg.origin.y + reg.size.y) + 1.0f);
                                  EXPECT_FALSE(editor.controller().isDirty());
                                  EXPECT_FALSE(editor.controller().canUndo());
                                  verified = true;

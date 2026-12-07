@@ -52,6 +52,12 @@ namespace Incubator::Editor
             return debugOptions_;
         }
 
+        /// @brief 返回当前会话视口右上角性能悬浮卡片开关状态（不进入场景持久化）。
+        bool statsOverlayVisible() const noexcept
+        {
+            return showStatsOverlay_;
+        }
+
         /// @brief 同步回读最近一帧离屏视口图像并导出为 PNG 文件；无可用视口或写入失败返回 false。
         bool exportScreenshot(Editor::EditorApp& app, const std::filesystem::path& path);
         /// @brief 通过文件保存框选取路径并导出视口 PNG 截图。
@@ -63,6 +69,8 @@ namespace Incubator::Editor
         void handleShortcuts(Editor::EditorApp& app);
 
         void drawSelectionOverlay(Editor::EditorApp& app) const;
+        void updateSmoothedFrameStats(double deltaSeconds) noexcept;
+        void drawStatsOverlay(Editor::EditorApp& app) const;
 
         void assets(Editor::EditorApp& app);
 
@@ -94,6 +102,11 @@ namespace Incubator::Editor
         ExternalModelPicker pickExternalModel_;
         ScreenshotPathPicker pickScreenshotPath_;
         ViewportDebugOptions debugOptions_{};
+        bool showStatsOverlay_ = false;
+        double statsAccumSeconds_ = 0.0;
+        uint32_t statsAccumFrames_ = 0;
+        double displayedCpuMs_ = 0.0;
+        double displayedFps_ = 0.0;
         Workspace workspace_;
         std::unordered_set<uint64_t> collapsedEntities_;
         bool viewportOpen_ = true;
