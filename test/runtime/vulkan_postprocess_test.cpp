@@ -1,3 +1,4 @@
+#include "runtime/core/math/frustum.h"
 #include "vulkan_review_fixture.h"
 
 namespace
@@ -2187,8 +2188,11 @@ namespace
                 const auto stats = renderer.lastViewportStats();
                 EXPECT_TRUE(stats.hasCompletedSample);
                 EXPECT_EQ(stats.sceneDrawCount, ENTITY_COUNT);
+                EXPECT_EQ(stats.sceneDrawCallCount, 1u);
                 EXPECT_GT(stats.shadowDrawCount, 0u);
                 EXPECT_LT(stats.shadowDrawCount, ENTITY_COUNT * csmSettings.cascadeCount);
+                EXPECT_GT(stats.shadowDrawCallCount, 0u);
+                EXPECT_LT(stats.shadowDrawCallCount, stats.shadowDrawCount);
 
                 if (stats.gpuTimestampAvailable)
                 {
@@ -2233,22 +2237,237 @@ namespace
             EXPECT_EQ(memStats.totalAllocatedBytes, memStats.meshBytes + memStats.textureBytes +
                                                         memStats.renderTargetBytes + memStats.uniformAndMiscBytes);
 
+            const auto finalStats = renderer.lastViewportStats();
             const double avgCpuMs = sumCpuMs / SAMPLE_FRAMES;
             const double denom = gpuSamples > 0 ? static_cast<double>(gpuSamples) : 1.0;
             const auto summaryLine = fmt::format(
                 "MultiEntityBenchmark(256 entities, 1280x720, CSM3+SSAO+Bloom+FXAA, Debug+Validation): "
                 "cpuSubmitMs={:.3f}, gpuMs={:.3f}, dirShadowMs={:.3f}, sceneMainMs={:.3f}, ssaoMs={:.3f}, "
-                "bloomMs={:.3f}, displayMs={:.3f}, fxaaMs={:.3f}, sceneDraws={}, shadowDraws={}, "
-                "meshCount={}, meshBytes={}, textureBytes={}, renderTargetBytes={}, uniformMiscBytes={}, totalBytes={}",
+                "bloomMs={:.3f}, displayMs={:.3f}, fxaaMs={:.3f}, sceneDraws={}, sceneDrawCalls={}, shadowDraws={}, "
+                "shadowDrawCalls={}, meshCount={}, meshBytes={}, textureBytes={}, renderTargetBytes={}, "
+                "uniformMiscBytes={}, totalBytes={}",
                 avgCpuMs, sumGpuMs / denom, sumDirShadowMs / denom, sumSceneMainMs / denom, sumSsaoMs / denom,
-                sumBloomMs / denom, sumDisplayMs / denom, sumFxaaMs / denom, ENTITY_COUNT,
-                ENTITY_COUNT * csmSettings.cascadeCount, memStats.meshCount, memStats.meshBytes, memStats.textureBytes,
-                memStats.renderTargetBytes, memStats.uniformAndMiscBytes, memStats.totalAllocatedBytes);
+                sumBloomMs / denom, sumDisplayMs / denom, sumFxaaMs / denom, finalStats.sceneDrawCount,
+                finalStats.sceneDrawCallCount, finalStats.shadowDrawCount, finalStats.shadowDrawCallCount,
+                memStats.meshCount, memStats.meshBytes, memStats.textureBytes, memStats.renderTargetBytes,
+                memStats.uniformAndMiscBytes, memStats.totalAllocatedBytes);
             std::cout << summaryLine << std::endl;
 
             const auto reviewDir = Utils::Utf8::toFsPath(RUNTIME_TEST_ASSET_DIR).parent_path().parent_path() / "review";
             std::filesystem::create_directories(reviewDir);
             std::ofstream reportFile(reviewDir / "multi-entity-benchmark.txt");
+            reportFile << summaryLine << '\n';
+        }
+        expectCleanValidation();
+    }
+
+    TEST_F(VulkanPostprocessTest, LargeScaleCullingAndInstancingBenchmarkStats)
+    {
+        auto window = createWindow();
+        SceneAssets assets;
+        {
+            Renderer renderer(*window, RendererValidationMode::Required);
+            const auto shader = [](const char* path) {
+                return Resource::ResourceManager::instance().hold<Resource::ShaderResource>(
+                    Resource::ResourceType::SHADER, path);
+            };
+            const auto shadowVert = shader("shaders/shadow.vert.spv");
+            const auto ssaoFrag = shader("shaders/ssao.frag.spv");
+            const auto ssaoBlurFrag = shader("shaders/ssao_blur.frag.spv");
+            const auto bloomPrefilter = shader("shaders/bloom_prefilter.frag.spv");
+            const auto bloomDown = shader("shaders/bloom_downsample.frag.spv");
+            const auto bloomUp = shader("shaders/bloom_upsample.frag.spv");
+            const auto fxaaFrag = shader("shaders/fxaa.frag.spv");
+            ASSERT_TRUE(shadowVert && ssaoFrag && ssaoBlurFrag && bloomPrefilter && bloomDown && bloomUp && fxaaFrag);
+
+            renderer.prepareSceneResources(*assets.vertex, *assets.fragment);
+            renderer.prepareDisplayResources(*assets.displayVertex, *assets.displayFragment);
+            renderer.prepareShadowResources(*shadowVert.get<Resource::ShaderResource>());
+            renderer.prepareSsaoResources(*ssaoFrag.get<Resource::ShaderResource>(),
+                                          *ssaoBlurFrag.get<Resource::ShaderResource>());
+            renderer.prepareBloomResources(*bloomPrefilter.get<Resource::ShaderResource>(),
+                                           *bloomDown.get<Resource::ShaderResource>(),
+                                           *bloomUp.get<Resource::ShaderResource>());
+            renderer.prepareFxaaResources(*fxaaFrag.get<Resource::ShaderResource>());
+
+            auto sharedGroup = renderer.createResources();
+            const auto planeData = Demo::makePlaneMesh();
+            Math::Aabb localBounds{glm::vec3(planeData.vertices[0].position[0], planeData.vertices[0].position[1],
+                                             planeData.vertices[0].position[2]),
+                                   glm::vec3(planeData.vertices[0].position[0], planeData.vertices[0].position[1],
+                                             planeData.vertices[0].position[2])};
+            for (const auto& v : planeData.vertices)
+                localBounds.include({v.position[0], v.position[1], v.position[2]});
+
+            const auto sharedMesh = renderer.createMesh(sharedGroup, planeData.vertices, planeData.indices);
+            const std::vector<uint8_t> texPixels(64u * 64u * 4u, 220u);
+            const auto sharedTex = renderer.createTexture(
+                sharedGroup, Resource::TextureResource(Resource::ResourceId{}, 64u, 64u, texPixels));
+            MaterialDesc matDesc{sharedTex, {0.80f, 0.84f, 0.88f}};
+            matDesc.shading = ShadingMode::Lambert;
+            const auto sharedMat = renderer.createMaterial(sharedGroup, matDesc);
+            releaseCpuAssets(assets);
+
+            const auto baseStats = renderer.memoryStats();
+            const uint64_t expectedMeshBytes = baseStats.meshBytes;
+            const uint64_t expectedTextureBytes = baseStats.textureBytes;
+
+            // 构建 1024 个共享模型实体：24x24 (576) 位于前方主相机与 CSM 覆盖区，其余 448 位于相机后方及远侧（主视锥与阴影级联外）。
+            constexpr uint32_t IN_GRID = 24u;
+            constexpr uint32_t IN_COUNT = IN_GRID * IN_GRID;
+            constexpr uint32_t OUT_COUNT = 1024u - IN_COUNT;
+            constexpr uint32_t TOTAL_COUNT = IN_COUNT + OUT_COUNT;
+
+            std::vector<DrawItem> allEntities;
+            allEntities.reserve(TOTAL_COUNT);
+            for (uint32_t r = 0; r < IN_GRID; ++r)
+            {
+                for (uint32_t c = 0; c < IN_GRID; ++c)
+                {
+                    const float x = (static_cast<float>(c) - 11.5f) * 1.4f;
+                    const float z = -static_cast<float>(r) * 1.4f;
+                    const glm::mat4 model =
+                        glm::translate(glm::mat4(1.0f), {x, 0.0f, z}) * glm::scale(glm::mat4(1.0f), glm::vec3(0.6f));
+                    allEntities.push_back({sharedMesh, sharedMat, model});
+                }
+            }
+            for (uint32_t i = 0; i < OUT_COUNT; ++i)
+            {
+                const float x = (static_cast<float>(i % 16u) - 7.5f) * 2.0f + (i % 2u == 0u ? 180.0f : -180.0f);
+                const float z = 40.0f + static_cast<float>(i / 16u) * 2.0f;
+                const glm::mat4 model =
+                    glm::translate(glm::mat4(1.0f), {x, 0.0f, z}) * glm::scale(glm::mat4(1.0f), glm::vec3(0.6f));
+                allEntities.push_back({sharedMesh, sharedMat, model});
+            }
+
+            constexpr FrameExtent BENCH_EXTENT{1280, 720};
+            glm::mat4 proj = glm::perspectiveRH_ZO(
+                glm::radians(55.0f), static_cast<float>(BENCH_EXTENT.width) / static_cast<float>(BENCH_EXTENT.height),
+                0.1f, 80.0f);
+            proj[1][1] *= -1.0f;
+            const CameraMatrices cam{
+                glm::lookAtRH(glm::vec3(0.0f, 14.0f, 18.0f), glm::vec3(0.0f, 0.0f, -15.0f), glm::vec3(0.0f, 1.0f, 0.0f)),
+                proj};
+
+            const Math::Frustum cameraFrustum(cam.projection * cam.view);
+            std::vector<DrawItem> visibleMainDraws;
+            visibleMainDraws.reserve(TOTAL_COUNT);
+            for (const auto& item : allEntities)
+            {
+                const auto worldBox = localBounds.transformed(item.model);
+                if (!worldBox || cameraFrustum.intersects(*worldBox))
+                    visibleMainDraws.push_back(item);
+            }
+            ASSERT_GT(visibleMainDraws.size(), 0u);
+            ASSERT_LT(visibleMainDraws.size(), TOTAL_COUNT);
+
+            ShadowSettings csmSettings;
+            csmSettings.enabled = true;
+            csmSettings.cascadeCount = 3u;
+            csmSettings.resolution = 1024u;
+            csmSettings.maxDistance = 60.0f;
+            const Math::Aabb casterBounds{{-20.0f, -1.0f, -36.0f}, {20.0f, 1.0f, 2.0f}};
+
+            // 将全部 1024 个实体作为阴影候选提交，由 Renderer 逐级联视锥直接剔除级联外投射物。
+            FrameInput input{BENCH_EXTENT, cam, visibleMainDraws};
+            input.shadowDraws = allEntities;
+            input.shadow =
+                makeCascadedShadowFrame(csmSettings, input.lighting.direction, cam, 0.1f, 80.0f, casterBounds);
+            input.display.ssaoEnabled = true;
+            input.display.bloomEnabled = true;
+
+            const auto submitBenchFrame = [&]() {
+                const auto t0 = std::chrono::steady_clock::now();
+                window->pollEvents();
+                EXPECT_TRUE(renderer.beginUiFrame().has_value());
+                const auto output = renderer.prepareSceneTarget(BENCH_EXTENT, true);
+                renderer.imgui().endFrame();
+                renderer.drawSceneTarget(output, input, {0.06f, 0.07f, 0.09f, 1.0f}, [&](void* cmd) {
+                    renderer.imgui().recordDrawData(renderer.imgui().drawData(), cmd);
+                });
+                const auto t1 = std::chrono::steady_clock::now();
+                return std::chrono::duration<double, std::milli>(t1 - t0).count();
+            };
+
+            constexpr int WARMUP_FRAMES = 2;
+            constexpr int SAMPLE_FRAMES = 5;
+            for (int i = 0; i < WARMUP_FRAMES; ++i)
+                (void)submitBenchFrame();
+            Detail::RendererReviewAccess::waitForFrames(renderer);
+
+            double sumCpuMs = 0.0;
+            double sumGpuMs = 0.0;
+            double sumDirShadowMs = 0.0;
+            double sumSceneMainMs = 0.0;
+            double sumSsaoMs = 0.0;
+            double sumBloomMs = 0.0;
+            double sumDisplayMs = 0.0;
+            double sumFxaaMs = 0.0;
+            int gpuSamples = 0;
+
+            for (int i = 0; i < SAMPLE_FRAMES; ++i)
+            {
+                sumCpuMs += submitBenchFrame();
+                Detail::RendererReviewAccess::waitForFrames(renderer);
+                const auto stats = renderer.lastViewportStats();
+                EXPECT_TRUE(stats.hasCompletedSample);
+                EXPECT_EQ(stats.sceneDrawCount, static_cast<uint32_t>(visibleMainDraws.size()));
+                EXPECT_EQ(stats.sceneDrawCallCount, 1u);
+                EXPECT_GT(stats.shadowDrawCount, 0u);
+                // 阴影逐层视锥裁剪跳过 448 个范围外投射物以及近级联外条目，实例数显著低于 IN_COUNT * cascadeCount（1728）与 TOTAL_COUNT * cascadeCount（3072）。
+                EXPECT_LE(stats.shadowDrawCount, IN_COUNT * csmSettings.cascadeCount);
+                EXPECT_LT(stats.shadowDrawCount, TOTAL_COUNT * csmSettings.cascadeCount);
+                EXPECT_GT(stats.shadowDrawCallCount, 0u);
+                EXPECT_LT(stats.shadowDrawCallCount, stats.shadowDrawCount);
+
+                if (stats.gpuTimestampAvailable)
+                {
+                    ASSERT_TRUE(stats.gpuTimeMs.has_value());
+                    sumGpuMs += *stats.gpuTimeMs;
+                    if (stats.passTimings.directionalShadowMs)
+                        sumDirShadowMs += *stats.passTimings.directionalShadowMs;
+                    if (stats.passTimings.sceneMainMs)
+                        sumSceneMainMs += *stats.passTimings.sceneMainMs;
+                    if (stats.passTimings.ssaoMs)
+                        sumSsaoMs += *stats.passTimings.ssaoMs;
+                    if (stats.passTimings.bloomMs)
+                        sumBloomMs += *stats.passTimings.bloomMs;
+                    if (stats.passTimings.displayMs)
+                        sumDisplayMs += *stats.passTimings.displayMs;
+                    if (stats.passTimings.fxaaMs)
+                        sumFxaaMs += *stats.passTimings.fxaaMs;
+                    ++gpuSamples;
+                }
+            }
+
+            const auto memStats = renderer.memoryStats();
+            EXPECT_EQ(memStats.meshCount, 1u);
+            EXPECT_EQ(memStats.textureCount, 1u);
+            EXPECT_EQ(memStats.meshBytes, expectedMeshBytes);
+            EXPECT_EQ(memStats.textureBytes, expectedTextureBytes);
+            EXPECT_GT(memStats.uniformAndMiscBytes, baseStats.uniformAndMiscBytes);
+            EXPECT_EQ(memStats.totalAllocatedBytes, memStats.meshBytes + memStats.textureBytes +
+                                                        memStats.renderTargetBytes + memStats.uniformAndMiscBytes);
+
+            const auto finalStats = renderer.lastViewportStats();
+            const double avgCpuMs = sumCpuMs / SAMPLE_FRAMES;
+            const double denom = gpuSamples > 0 ? static_cast<double>(gpuSamples) : 1.0;
+            const auto summaryLine = fmt::format(
+                "LargeScaleBenchmark(1024 entities, 1280x720, CSM3+SSAO+Bloom+FXAA, Debug+Validation): "
+                "cpuSubmitMs={:.3f}, gpuMs={:.3f}, dirShadowMs={:.3f}, sceneMainMs={:.3f}, ssaoMs={:.3f}, "
+                "bloomMs={:.3f}, displayMs={:.3f}, fxaaMs={:.3f}, visibleSceneDraws={}/{}, sceneDrawCalls={}, "
+                "culledShadowDraws={}/{}, shadowDrawCalls={}, meshCount={}, meshBytes={}, textureBytes={}, "
+                "renderTargetBytes={}, uniformMiscBytes={}, totalBytes={}",
+                avgCpuMs, sumGpuMs / denom, sumDirShadowMs / denom, sumSceneMainMs / denom, sumSsaoMs / denom,
+                sumBloomMs / denom, sumDisplayMs / denom, sumFxaaMs / denom, finalStats.sceneDrawCount, TOTAL_COUNT,
+                finalStats.sceneDrawCallCount, finalStats.shadowDrawCount, TOTAL_COUNT * csmSettings.cascadeCount,
+                finalStats.shadowDrawCallCount, memStats.meshCount, memStats.meshBytes, memStats.textureBytes,
+                memStats.renderTargetBytes, memStats.uniformAndMiscBytes, memStats.totalAllocatedBytes);
+            std::cout << summaryLine << std::endl;
+
+            const auto reviewDir = Utils::Utf8::toFsPath(RUNTIME_TEST_ASSET_DIR).parent_path().parent_path() / "review";
+            std::filesystem::create_directories(reviewDir);
+            std::ofstream reportFile(reviewDir / "multi-entity-benchmark-1024.txt");
             reportFile << summaryLine << '\n';
         }
         expectCleanValidation();

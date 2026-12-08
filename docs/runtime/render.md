@@ -79,7 +79,7 @@ resources.reset();
 
 | 属性 | 类型与字节偏移 | 校验与上传处理 |
 |---|---|---|
-| `position` | `float[3]`（偏移 0） | 位置坐标，须为有限值 |
+| `position` | `float[3]`（偏移 0） | 位置坐标，须为有限值；`createMesh` 对索引引用的有限顶点计算并缓存局部 `Math::Aabb` 供阴影视锥裁剪使用 |
 | `uv` | `float[2]`（偏移 12） | 主纹理坐标（UV0，左上原点） |
 | `normal` | `float[3]`（偏移 20） | 几何局部法线；上传时归一化非零向量，零向量保留为无可用法线；顶点阶段随物体法线矩阵变换后再次归一化 |
 | `tangent` | `float[4]`（偏移 32） | `xyz` 为局部切线、`w` 为手性（`±1`）；上传前归一化 `xyz` 并将 `w` 规范为 `±1`（退化或 `w == 0` 时四分量置零） |
@@ -173,12 +173,14 @@ resources.reset();
 [8] 交换链 UI 合成 ──► ImGui 采样 sceneImage(output) 并与界面一起提交呈现
 ```
 
-### 帧输入、显示设置与辅助结构
+### 帧输入、合批实例化、阴影裁剪与显示设置
 
+- **统一实例 SSBO 与连续多实例合批**：`DrawItem` / `FrameInput` 对外部调用方保持不变；渲染内部通过 `set = 0, binding = 6` 只读实例 SSBO（128 字节 `std430` 对齐逐物体数据，初始 256 项并随绘制总量几何扩容，占用计入 `GpuMemoryStats::uniformAndMiscBytes`）配合 `gl_InstanceIndex` 统一绘制主场景、选中轮廓、阴影与缩略图。提交录制前对主场景不透明/Mask 项与阴影项按状态稳定排序并消除冗余绑定，将连续同状态且实例偏移相邻的绘制自动合并为单次多实例 `vkCmdDrawIndexed`；`Blend` 半透明项严格保留从远到近深度提交顺序（仅合并相邻同状态项）。
+- **阴影逐层视锥裁剪**：录制方向光每个级联与每盏聚光灯阴影层时，分别以该层对应的 `viewProjection` 构造 `Math::Frustum` 并用 `Mesh` 局部 `Math::Aabb` 派生的世界包围盒剔除视锥外投射物（不可用或非有限时保守保留）。
 - **`DebugLine`**（`frame_input.h`）：`start`、`end`、`color`（有限且各分量 `>= 0` 的线性 RGB，允许 HDR `> 1`）、`alpha`。
 - **`FrameInput`**（`frame_input.h`）：包含 `extent`、`camera`、借用的 `draws` / `shadowDraws` / `debugLines` / `outlineDraws` `std::span`、`lighting`、可选 `shadow`、`display`、`iblEnabled`、`outlineColor`（sRGB RGBA）、`spotShadowResolution`、`spotShadowDepthBias`、`spotShadowNormalBias` 以及 `wireframe`。
 - **`DisplaySettings`**（`display.h`）：`toneMapping`（`Off` / `Reinhard` / `AcesFilmic`）、`exposureEv`（`[-8, +8]`）、`skyboxEnabled`、`bloomEnabled`、`bloomThreshold`（`>= 0`）、`bloomIntensity`（`[0, 4]`）、`ssaoEnabled`、`ssaoRadius`（`[0.05, 5]`）、`ssaoBias`（`[0, 0.5]`）、`ssaoIntensity`（`[0, 4]`）。
-- **`ViewportStats` 与 `ViewportPassTimings`**（`renderer.h`）：由 `lastViewportStats()` 非等待读取最近一次已完成视口帧统计样本，包含 `hasCompletedSample`、`gpuTimestampAvailable`、`gpuTimeMs`、`passTimings`（覆盖 `directionalShadowMs`、`spotShadowMs`、`sceneMainMs`、`outlineMs`、`ssaoMs`、`bloomMs`、`displayMs`、`fxaaMs` 共 8 个离屏 Pass；当帧未执行或队列不支持时间戳时严格为 `std::nullopt`）、`sceneDrawCount`、`shadowDrawCount`。
+- **`ViewportStats` 与 `ViewportPassTimings`**（`renderer.h`）：由 `lastViewportStats()` 非等待读取最近一次已完成视口帧统计样本，包含 `hasCompletedSample`、`gpuTimestampAvailable`、`gpuTimeMs`、`passTimings`（覆盖 `directionalShadowMs`、`spotShadowMs`、`sceneMainMs`、`outlineMs`、`ssaoMs`、`bloomMs`、`displayMs`、`fxaaMs` 共 8 个离屏 Pass；当帧未执行或队列不支持时间戳时严格为 `std::nullopt`）、实例计数 `sceneDrawCount` / `shadowDrawCount` 以及实际录制的 `vkCmdDrawIndexed` 批次数 `sceneDrawCallCount` / `shadowDrawCallCount`。
 - **`GpuMemoryStats` 与 `memoryStats()`**（`renderer.h`）：由 `Renderer::memoryStats()` 实时汇总当前存活 GPU 资源的实际分配字节数与对象计数（`meshBytes`/`meshCount`、`textureBytes`/`textureCount`、`renderTargetBytes`、`uniformAndMiscBytes` 及四类之和 `totalAllocatedBytes`），支持 `VK_EXT_memory_budget` 时同步返回 `deviceUsageBytes` 与 `deviceBudgetBytes`。
 - **`CapturedViewportImage`**（`renderer.h`）：由 `captureLastSceneViewport()` 同步等待并回读最近一次成功提交的离屏视口最终 `RGBA8` 图像（`extent` + `rgba8`），无输出时返回 `std::nullopt`。
 

@@ -121,7 +121,7 @@ const Incubator::Scene::Frustum frustum(matrices);
 const bool visible = frustum.intersects(worldBounds);
 ```
 
-`Frustum` 直接从最终 `projection * view`（设为行向量 `r0`–`r3`）按零到一深度约定提取六个朝内归一化平面：
+`Scene::Frustum` 委托 `Core::Math::Frustum`（`src/runtime/core/math/frustum.h`），直接从最终 `projection * view`（设为行向量 `r0`–`r3`）按零到一深度约定提取六个朝内归一化平面：
 
 | 平面 | 平面方程系数 |
 |---|---|
@@ -213,14 +213,14 @@ std::optional<SceneFrame> extractSceneFrame(
 ### 提取与借用规则
 
 1. **主场景绘制列表（`draws`）**：
-   - 遍历可见且绑定模型的实体，开启 `frustumCulling` 时按实体世界 `Math::Aabb` 执行视锥裁剪。
+   - 遍历可见且绑定模型的实体，开启 `frustumCulling` 且 `model->bounds()` 有效时，先执行实体级世界 `Math::Aabb` 视锥裁剪；对于含多个绘制项（`draws().size() > 1`）且子网格 `drawBounds()` 有效的模型，进一步逐子网格执行主相机视锥裁剪，剔除完全位于视锥外的子网格（整模边界缺失或子网格边界不可用时保守保留全部对应绘制项）。
    - 展开 `entityWorldMatrix * cachedDraw.model` 并应用实体槽位材质覆盖。
    - 按 **`Opaque → Mask → Blend`** 分段排序输出；其中 `Blend` 段按绘制项世界包围盒中心（不可用时取世界平移位置）变换至视图空间深度，执行从远到近的稳定排序。
 2. **阴影投射列表（`shadowDraws`）**：
-   - 启用方向光阴影或场景中存在有效投影聚光灯时，在主相机视锥裁剪之前遍历全部可见且有模型的实体，收集所有 **`Opaque` 与 `Mask`** 绘制项（排除 `Blend`）。
+   - 启用方向光阴影或场景中存在有效投影聚光灯时，在主相机视锥裁剪之前遍历全部可见且有模型的实体，收集所有 **`Opaque` 与 `Mask`** 绘制项（排除 `Blend`），并累积不受主相机裁剪影响的全局 `casterBounds`；逐级联与逐聚光灯的视锥裁剪随后在 Render 阴影 Pass 录制阶段按各层投影矩阵执行。
    - 有效尺寸下，启用的方向光阴影参数校验失败会抛出 `Error::Exception(CONFIG)`。
 3. **选中轮廓列表（`outlineDraws`）**：
-   - 沿用主绘制的可见性与视锥裁剪规则，为传入的选中集合（去重）展开绘制项，用于离屏视口的选中描边合成。
+   - 沿用主绘制的可见性与实体/子网格级视锥裁剪规则，为传入的选中集合（去重）展开绘制项，用于离屏视口的选中描边合成。
 4. **生命周期借用**：
    - `SceneFrame` 独立拥有 `draws`、`shadowDraws`、`outlineDraws` 与相机/光照/显示参数快照，修改或销毁 `Scene` 不会影响已提取帧。
    - `SceneFrame::input() const &` 为左值限定成员函数（禁止在临时右值上调用），生成的 `FrameInput` 仅借用 `SceneFrame` 的 `vector` 存储；提交期间须保持 `SceneFrame` 与对应模型的 `PreparedModel` / `PreparedMaterialOverride` 存活。
