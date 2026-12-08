@@ -138,8 +138,16 @@ namespace Incubator::Scene
                     continue;
             }
             const bool selected = std::ranges::find(selectedEntities, entity.id) != selectedEntities.end();
+            const auto& drawBoundsList = model.drawBounds();
             for (size_t i = 0; i < drawCount; ++i)
             {
+                if (frustumCulling && model.bounds() && drawCount > 1u && i < drawBoundsList.size() &&
+                    drawBoundsList[i])
+                {
+                    const auto subWorldBounds = drawBoundsList[i]->transformed(transform);
+                    if (subWorldBounds && !frustum.intersects(*subWorldBounds))
+                        continue;
+                }
                 auto draw = makeEntityDraw(model, i, transform, entity.materialOverrides);
                 if (selected)
                     outlineDraws.push_back(draw);

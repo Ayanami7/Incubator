@@ -11,6 +11,7 @@ set(CORE_HEADERS
     core/clock/clock.h
     core/path/path.h
     core/math/aabb.h
+    core/math/frustum.h
 )
 set(CORE_SOURCES
     core/log/logger.cpp
@@ -19,6 +20,7 @@ set(CORE_SOURCES
     core/utils/utf8.cpp
     core/path/path.cpp
     core/math/aabb.cpp
+    core/math/frustum.cpp
 )
 
 # platform 模块头文件/源文件

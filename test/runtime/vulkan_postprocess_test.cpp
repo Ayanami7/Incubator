@@ -2023,8 +2023,10 @@ namespace
             ASSERT_TRUE(batchStats.hasCompletedSample);
             EXPECT_EQ(batchStats.sceneDrawCount, ENTITY_COUNT);
             EXPECT_EQ(batchStats.sceneDrawCallCount, 1u);
-            EXPECT_EQ(batchStats.shadowDrawCount, ENTITY_COUNT * csm.cascadeCount);
-            EXPECT_EQ(batchStats.shadowDrawCallCount, csm.cascadeCount);
+            EXPECT_GT(batchStats.shadowDrawCount, 0u);
+            EXPECT_LT(batchStats.shadowDrawCount, ENTITY_COUNT * csm.cascadeCount);
+            EXPECT_GT(batchStats.shadowDrawCallCount, 0u);
+            EXPECT_LT(batchStats.shadowDrawCallCount, batchStats.shadowDrawCount);
 
             // 2. 加入负缩放实体与不同材质半透明叠层，验证按状态断批且半透明严格保持从远到近混合顺序。
             glm::mat4 ortho = glm::orthoRH_ZO(-1.0f, 1.0f, -1.0f, 1.0f, -5.0f, 5.0f);
@@ -2186,7 +2188,7 @@ namespace
                 EXPECT_TRUE(stats.hasCompletedSample);
                 EXPECT_EQ(stats.sceneDrawCount, ENTITY_COUNT);
                 EXPECT_GT(stats.shadowDrawCount, 0u);
-                EXPECT_EQ(stats.shadowDrawCount, ENTITY_COUNT * csmSettings.cascadeCount);
+                EXPECT_LT(stats.shadowDrawCount, ENTITY_COUNT * csmSettings.cascadeCount);
 
                 if (stats.gpuTimestampAvailable)
                 {

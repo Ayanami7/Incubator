@@ -535,4 +535,142 @@ namespace
         }
         expectCleanValidation();
     }
+
+    TEST_F(VulkanShadowTest, ShadowPerLayerFrustumCullingSkipsOutOfFrustumCastersWithoutChangingLitOutput)
+    {
+        auto window = createWindow();
+        SceneAssets assets;
+        {
+            Renderer renderer(*window, RendererValidationMode::Required);
+            const auto shadowVert = Resource::ResourceManager::instance().hold<Resource::ShaderResource>(
+                Resource::ResourceType::SHADER, "shaders/shadow.vert.spv");
+            ASSERT_TRUE(shadowVert);
+            renderer.prepareSceneResources(*assets.vertex, *assets.fragment);
+            renderer.prepareDisplayResources(*assets.displayVertex, *assets.displayFragment);
+            renderer.prepareShadowResources(*shadowVert.get<Resource::ShaderResource>());
+
+            auto group = renderer.createResources();
+            const auto planeData = Demo::makePlaneMesh();
+            const auto plane = renderer.createMesh(group, planeData.vertices, planeData.indices);
+            const std::vector<uint8_t> whitePixels(4u * 4u * 4u, 255u);
+            const auto white =
+                renderer.createTexture(group, Resource::TextureResource(Resource::ResourceId{}, 4u, 4u, whitePixels));
+            MaterialDesc lambert{white, {1.0f, 1.0f, 1.0f}};
+            lambert.shading = ShadingMode::Lambert;
+            lambert.doubleSided = true;
+            const auto mat = renderer.createMaterial(group, lambert);
+            releaseCpuAssets(assets);
+
+            constexpr FrameExtent EXTENT{128, 128};
+            glm::mat4 proj = glm::perspectiveRH_ZO(glm::radians(60.0f), 1.0f, 0.1f, 80.0f);
+            proj[1][1] *= -1.0f;
+            const CameraMatrices cam{
+                glm::lookAtRH(glm::vec3(0.0f, 0.0f, 3.0f), glm::vec3(0.0f, 0.0f, -2.0f), glm::vec3(0.0f, 1.0f, 0.0f)),
+                proj};
+
+            const auto renderOffscreen = [&](const FrameInput& input, std::vector<uint8_t>* outPixels = nullptr) {
+                for (int f = 0; f < 2; ++f)
+                {
+                    window->pollEvents();
+                    EXPECT_TRUE(renderer.beginUiFrame().has_value());
+                    const auto out = renderer.prepareSceneTarget(EXTENT);
+                    renderer.imgui().endFrame();
+                    renderer.drawSceneTarget(out, input, {0.0f, 0.0f, 0.0f, 1.0f});
+                }
+                Detail::RendererReviewAccess::waitForFrames(renderer);
+                if (outPixels)
+                {
+                    const auto captured = renderer.captureLastSceneViewport();
+                    EXPECT_TRUE(captured.has_value());
+                    if (captured.has_value())
+                        *outPixels = captured->rgba8;
+                }
+                return renderer.lastViewportStats();
+            };
+
+            // 1. 聚光灯逐层裁剪：锥外 2 个实体被跳过，保留锥内遮挡物与接收面，渲染像素与不含锥外实体一致。
+            Lighting spotLighting;
+            spotLighting.intensity = 0.0f;
+            spotLighting.ambient = 0.05f;
+            LocalLight spot;
+            spot.type = LocalLightType::Spot;
+            spot.enabled = true;
+            spot.castShadow = true;
+            spot.position = {0.0f, 0.0f, 4.0f};
+            spot.direction = {0.0f, 0.0f, -1.0f};
+            spot.range = 10.0f;
+            spot.intensity = 16.0f;
+            spot.innerConeAngle = glm::radians(25.0f);
+            spot.outerConeAngle = glm::radians(35.0f);
+            spotLighting.localLights = {spot};
+
+            const std::array spotBaseDraws{
+                DrawItem{plane, mat,
+                         glm::translate(glm::mat4(1.0f), {0.0f, 0.0f, -2.0f}) *
+                             glm::scale(glm::mat4(1.0f), {2.0f, 2.0f, 1.0f})},
+                DrawItem{plane, mat,
+                         glm::translate(glm::mat4(1.0f), {0.0f, 0.0f, 0.0f}) *
+                             glm::scale(glm::mat4(1.0f), {0.35f, 0.35f, 1.0f})},
+            };
+            const std::array spotCastersWithOutside{
+                spotBaseDraws[0],
+                spotBaseDraws[1],
+                DrawItem{plane, mat, glm::translate(glm::mat4(1.0f), {40.0f, 0.0f, 0.0f})},
+                DrawItem{plane, mat, glm::translate(glm::mat4(1.0f), {-40.0f, 0.0f, 0.0f})},
+            };
+
+            std::vector<uint8_t> baselinePixels;
+            FrameInput spotBaseline{EXTENT, cam, spotBaseDraws, spotLighting};
+            spotBaseline.shadowDraws = spotBaseDraws;
+            spotBaseline.display.toneMapping = ToneMappingMode::Off;
+            const auto spotBaseStats = renderOffscreen(spotBaseline, &baselinePixels);
+            EXPECT_EQ(spotBaseStats.shadowDrawCount, 2u);
+
+            std::vector<uint8_t> culledPixels;
+            FrameInput spotCulled{EXTENT, cam, spotBaseDraws, spotLighting};
+            spotCulled.shadowDraws = spotCastersWithOutside;
+            spotCulled.display.toneMapping = ToneMappingMode::Off;
+            const auto spotCulledStats = renderOffscreen(spotCulled, &culledPixels);
+            EXPECT_EQ(spotCulledStats.shadowDrawCount, 2u);
+            EXPECT_EQ(spotCulledStats.shadowDrawCallCount, 1u);
+            EXPECT_EQ(baselinePixels, culledPixels);
+
+            // 2. 方向光 CSM 逐级联裁剪：近处级联与远处级联各自跳过本层视锥外投射物。
+            Lighting dirLighting;
+            dirLighting.direction = glm::normalize(glm::vec3(0.15f, -0.35f, -0.92f));
+            dirLighting.intensity = 2.5f;
+            dirLighting.ambient = 0.05f;
+            ShadowSettings csmSettings;
+            csmSettings.enabled = true;
+            csmSettings.cascadeCount = 3u;
+            csmSettings.resolution = 512u;
+            csmSettings.maxDistance = 50.0f;
+            const Math::Aabb sceneBounds{{-12.0f, -4.0f, -45.0f}, {12.0f, 4.0f, 2.0f}};
+            const auto csmFrame =
+                makeCascadedShadowFrame(csmSettings, dirLighting.direction, cam, 0.1f, 80.0f, sceneBounds);
+            ASSERT_TRUE(csmFrame.has_value());
+
+            const std::array csmCasters{
+                spotBaseDraws[0],
+                spotBaseDraws[1],
+                DrawItem{plane, mat, glm::translate(glm::mat4(1.0f), {0.0f, 0.0f, -35.0f})},
+                DrawItem{plane, mat, glm::translate(glm::mat4(1.0f), {500.0f, 0.0f, 0.0f})},
+            };
+            FrameInput csmBase{EXTENT, cam, spotBaseDraws, dirLighting, csmFrame,
+                               std::span<const DrawItem>(spotBaseDraws)};
+            csmBase.display.toneMapping = ToneMappingMode::Off;
+            std::vector<uint8_t> csmBasePixels;
+            (void)renderOffscreen(csmBase, &csmBasePixels);
+
+            FrameInput csmCulled{EXTENT, cam, spotBaseDraws, dirLighting, csmFrame, csmCasters};
+            csmCulled.display.toneMapping = ToneMappingMode::Off;
+            std::vector<uint8_t> csmCulledPixels;
+            const auto csmStats = renderOffscreen(csmCulled, &csmCulledPixels);
+            // 总投射物 4 项 × 3 级联 = 12；远离级联的 x=500 在全部 3 层被剔除，z=-35 在近级联被剔除。
+            EXPECT_LT(csmStats.shadowDrawCount, static_cast<uint32_t>(csmCasters.size() * csmSettings.cascadeCount));
+            EXPECT_GT(csmStats.shadowDrawCount, 0u);
+            EXPECT_EQ(csmBasePixels, csmCulledPixels);
+        }
+        expectCleanValidation();
+    }
 }  // namespace

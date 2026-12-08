@@ -1,5 +1,6 @@
 #include "runtime/render/detail/renderer_impl.h"
 
+#include "runtime/core/math/frustum.h"
 #include "runtime/render/vulkan/vulkan_debug_utils.h"
 
 namespace Incubator::Render
@@ -170,9 +171,11 @@ namespace Incubator::Render
             const bool doubleSided = !material || material->description.doubleSided;
             const auto frontFace = glm::determinant(glm::dmat3(draw.model)) < 0.0
                                        ? VK_FRONT_FACE_CLOCKWISE : VK_FRONT_FACE_COUNTER_CLOCKWISE;
+            const std::optional<Math::Aabb> worldBounds =
+                mesh->localBounds ? mesh->localBounds->transformed(draw.model) : std::nullopt;
             draws.push_back({mesh->vertexBuffer->handle(), mesh->indexBuffer->handle(), mesh->indexCount,
                              draw.model, masked ? material->binding.descriptorSet() : VK_NULL_HANDLE,
-                             doubleSided, frontFace});
+                             doubleSided, frontFace, 0u, worldBounds});
             resources.push_back(std::move(mesh));
             if (material)
                 resources.push_back(std::move(material));
@@ -183,13 +186,27 @@ namespace Incubator::Render
     Renderer::Impl::ShadowPassStats Renderer::Impl::recordShadowPass(
         VkCommandBuffer cmd, Vulkan::VulkanShadowTarget& target, VkDescriptorSet frameSet,
         std::span<const Vulkan::VulkanShadowDrawItem> draws, const Vulkan::VulkanShadowPipelines& pipelines,
-        uint32_t baseIndex)
+        uint32_t baseIndex, std::span<const glm::mat4> layerViewProjections)
     {
         ShadowPassStats stats{};
+        std::vector<Vulkan::VulkanShadowDrawItem> culledDraws;
+        culledDraws.reserve(draws.size());
         target.record(cmd, [&](VkCommandBuffer depth, uint32_t layer) {
-            stats.instanceCount += static_cast<uint32_t>(draws.size());
+            std::span<const Vulkan::VulkanShadowDrawItem> layerDraws = draws;
+            if (layer < layerViewProjections.size())
+            {
+                const Math::Frustum frustum(layerViewProjections[layer]);
+                culledDraws.clear();
+                for (const auto& draw : draws)
+                {
+                    if (!draw.worldBounds || frustum.intersects(*draw.worldBounds))
+                        culledDraws.push_back(draw);
+                }
+                layerDraws = culledDraws;
+            }
+            stats.instanceCount += static_cast<uint32_t>(layerDraws.size());
             stats.drawCallCount +=
-                Vulkan::VulkanCommandList::drawShadow(depth, frameSet, draws, pipelines, baseIndex + layer);
+                Vulkan::VulkanCommandList::drawShadow(depth, frameSet, layerDraws, pipelines, baseIndex + layer);
         });
         return stats;
     }
@@ -595,8 +612,10 @@ namespace Incubator::Render
                                                                Vulkan::ScopedCommandLabel::SHADOW_COLOR);
                         Vulkan::ScopedViewportPassTimestamp shadowTimestamp(
                             timestamps, Vulkan::ViewportTimestampPass::DirectionalShadow);
+                        const auto layerProjections =
+                            std::span<const glm::mat4>(frame.cascadeViewProjections).first(shadow->layerCount());
                         const auto passStats = recordShadowPass(cmd, *shadow, bindingSet_->descriptorSet(index),
-                                                                shadowDraws, shadowPipelines, 0);
+                                                                shadowDraws, shadowPipelines, 0, layerProjections);
                         sampleInput.shadowDrawCount += passStats.instanceCount;
                         sampleInput.shadowDrawCallCount += passStats.drawCallCount;
                     }
@@ -606,8 +625,11 @@ namespace Incubator::Render
                                                              Vulkan::ScopedCommandLabel::SHADOW_COLOR);
                         Vulkan::ScopedViewportPassTimestamp spotTimestamp(
                             timestamps, Vulkan::ViewportTimestampPass::SpotShadow);
-                        const auto passStats = recordShadowPass(cmd, *spotShadow, bindingSet_->descriptorSet(index),
-                                                                shadowDraws, spotPipelines, MAX_SHADOW_CASCADES);
+                        const auto layerProjections =
+                            std::span<const glm::mat4>(frame.spotShadowViewProjections).first(spotCount);
+                        const auto passStats =
+                            recordShadowPass(cmd, *spotShadow, bindingSet_->descriptorSet(index), shadowDraws,
+                                             spotPipelines, MAX_SHADOW_CASCADES, layerProjections);
                         sampleInput.shadowDrawCount += passStats.instanceCount;
                         sampleInput.shadowDrawCallCount += passStats.drawCallCount;
                     }

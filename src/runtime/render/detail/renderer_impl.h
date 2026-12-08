@@ -17,6 +17,7 @@
 
 #include "runtime/core/error/error.h"
 #include "runtime/core/log/logger.h"
+#include "runtime/core/math/aabb.h"
 #include "runtime/platform/window/window.h"
 #include "runtime/render/detail/imgui_vulkan_access.h"
 #include "runtime/render/detail/renderer_review.h"
@@ -106,8 +107,8 @@ namespace Incubator::Render
     struct Mesh::Impl
     {
         Impl(const Vulkan::VulkanDevice& device, std::span<const MeshVertex> vertices,
-             std::span<const uint32_t> indices)
-            : owner(&device), indexCount(static_cast<uint32_t>(indices.size()))
+             std::span<const uint32_t> indices, std::optional<Math::Aabb> bounds = std::nullopt)
+            : owner(&device), indexCount(static_cast<uint32_t>(indices.size())), localBounds(bounds)
         {
             vertexBuffer = Vulkan::VulkanBuffer::uploadStatic(
                 device, std::as_bytes(vertices), VK_BUFFER_USAGE_VERTEX_BUFFER_BIT,
@@ -119,6 +120,7 @@ namespace Incubator::Render
 
         const Vulkan::VulkanDevice* owner;
         uint32_t indexCount;
+        std::optional<Math::Aabb> localBounds;
         std::shared_ptr<Vulkan::VulkanBuffer> vertexBuffer;
         std::shared_ptr<Vulkan::VulkanBuffer> indexBuffer;
     };
@@ -318,7 +320,8 @@ namespace Incubator::Render
         static ShadowPassStats recordShadowPass(VkCommandBuffer cmd, Vulkan::VulkanShadowTarget& target,
                                                 VkDescriptorSet frameSet,
                                                 std::span<const Vulkan::VulkanShadowDrawItem> draws,
-                                                const Vulkan::VulkanShadowPipelines& pipelines, uint32_t baseIndex);
+                                                const Vulkan::VulkanShadowPipelines& pipelines, uint32_t baseIndex,
+                                                std::span<const glm::mat4> layerViewProjections = {});
         void withReviewFrame(const FrameInput& input, const Detail::RendererReviewAccess::Record& record);
         uint32_t recordHdrSceneDraws(VkCommandBuffer cmd, VkDescriptorSet frameSet,
                                      const std::vector<Vulkan::VulkanDrawItem>& draws, bool drawSkybox);

@@ -6,7 +6,10 @@
 #include <glm/gtc/constants.hpp>
 #include <limits>
 
+#include "runtime/core/math/frustum.h"
+#include "runtime/render/shadow.h"
 #include "runtime/scene/camera.h"
+#include "runtime/scene/frustum.h"
 
 namespace
 {
@@ -143,5 +146,49 @@ namespace
         unavailable = outside;
         unavailable.max.z = std::numeric_limits<float>::infinity();
         EXPECT_TRUE(valid.intersects(unavailable));
+    }
+
+    TEST(FrustumTest, MathFrustumSupportsOrthographicCascadeAndSpotShadowMatrices)
+    {
+        // 1. 方向光正交投影级联矩阵（覆盖内部、相交、贴边与六面外部剔除）。
+        Render::ShadowSettings csmSettings;
+        csmSettings.enabled = true;
+        csmSettings.cascadeCount = 2u;
+        csmSettings.maxDistance = 40.0f;
+        const Render::CameraMatrices camera{
+            glm::lookAtRH(glm::vec3(0, 2, 6), glm::vec3(0, 0, -4), glm::vec3(0, 1, 0)),
+            glm::perspectiveRH_ZO(glm::radians(60.0f), 1.0f, 0.5f, 40.0f)};
+        const Math::Aabb sceneBounds{{-12, -2, -30}, {12, 4, 2}};
+        const auto csm =
+            Render::makeCascadedShadowFrame(csmSettings, {0.0f, -1.0f, -0.3f}, camera, 0.5f, 40.0f, sceneBounds);
+        ASSERT_TRUE(csm.has_value());
+
+        const Math::Frustum cascade0(csm->cascadeViewProjections[0]);
+        EXPECT_TRUE(cascade0.intersects({{-1.0f, -1.0f, 1.0f}, {1.0f, 1.0f, 3.0f}}));
+        EXPECT_FALSE(cascade0.intersects({{100.0f, 0.0f, 0.0f}, {102.0f, 2.0f, 2.0f}}));
+        EXPECT_FALSE(cascade0.intersects({{0.0f, 0.0f, -35.0f}, {1.0f, 1.0f, -33.0f}}));
+
+        // 2. 聚光灯透视阴影矩阵。
+        Render::LocalLight spot;
+        spot.type = Render::LocalLightType::Spot;
+        spot.enabled = true;
+        spot.castShadow = true;
+        spot.position = {0.0f, 0.0f, 4.0f};
+        spot.direction = {0.0f, 0.0f, -1.0f};
+        spot.range = 10.0f;
+        spot.outerConeAngle = glm::radians(30.0f);
+        const Math::Frustum spotFrustum(Render::makeSpotShadowViewProjection(spot));
+        EXPECT_TRUE(spotFrustum.intersects({{-0.5f, -0.5f, -1.0f}, {0.5f, 0.5f, 1.0f}}));  // 锥内
+        EXPECT_TRUE(spotFrustum.intersects({{-0.5f, -0.5f, 3.8f}, {0.5f, 0.5f, 4.2f}}));   // 与近平面相交
+        EXPECT_FALSE(spotFrustum.intersects({{12.0f, 0.0f, -1.0f}, {14.0f, 2.0f, 1.0f}}));  // 锥侧外
+        EXPECT_FALSE(spotFrustum.intersects({{-1.0f, -1.0f, 6.0f}, {1.0f, 1.0f, 8.0f}}));   // 灯后
+        EXPECT_FALSE(spotFrustum.intersects({{-1.0f, -1.0f, -8.0f}, {1.0f, 1.0f, -7.0f}})); // 超出射程
+
+        // 3. 退化/非有限矩阵保守保留。
+        const Aabb farOutside{{500.0f, 500.0f, 500.0f}, {501.0f, 501.0f, 501.0f}};
+        EXPECT_TRUE(Math::Frustum(glm::mat4(0.0f)).intersects(farOutside));
+        glm::mat4 nanMat(1.0f);
+        nanMat[2][2] = std::numeric_limits<float>::quiet_NaN();
+        EXPECT_TRUE(Math::Frustum(nanMat).intersects(farOutside));
     }
 }  // namespace

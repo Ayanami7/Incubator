@@ -1,9 +1,7 @@
 #pragma once
 
-#include <array>
-#include <glm/vec4.hpp>
-
 #include "runtime/core/math/aabb.h"
+#include "runtime/core/math/frustum.h"
 #include "runtime/render/frame_input.h"
 
 namespace Incubator::Scene
@@ -21,7 +19,6 @@ namespace Incubator::Scene
         bool intersects(const Math::Aabb& bounds) const noexcept;
 
     private:
-        std::array<glm::dvec4, 6> planes_{};
-        bool usable_ = false;
+        Math::Frustum inner_;
     };
 }  // namespace Incubator::Scene

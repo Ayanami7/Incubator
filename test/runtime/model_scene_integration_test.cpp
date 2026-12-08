@@ -1018,4 +1018,62 @@ namespace
         }
         cleanValidation();
     }
+
+    TEST_F(ModelSceneIntegrationTest, SubmeshFrustumCullingMatchesOutlineAndPreservesShadowCasters)
+    {
+        class MultiSubmeshLoader final : public LoaderBase
+        {
+        public:
+            std::unique_ptr<ResourceObject> load(const ResourceId& id, std::string_view) override
+            {
+                const auto makeTri = [](float centerX) {
+                    return MeshData{{{{centerX - 0.5f, -0.5f, 0.0f}, {0, 0}},
+                                     {{centerX + 0.5f, -0.5f, 0.0f}, {1, 0}},
+                                     {{centerX, 0.5f, 0.0f}, {0.5f, 1}}},
+                                    {0, 1, 2}};
+                };
+                std::vector<ModelMaterial> materials{{std::nullopt, {0.8f, 0.8f, 0.8f}}};
+                std::vector<ModelPart> parts{{0, 0}, {1, 0}, {2, 0}};
+                std::vector<ModelNode> nodes{{"Root", glm::mat4(1.0f), {}, {0, 1, 2}}};
+                return std::make_unique<ModelResource>(
+                    id, std::vector<MeshData>{makeTri(-10.0f), makeTri(0.0f), makeTri(10.0f)},
+                    std::move(materials), std::move(parts), std::move(nodes), 0);
+            }
+        };
+
+        auto& manager = ResourceManager::instance();
+        manager.registerLoader(ResourceType::MODEL, std::make_unique<MultiSubmeshLoader>());
+
+        auto native = window();
+        {
+            Renderer renderer(*native, RendererValidationMode::Required);
+            shaders(renderer);
+            shadowShader(renderer);
+            const auto multiModel = Model::prepareModel(renderer, "models/multi_submesh.gltf");
+            ASSERT_EQ(multiModel->draws().size(), 3u);
+            ASSERT_EQ(multiModel->drawBounds().size(), 3u);
+
+            Scene::Scene scene;
+            scene.setCamera(Scene::Camera({0.0f, 0.0f, 5.0f}, {1.0f, 0.0f, 0.0f, 0.0f},
+                                          {glm::radians(30.0f), 0.1f, 20.0f}));
+            const auto entityId = scene.createEntity(multiModel, Scene::Transform({0.0f, 0.0f, 0.0f}), true, "Split");
+            Render::ShadowSettings shadows;
+            shadows.enabled = true;
+
+            // 开启裁剪时，实体总包围盒通过，仅中心子网格在主相机视锥内；选中轮廓同规则，阴影投射保留全部 3 个子网格。
+            const auto culled = Scene::extractSceneFrame(scene, {256, 256}, true, shadows, false, entityId);
+            ASSERT_TRUE(culled.has_value());
+            EXPECT_EQ(culled->draws.size(), 1u);
+            EXPECT_EQ(culled->outlineDraws.size(), 1u);
+            EXPECT_EQ(culled->shadowDraws.size(), 3u);
+
+            // 关闭裁剪时全部子网格均被提取。
+            const auto unculled = Scene::extractSceneFrame(scene, {256, 256}, false, shadows, false, entityId);
+            ASSERT_TRUE(unculled.has_value());
+            EXPECT_EQ(unculled->draws.size(), 3u);
+            EXPECT_EQ(unculled->outlineDraws.size(), 3u);
+            EXPECT_EQ(unculled->shadowDraws.size(), 3u);
+        }
+        cleanValidation();
+    }
 }  // namespace

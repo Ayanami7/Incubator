@@ -8,9 +8,12 @@
 #include <functional>
 #include <glm/mat4x4.hpp>
 #include <glm/vec4.hpp>
+#include <optional>
 #include <span>
 #include <type_traits>
 #include <vector>
+
+#include "runtime/core/math/aabb.h"
 
 namespace Incubator
 {
@@ -70,7 +73,8 @@ namespace Incubator
                 VkDescriptorSet materialSet;
                 bool doubleSided;
                 VkFrontFace frontFace;
-                uint32_t instanceOffset = 0;  ///< 该绘制项在帧槽实例 SSBO 中的起始索引。
+                uint32_t instanceOffset = 0;          ///< 该绘制项在帧槽实例 SSBO 中的起始索引。
+                std::optional<Math::Aabb> worldBounds{};  ///< 阴影投射物世界空间包围盒；不可用时保守保留。
             };
 
             /// @brief 按实心或镂空、单面或双面索引与当前深度格式匹配的管线。

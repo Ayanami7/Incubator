@@ -149,7 +149,25 @@ namespace Incubator::Render
                     value = 0.0f;
             }
         }
-        auto mesh = std::make_shared<Mesh::Impl>(device_, uploadVertices, indices);
+        std::optional<Math::Aabb> localBounds;
+        bool finitePositions = true;
+        for (const uint32_t idx : indices)
+        {
+            const auto& pos = uploadVertices[idx].position;
+            if (!std::isfinite(pos[0]) || !std::isfinite(pos[1]) || !std::isfinite(pos[2]))
+            {
+                finitePositions = false;
+                break;
+            }
+            const glm::vec3 point(pos[0], pos[1], pos[2]);
+            if (localBounds)
+                localBounds->include(point);
+            else
+                localBounds = Math::Aabb{point, point};
+        }
+        if (!finitePositions)
+            localBounds.reset();
+        auto mesh = std::make_shared<Mesh::Impl>(device_, uploadVertices, indices, localBounds);
         std::erase_if(meshes_, [](const auto& entry) { return entry.object.expired(); });
         meshes_.push_back({mesh, resources ? nullptr : mesh});
         if (resources)

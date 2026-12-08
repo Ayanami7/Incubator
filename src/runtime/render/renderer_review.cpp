@@ -153,14 +153,17 @@ namespace Incubator::Render
             {
                 Vulkan::ScopedCommandLabel shadowLabel(device_, cmd, "Shadow (Directional)",
                                                        Vulkan::ScopedCommandLabel::SHADOW_COLOR);
-                recordShadowPass(cmd, *shadowTarget, bindings.descriptorSet(0), shadowDraws, shadowPipelines, 0);
+                recordShadowPass(
+                    cmd, *shadowTarget, bindings.descriptorSet(0), shadowDraws, shadowPipelines, 0,
+                    std::span<const glm::mat4>(frame.cascadeViewProjections).first(shadowTarget->layerCount()));
             }
             if (spotTarget)
             {
                 Vulkan::ScopedCommandLabel spotLabel(device_, cmd, "Shadow (Spot)",
                                                      Vulkan::ScopedCommandLabel::SHADOW_COLOR);
-                recordShadowPass(cmd, *spotTarget, bindings.descriptorSet(0), shadowDraws, spotPipelines,
-                                 MAX_SHADOW_CASCADES);
+                recordShadowPass(
+                    cmd, *spotTarget, bindings.descriptorSet(0), shadowDraws, spotPipelines, MAX_SHADOW_CASCADES,
+                    std::span<const glm::mat4>(frame.spotShadowViewProjections).first(spotCount));
             }
             hdrTarget.record(cmd, clear, [&](VkCommandBuffer scene) {
                 recordHdrSceneDraws(scene, bindings.descriptorSet(0), draws, drawSkybox);
