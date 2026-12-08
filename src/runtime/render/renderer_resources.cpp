@@ -49,6 +49,7 @@ namespace Incubator::Render
         ensureHdrPipelines();
         std::vector<std::shared_ptr<void>> retained;
         auto draws = resolveDraws(thumbnail, retained, hdrPipelines_);
+        Vulkan::sortSceneDraws(draws);
         std::vector<Vulkan::VulkanObjectData> instanceData;
         instanceData.reserve(draws.size());
         for (size_t i = 0; i < draws.size(); ++i)

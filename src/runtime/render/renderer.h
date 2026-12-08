@@ -65,8 +65,10 @@ namespace Incubator
             bool gpuTimestampAvailable = false;  ///< 当前图形队列是否支持有效 GPU 时间戳。
             std::optional<double> gpuTimeMs;     ///< 最近一次完成样本的离屏视口 GPU 总耗时（毫秒）。
             ViewportPassTimings passTimings{};   ///< 最近一次完成样本的各 Pass GPU 耗时细分。
-            uint32_t sceneDrawCount = 0;         ///< 与该完成样本同帧的主场景绘制项数。
-            uint32_t shadowDrawCount = 0;        ///< 与该完成样本同帧的阴影绘制项数（关闭阴影时为 0）。
+            uint32_t sceneDrawCount = 0;         ///< 与该完成样本同帧的主场景绘制实例数。
+            uint32_t sceneDrawCallCount = 0;     ///< 与该完成样本同帧的主场景实际 vkCmdDrawIndexed 批次数。
+            uint32_t shadowDrawCount = 0;        ///< 与该完成样本同帧的阴影绘制实例数（关闭阴影时为 0）。
+            uint32_t shadowDrawCallCount = 0;    ///< 与该完成样本同帧的阴影实际 vkCmdDrawIndexed 批次数（关闭阴影时为 0）。
         };
 
         /// @brief 渲染器实时 GPU 显存分类统计（字节）与可选设备本地堆预算。

@@ -309,12 +309,19 @@ namespace Incubator::Render
                                   const char* debugName);
         Vulkan::VulkanShadowPipelines prepareShadowPipelines(std::span<const Vulkan::VulkanShadowDrawItem> draws,
                                                             VkFormat depthFormat);
-        static void recordShadowPass(VkCommandBuffer cmd, Vulkan::VulkanShadowTarget& target,
-                                     VkDescriptorSet frameSet, std::span<const Vulkan::VulkanShadowDrawItem> draws,
-                                     const Vulkan::VulkanShadowPipelines& pipelines, uint32_t baseIndex);
+        struct ShadowPassStats
+        {
+            uint32_t instanceCount = 0;
+            uint32_t drawCallCount = 0;
+        };
+
+        static ShadowPassStats recordShadowPass(VkCommandBuffer cmd, Vulkan::VulkanShadowTarget& target,
+                                                VkDescriptorSet frameSet,
+                                                std::span<const Vulkan::VulkanShadowDrawItem> draws,
+                                                const Vulkan::VulkanShadowPipelines& pipelines, uint32_t baseIndex);
         void withReviewFrame(const FrameInput& input, const Detail::RendererReviewAccess::Record& record);
-        void recordHdrSceneDraws(VkCommandBuffer cmd, VkDescriptorSet frameSet,
-                                 const std::vector<Vulkan::VulkanDrawItem>& draws, bool drawSkybox);
+        uint32_t recordHdrSceneDraws(VkCommandBuffer cmd, VkDescriptorSet frameSet,
+                                     const std::vector<Vulkan::VulkanDrawItem>& draws, bool drawSkybox);
         static std::vector<Vulkan::VulkanDebugLineVertex> buildDebugLineVertices(std::span<const DebugLine> lines);
         std::shared_ptr<Vulkan::VulkanBuffer> ensureDebugLineBuffer(
             std::shared_ptr<Vulkan::VulkanBuffer>& slot, std::span<const Vulkan::VulkanDebugLineVertex> vertices);

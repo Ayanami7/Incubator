@@ -159,11 +159,13 @@ namespace Incubator
                 ViewportTimestampPass pass_;
             };
 
-            /// @brief 离屏视口提交绑定的绘制计数输入。
+            /// @brief 离屏视口提交绑定的绘制计数与批次数输入。
             struct ViewportSampleInput
             {
                 uint32_t sceneDrawCount = 0;
+                uint32_t sceneDrawCallCount = 0;
                 uint32_t shadowDrawCount = 0;
+                uint32_t shadowDrawCallCount = 0;
             };
 
             /// @brief 帧槽 Fence 完成后读取到的离屏视口样本。
@@ -172,7 +174,9 @@ namespace Incubator
                 std::optional<double> gpuTimeMs;
                 ViewportPassTimings passTimings{};
                 uint32_t sceneDrawCount = 0;
+                uint32_t sceneDrawCallCount = 0;
                 uint32_t shadowDrawCount = 0;
+                uint32_t shadowDrawCallCount = 0;
             };
 
             class VulkanFrameScheduler
@@ -201,7 +205,7 @@ namespace Incubator
                     const std::function<void(VkCommandBuffer)>& recordScene,
                     std::span<const std::shared_ptr<void>> inFlightResources = {},
                     const std::function<void(VkCommandBuffer, ViewportTimestampRecorder*)>& beforeScene = {},
-                    const std::optional<ViewportSampleInput>& viewportSample = std::nullopt);
+                    const ViewportSampleInput* viewportSample = nullptr);
 
             private:
                 struct FrameSlot
@@ -213,7 +217,9 @@ namespace Incubator
                     VkQueryPool timestampPool = VK_NULL_HANDLE;
                     bool viewportStatsPending = false;
                     uint32_t pendingSceneDrawCount = 0;
+                    uint32_t pendingSceneDrawCallCount = 0;
                     uint32_t pendingShadowDrawCount = 0;
+                    uint32_t pendingShadowDrawCallCount = 0;
                     uint32_t pendingActivePassMask = 0;
                     std::vector<std::shared_ptr<void>> inFlightResources;
                     std::shared_ptr<VulkanImage> depthAttachment;

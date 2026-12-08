@@ -281,7 +281,9 @@ namespace Incubator
 
                 CompletedViewportSample sample;
                 sample.sceneDrawCount = frame.pendingSceneDrawCount;
+                sample.sceneDrawCallCount = frame.pendingSceneDrawCallCount;
                 sample.shadowDrawCount = frame.pendingShadowDrawCount;
+                sample.shadowDrawCallCount = frame.pendingShadowDrawCallCount;
 
                 if (supportsTimestamps_ && frame.timestampPool != VK_NULL_HANDLE)
                 {
@@ -333,7 +335,9 @@ namespace Incubator
 
                 frame.viewportStatsPending = false;
                 frame.pendingSceneDrawCount = 0;
+                frame.pendingSceneDrawCallCount = 0;
                 frame.pendingShadowDrawCount = 0;
+                frame.pendingShadowDrawCallCount = 0;
                 frame.pendingActivePassMask = 0u;
                 lastCompletedViewportSample_ = sample;
                 ++completedViewportSampleCount_;
@@ -363,7 +367,7 @@ namespace Incubator
                 const std::function<void(VkCommandBuffer)>& recordScene,
                 std::span<const std::shared_ptr<void>> inFlightResources,
                 const std::function<void(VkCommandBuffer, ViewportTimestampRecorder*)>& beforeScene,
-                const std::optional<ViewportSampleInput>& viewportSample)
+                const ViewportSampleInput* viewportSample)
             {
                 FrameSlot& frame = frames_[frameIndex_];
                 checkVk(vkWaitForFences(device_.handle(), 1, &frame.completionFence, VK_TRUE,
@@ -408,7 +412,7 @@ namespace Incubator
 
                 checkVk(vkResetCommandPool(device_.handle(), frame.commandPool, 0), "vkResetCommandPool");
                 const VkQueryPool timestampPool =
-                    (viewportSample.has_value() && supportsTimestamps_) ? frame.timestampPool : VK_NULL_HANDLE;
+                    (viewportSample != nullptr && supportsTimestamps_) ? frame.timestampPool : VK_NULL_HANDLE;
                 uint32_t recordedPassMask = 0u;
                 VulkanCommandList::record(frame.commandBuffer, swapchain, imageIndex, clearColor,
                                           frame.depthAttachment->handle(), frame.depthAttachment->view(), recordScene,
@@ -438,11 +442,13 @@ namespace Incubator
                 checkVk(vkResetFences(device_.handle(), 1, &frame.completionFence), "vkResetFences(frame)");
                 checkVk(vkQueueSubmit2(device_.graphicsQueue(), 1, &submitInfo, frame.completionFence),
                         "vkQueueSubmit2");
-                if (viewportSample.has_value())
+                if (viewportSample != nullptr)
                 {
                     frame.viewportStatsPending = true;
                     frame.pendingSceneDrawCount = viewportSample->sceneDrawCount;
+                    frame.pendingSceneDrawCallCount = viewportSample->sceneDrawCallCount;
                     frame.pendingShadowDrawCount = viewportSample->shadowDrawCount;
+                    frame.pendingShadowDrawCallCount = viewportSample->shadowDrawCallCount;
                     frame.pendingActivePassMask = supportsTimestamps_ ? recordedPassMask : 0u;
                 }
                 imageOwners_[imageIndex] = frame.completionFence;

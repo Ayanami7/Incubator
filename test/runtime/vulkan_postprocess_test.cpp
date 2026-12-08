@@ -1942,6 +1942,127 @@ namespace
         expectCleanValidation();
     }
 
+    TEST_F(VulkanPostprocessTest, InstancedBatchingConvergesDrawCallsAndPreservesBlendOrder)
+    {
+        auto window = createWindow();
+        SceneAssets assets;
+        {
+            Renderer renderer(*window, RendererValidationMode::Required);
+            const auto shadowVert = Resource::ResourceManager::instance().hold<Resource::ShaderResource>(
+                Resource::ResourceType::SHADER, "shaders/shadow.vert.spv");
+            ASSERT_TRUE(shadowVert);
+            renderer.prepareSceneResources(*assets.vertex, *assets.fragment);
+            renderer.prepareDisplayResources(*assets.displayVertex, *assets.displayFragment);
+            renderer.prepareShadowResources(*shadowVert.get<Resource::ShaderResource>());
+
+            auto group = renderer.createResources();
+            const auto planeData = Demo::makePlaneMesh();
+            const auto planeMesh = renderer.createMesh(group, planeData.vertices, planeData.indices);
+            const std::vector<uint8_t> whitePixels(4u * 4u * 4u, 255u);
+            const auto tex =
+                renderer.createTexture(group, Resource::TextureResource(Resource::ResourceId{}, 4u, 4u, whitePixels));
+
+            MaterialDesc solidDesc{tex, {0.8f, 0.8f, 0.8f}};
+            solidDesc.shading = ShadingMode::Lambert;
+            const auto solidMat = renderer.createMaterial(group, solidDesc);
+
+            MaterialDesc redBlend{tex, {1.0f, 0.0f, 0.0f}};
+            redBlend.shading = ShadingMode::Unlit;
+            redBlend.alphaMode = AlphaMode::Blend;
+            redBlend.baseAlpha = 0.5f;
+            const auto redBlendMat = renderer.createMaterial(group, redBlend);
+
+            MaterialDesc greenBlend = redBlend;
+            greenBlend.color = {0.0f, 1.0f, 0.0f};
+            const auto greenBlendMat = renderer.createMaterial(group, greenBlend);
+            releaseCpuAssets(assets);
+
+            // 1. 256 个共享同一网格与材质（且统一正面朝向）的不透明实体 + 3 级方向光 CSM，应合批为 1 次主绘制和 3 次阴影绘制。
+            constexpr uint32_t GRID_SIDE = 16u;
+            constexpr uint32_t ENTITY_COUNT = GRID_SIDE * GRID_SIDE;
+            std::vector<DrawItem> batchDraws;
+            batchDraws.reserve(ENTITY_COUNT);
+            for (uint32_t r = 0; r < GRID_SIDE; ++r)
+            {
+                for (uint32_t c = 0; c < GRID_SIDE; ++c)
+                {
+                    const glm::mat4 model =
+                        glm::translate(glm::mat4(1.0f), {(float(c) - 7.5f) * 2.0f, 0.0f, -float(r) * 2.0f}) *
+                        glm::scale(glm::mat4(1.0f), glm::vec3(0.8f));
+                    batchDraws.push_back({planeMesh, solidMat, model});
+                }
+            }
+
+            constexpr FrameExtent EXTENT{320, 240};
+            glm::mat4 proj = glm::perspectiveRH_ZO(glm::radians(55.0f), float(EXTENT.width) / float(EXTENT.height), 0.1f,
+                                                 80.0f);
+            proj[1][1] *= -1.0f;
+            const CameraMatrices cam{
+                glm::lookAtRH(glm::vec3(0.0f, 12.0f, 16.0f), glm::vec3(0.0f, 0.0f, -15.0f), glm::vec3(0.0f, 1.0f, 0.0f)),
+                proj};
+            ShadowSettings csm;
+            csm.enabled = true;
+            csm.cascadeCount = 3u;
+            csm.resolution = 512u;
+            const Math::Aabb casterBounds{{-18.0f, -1.0f, -34.0f}, {18.0f, 1.0f, 2.0f}};
+            FrameInput batchInput{EXTENT, cam, batchDraws};
+            batchInput.shadowDraws = batchDraws;
+            batchInput.shadow = makeCascadedShadowFrame(csm, batchInput.lighting.direction, cam, 0.1f, 80.0f,
+                                                        casterBounds);
+
+            for (int f = 0; f < 3; ++f)
+            {
+                window->pollEvents();
+                EXPECT_TRUE(renderer.beginUiFrame().has_value());
+                const auto out = renderer.prepareSceneTarget(EXTENT);
+                renderer.imgui().endFrame();
+                renderer.drawSceneTarget(out, batchInput, {0.0f, 0.0f, 0.0f, 1.0f});
+            }
+            Detail::RendererReviewAccess::waitForFrames(renderer);
+            const auto batchStats = renderer.lastViewportStats();
+            ASSERT_TRUE(batchStats.hasCompletedSample);
+            EXPECT_EQ(batchStats.sceneDrawCount, ENTITY_COUNT);
+            EXPECT_EQ(batchStats.sceneDrawCallCount, 1u);
+            EXPECT_EQ(batchStats.shadowDrawCount, ENTITY_COUNT * csm.cascadeCount);
+            EXPECT_EQ(batchStats.shadowDrawCallCount, csm.cascadeCount);
+
+            // 2. 加入负缩放实体与不同材质半透明叠层，验证按状态断批且半透明严格保持从远到近混合顺序。
+            glm::mat4 ortho = glm::orthoRH_ZO(-1.0f, 1.0f, -1.0f, 1.0f, -5.0f, 5.0f);
+            ortho[1][1] *= -1.0f;
+            const std::array mixedDraws{
+                // 从远到近：红(z=-2) -> 绿(z=-1) -> 红(z=0)；若错误跨项重排，中心颜色会偏绿而非偏红。
+                DrawItem{planeMesh, redBlendMat, glm::translate(glm::mat4(1.0f), {0.0f, 0.0f, -2.0f})},
+                DrawItem{planeMesh, greenBlendMat, glm::translate(glm::mat4(1.0f), {0.0f, 0.0f, -1.0f})},
+                DrawItem{planeMesh, redBlendMat, glm::translate(glm::mat4(1.0f), {0.0f, 0.0f, 0.0f})},
+                DrawItem{planeMesh, solidMat, glm::translate(glm::mat4(1.0f), {-0.8f, 0.0f, -3.0f}) *
+                                                   glm::scale(glm::mat4(1.0f), {0.2f, 0.2f, 0.2f})},
+                DrawItem{planeMesh, solidMat, glm::translate(glm::mat4(1.0f), {0.8f, 0.0f, -3.0f}) *
+                                                   glm::scale(glm::mat4(1.0f), {-0.2f, 0.2f, 0.2f})},
+            };
+            FrameInput mixedInput{EXTENT, {glm::mat4(1.0f), ortho}, mixedDraws};
+            mixedInput.display.toneMapping = ToneMappingMode::Off;
+            for (int f = 0; f < 2; ++f)
+            {
+                window->pollEvents();
+                EXPECT_TRUE(renderer.beginUiFrame().has_value());
+                const auto out = renderer.prepareSceneTarget(EXTENT);
+                renderer.imgui().endFrame();
+                renderer.drawSceneTarget(out, mixedInput, {0.0f, 0.0f, 0.0f, 1.0f});
+            }
+            Detail::RendererReviewAccess::waitForFrames(renderer);
+            const auto mixedStats = renderer.lastViewportStats();
+            ASSERT_TRUE(mixedStats.hasCompletedSample);
+            EXPECT_EQ(mixedStats.sceneDrawCount, 5u);
+            EXPECT_EQ(mixedStats.sceneDrawCallCount, 5u);  // 2 种正面朝向不透明 + 3 层未重排半透明
+            const auto viewport = renderer.captureLastSceneViewport();
+            ASSERT_TRUE(viewport.has_value());
+            const size_t center = ((EXTENT.height / 2u) * EXTENT.width + (EXTENT.width / 2u)) * 4u;
+            // 最前层的红色在最顶部混合：R 线性 0.5 + 0.5*0.25 = 0.625，G 线性 0.5*0.5 = 0.25，R 显著高于 G。
+            EXPECT_GT(viewport->rgba8[center + 0], viewport->rgba8[center + 1]);
+        }
+        expectCleanValidation();
+    }
+
     TEST_F(VulkanPostprocessTest, MultiEntityBenchmarkStats)
     {
         auto window = createWindow();

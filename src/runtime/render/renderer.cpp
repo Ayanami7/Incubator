@@ -180,23 +180,27 @@ namespace Incubator::Render
         return draws;
     }
 
-    void Renderer::Impl::recordShadowPass(VkCommandBuffer cmd, Vulkan::VulkanShadowTarget& target,
-                                          VkDescriptorSet frameSet, std::span<const Vulkan::VulkanShadowDrawItem> draws,
-                                          const Vulkan::VulkanShadowPipelines& pipelines, uint32_t baseIndex)
+    Renderer::Impl::ShadowPassStats Renderer::Impl::recordShadowPass(
+        VkCommandBuffer cmd, Vulkan::VulkanShadowTarget& target, VkDescriptorSet frameSet,
+        std::span<const Vulkan::VulkanShadowDrawItem> draws, const Vulkan::VulkanShadowPipelines& pipelines,
+        uint32_t baseIndex)
     {
+        ShadowPassStats stats{};
         target.record(cmd, [&](VkCommandBuffer depth, uint32_t layer) {
-            Vulkan::VulkanCommandList::drawShadow(depth, frameSet, draws, pipelines, baseIndex + layer);
+            stats.instanceCount += static_cast<uint32_t>(draws.size());
+            stats.drawCallCount +=
+                Vulkan::VulkanCommandList::drawShadow(depth, frameSet, draws, pipelines, baseIndex + layer);
         });
+        return stats;
     }
 
-    void Renderer::Impl::recordHdrSceneDraws(VkCommandBuffer cmd, VkDescriptorSet frameSet,
-                             const std::vector<Vulkan::VulkanDrawItem>& draws, bool drawSkybox)
+    uint32_t Renderer::Impl::recordHdrSceneDraws(VkCommandBuffer cmd, VkDescriptorSet frameSet,
+                                                 const std::vector<Vulkan::VulkanDrawItem>& draws, bool drawSkybox)
     {
         if (!drawSkybox)
         {
-            if (!draws.empty())
-                Vulkan::VulkanCommandList::drawIndexed(cmd, *hdrPipelines_.solid[0], frameSet, draws);
-            return;
+            return draws.empty() ? 0u
+                                 : Vulkan::VulkanCommandList::drawIndexed(cmd, *hdrPipelines_.solid[0], frameSet, draws);
         }
         const auto recordSkybox = [&]() {
             vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, skyboxPipeline_->handle());
@@ -208,10 +212,11 @@ namespace Incubator::Render
             std::any_of(draws.begin(), draws.end(), [](const auto& item) { return item.alphaBlend; });
         if (!hasBlend)
         {
-            if (!draws.empty())
-                Vulkan::VulkanCommandList::drawIndexed(cmd, *hdrPipelines_.solid[0], frameSet, draws);
+            const uint32_t drawCalls =
+                draws.empty() ? 0u
+                              : Vulkan::VulkanCommandList::drawIndexed(cmd, *hdrPipelines_.solid[0], frameSet, draws);
             recordSkybox();
-            return;
+            return drawCalls;
         }
         std::vector<Vulkan::VulkanDrawItem> solidDraws;
         std::vector<Vulkan::VulkanDrawItem> blendDraws;
@@ -224,11 +229,13 @@ namespace Incubator::Render
             else
                 solidDraws.push_back(item);
         }
+        uint32_t drawCalls = 0u;
         if (!solidDraws.empty())
-            Vulkan::VulkanCommandList::drawIndexed(cmd, *hdrPipelines_.solid[0], frameSet, solidDraws);
+            drawCalls += Vulkan::VulkanCommandList::drawIndexed(cmd, *hdrPipelines_.solid[0], frameSet, solidDraws);
         recordSkybox();
         if (!blendDraws.empty())
-            Vulkan::VulkanCommandList::drawIndexed(cmd, *hdrPipelines_.solid[0], frameSet, blendDraws);
+            drawCalls += Vulkan::VulkanCommandList::drawIndexed(cmd, *hdrPipelines_.solid[0], frameSet, blendDraws);
+        return drawCalls;
     }
 
     std::vector<Vulkan::VulkanDebugLineVertex> Renderer::Impl::buildDebugLineVertices(
@@ -309,6 +316,7 @@ namespace Incubator::Render
             return;
         const auto& pipelines = selectScenePipelines(input, false);
         auto draws = resolveDraws(input, inFlightResources, pipelines);
+        Vulkan::sortSceneDraws(draws);
         std::vector<Vulkan::VulkanObjectData> instanceData;
         instanceData.reserve(draws.size());
         for (size_t i = 0; i < draws.size(); ++i)
@@ -480,6 +488,9 @@ namespace Incubator::Render
         // UI 命令已生成；尺寸变化时丢弃本帧，下轮开始前再重建后端及绑定。
         if (needsRebuild_ || width != requestedWidth_ || height != requestedHeight_)
             return;
+        Vulkan::sortSceneDraws(draws);
+        Vulkan::sortSceneDraws(outlineDraws);
+        Vulkan::sortShadowDraws(shadowDraws);
         std::vector<Vulkan::VulkanObjectData> instanceData;
         instanceData.reserve(draws.size() + outlineDraws.size() + shadowDraws.size());
         for (auto& draw : draws)
@@ -565,9 +576,7 @@ namespace Incubator::Render
             2.0f,
             0.0f};
         const bool doOutline = !outlineDraws.empty() && bindingSet_ && outlineCompositePass_;
-        const Vulkan::ViewportSampleInput sampleInput{
-            static_cast<uint32_t>(draws.size()),
-            static_cast<uint32_t>(shadowDraws.size() * ((shadow ? shadow->layerCount() : 0u) + spotCount))};
+        Vulkan::ViewportSampleInput sampleInput{static_cast<uint32_t>(draws.size()), 0u, 0u, 0u};
         if (!scheduler_->renderAndPresent(
                 *swapchain_, clear,
                 [&](VkCommandBuffer cmd) {
@@ -586,8 +595,10 @@ namespace Incubator::Render
                                                                Vulkan::ScopedCommandLabel::SHADOW_COLOR);
                         Vulkan::ScopedViewportPassTimestamp shadowTimestamp(
                             timestamps, Vulkan::ViewportTimestampPass::DirectionalShadow);
-                        recordShadowPass(cmd, *shadow, bindingSet_->descriptorSet(index), shadowDraws, shadowPipelines,
-                                         0);
+                        const auto passStats = recordShadowPass(cmd, *shadow, bindingSet_->descriptorSet(index),
+                                                                shadowDraws, shadowPipelines, 0);
+                        sampleInput.shadowDrawCount += passStats.instanceCount;
+                        sampleInput.shadowDrawCallCount += passStats.drawCallCount;
                     }
                     if (spotShadow)
                     {
@@ -595,8 +606,10 @@ namespace Incubator::Render
                                                              Vulkan::ScopedCommandLabel::SHADOW_COLOR);
                         Vulkan::ScopedViewportPassTimestamp spotTimestamp(
                             timestamps, Vulkan::ViewportTimestampPass::SpotShadow);
-                        recordShadowPass(cmd, *spotShadow, bindingSet_->descriptorSet(index), shadowDraws, spotPipelines,
-                                         MAX_SHADOW_CASCADES);
+                        const auto passStats = recordShadowPass(cmd, *spotShadow, bindingSet_->descriptorSet(index),
+                                                                shadowDraws, spotPipelines, MAX_SHADOW_CASCADES);
+                        sampleInput.shadowDrawCount += passStats.instanceCount;
+                        sampleInput.shadowDrawCallCount += passStats.drawCallCount;
                     }
                     std::function<void(VkCommandBuffer)> drawOutlineMask;
                     if (doOutline)
@@ -610,8 +623,8 @@ namespace Incubator::Render
                                            [&](VkCommandBuffer scene) {
                                                if (bindingSet_)
                                                {
-                                                   recordHdrSceneDraws(scene, bindingSet_->descriptorSet(index),
-                                                                       draws, drawSkybox);
+                                                   sampleInput.sceneDrawCallCount += recordHdrSceneDraws(
+                                                       scene, bindingSet_->descriptorSet(index), draws, drawSkybox);
                                                    if (debugBuffer)
                                                        recordDebugLines(
                                                            scene, bindingSet_->descriptorSet(index),
@@ -623,7 +636,7 @@ namespace Incubator::Render
                                            doOutline ? outlineCompositePass_.get() : nullptr, drawOutlineMask,
                                            outlineParams, ssao, timestamps);
                 },
-                sampleInput))
+                &sampleInput))
         {
             needsRebuild_ = true;
             return;
@@ -642,7 +655,9 @@ namespace Incubator::Render
             stats.gpuTimeMs = sample->gpuTimeMs;
             stats.passTimings = sample->passTimings;
             stats.sceneDrawCount = sample->sceneDrawCount;
+            stats.sceneDrawCallCount = sample->sceneDrawCallCount;
             stats.shadowDrawCount = sample->shadowDrawCount;
+            stats.shadowDrawCallCount = sample->shadowDrawCallCount;
         }
         return stats;
     }

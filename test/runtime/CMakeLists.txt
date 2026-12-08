@@ -148,6 +148,7 @@ add_executable(runtime_scene_cpu_test
     scene_file_test.cpp
     scene_frame_test.cpp
     render_input_test.cpp
+    runtime_render_cpu_test.cpp
 )
 target_link_libraries(runtime_scene_cpu_test PRIVATE GTest::gtest_main GTest::gmock_main IncubatorRuntime vulkan)
 target_include_directories(runtime_scene_cpu_test PRIVATE ${CMAKE_SOURCE_DIR}/src ${CMAKE_SOURCE_DIR}/test)

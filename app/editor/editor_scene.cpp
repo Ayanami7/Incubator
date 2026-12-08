@@ -375,7 +375,8 @@ namespace Incubator::Editor
             ImGui::Text("GPU: %.2f ms", *stats.gpuTimeMs);
 
         if (stats.hasCompletedSample)
-            ImGui::Text("Draws: %u scene / %u shadow", stats.sceneDrawCount, stats.shadowDrawCount);
+            ImGui::Text("Draws: %u (%u) scene / %u (%u) shadow", stats.sceneDrawCount, stats.sceneDrawCallCount,
+                        stats.shadowDrawCount, stats.shadowDrawCallCount);
         else
             ImGui::TextUnformatted("Draws: --");
 
@@ -703,8 +704,8 @@ namespace Incubator::Editor
                 ImGui::Text("GPU viewport: %.2f ms", *stats.gpuTimeMs);
             if (stats.hasCompletedSample)
             {
-                ImGui::Text("Scene draws: %u", stats.sceneDrawCount);
-                ImGui::Text("Shadow draws: %u", stats.shadowDrawCount);
+                ImGui::Text("Scene draws: %u (%u calls)", stats.sceneDrawCount, stats.sceneDrawCallCount);
+                ImGui::Text("Shadow draws: %u (%u calls)", stats.shadowDrawCount, stats.shadowDrawCallCount);
             }
             else
             {

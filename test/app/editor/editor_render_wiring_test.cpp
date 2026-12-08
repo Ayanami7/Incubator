@@ -896,7 +896,10 @@ namespace
                              if (stats.hasCompletedSample)
                              {
                                  EXPECT_GT(stats.sceneDrawCount, 0u);
+                                 EXPECT_GT(stats.sceneDrawCallCount, 0u);
+                                 EXPECT_LE(stats.sceneDrawCallCount, stats.sceneDrawCount);
                                  EXPECT_EQ(stats.shadowDrawCount, 0u);
+                                 EXPECT_EQ(stats.shadowDrawCallCount, 0u);
                                  if (stats.gpuTimestampAvailable)
                                  {
                                      ASSERT_TRUE(stats.gpuTimeMs.has_value());
@@ -915,6 +918,8 @@ namespace
                              {
                                  EXPECT_EQ(stats.sceneDrawCount, expectedSceneDraws);
                                  EXPECT_EQ(stats.shadowDrawCount, expectedSceneDraws);
+                                 EXPECT_GT(stats.shadowDrawCallCount, 0u);
+                                 EXPECT_LE(stats.shadowDrawCallCount, stats.shadowDrawCount);
                                  ImGui::SetScrollY(propsWin, 0.0f);
                                  ImGui::ActivateItemByID(inspectorItemId(*propsWin, InspectorTab::Scene, "##shadows"));
                                  waitCounter = 0;
@@ -926,6 +931,7 @@ namespace
                              if (++waitCounter >= 4 && stats.hasCompletedSample && stats.shadowDrawCount == 0u)
                              {
                                  EXPECT_EQ(stats.sceneDrawCount, expectedSceneDraws);
+                                 EXPECT_EQ(stats.shadowDrawCallCount, 0u);
                                  EXPECT_FALSE(editor.controller().isDirty());
                                  done = true;
                                  app.requestExit();
@@ -1670,6 +1676,11 @@ namespace
                          return;
                      if (!app.viewportStats().hasCompletedSample)
                          return;
+
+                     const auto stats = app.viewportStats();
+                     EXPECT_GT(stats.sceneDrawCount, 0u);
+                     EXPECT_GT(stats.sceneDrawCallCount, 0u);
+                     EXPECT_LE(stats.sceneDrawCallCount, stats.sceneDrawCount);
 
                      const auto mem = app.gpuMemoryStats();
                      EXPECT_GT(mem.meshCount, 0u);

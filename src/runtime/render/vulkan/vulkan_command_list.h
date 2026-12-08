@@ -4,11 +4,13 @@
 
 #include <array>
 #include <cstddef>
+#include <cstdint>
 #include <functional>
 #include <glm/mat4x4.hpp>
 #include <glm/vec4.hpp>
 #include <span>
 #include <type_traits>
+#include <vector>
 
 namespace Incubator
 {
@@ -74,6 +76,27 @@ namespace Incubator
             /// @brief 按实心或镂空、单面或双面索引与当前深度格式匹配的管线。
             using VulkanShadowPipelines = std::array<std::array<const VulkanPipeline*, 2>, 2>;
 
+            /// @brief 描述连续同状态绘制项合并后的单次多实例 vkCmdDrawIndexed 批次。
+            struct DrawBatchRange
+            {
+                uint32_t drawStart = 0;      ///< 输入绘制切片中的起始索引。
+                uint32_t drawCount = 0;      ///< 合批实例数量（即 vkCmdDrawIndexed 的 instanceCount）。
+                uint32_t firstInstance = 0;  ///< 该批次在帧槽实例 SSBO 中的起始实例偏移。
+            };
+
+            /// @brief 将主场景不透明/镂空绘制项按渲染状态稳定排序，严格保留半透明项原深度顺序。
+            void sortSceneDraws(std::span<VulkanDrawItem> draws);
+
+            /// @brief 将阴影绘制项按镂空、双面、正面朝向与网格缓冲状态稳定排序。
+            void sortShadowDraws(std::span<VulkanShadowDrawItem> draws);
+
+            /// @brief 扫描已排列的主场景绘制列表，生成可多实例合并的连续同状态批次区间。
+            std::vector<DrawBatchRange> buildSceneDrawBatches(std::span<const VulkanDrawItem> draws,
+                                                              const VulkanPipeline* defaultPipeline = nullptr);
+
+            /// @brief 扫描已排列的阴影绘制列表，生成可多实例合并的连续同状态批次区间。
+            std::vector<DrawBatchRange> buildShadowDrawBatches(std::span<const VulkanShadowDrawItem> draws);
+
             class VulkanCommandList
             {
             public:
@@ -84,12 +107,13 @@ namespace Incubator
                     const std::function<void(VkCommandBuffer, ViewportTimestampRecorder*)>& beforeScene = {},
                     VkQueryPool timestampPool = VK_NULL_HANDLE, uint32_t* activePassMask = nullptr);
 
-                static void drawIndexed(VkCommandBuffer commandBuffer, const VulkanPipeline& pipeline,
-                                        VkDescriptorSet frameSet, std::span<const VulkanDrawItem> draws);
-                /// @brief 绑定光源帧参数并录制指定方向光级联或聚光灯层的深度绘制。
-                static void drawShadow(VkCommandBuffer commandBuffer, VkDescriptorSet frameSet,
-                                       std::span<const VulkanShadowDrawItem> draws,
-                                       const VulkanShadowPipelines& pipelines, uint32_t shadowIndex);
+                /// @brief 去重绑定并按连续多实例批次录制主场景网格绘制，返回实际发出的 Draw Call 批次数。
+                static uint32_t drawIndexed(VkCommandBuffer commandBuffer, const VulkanPipeline& pipeline,
+                                            VkDescriptorSet frameSet, std::span<const VulkanDrawItem> draws);
+                /// @brief 绑定光源帧参数并去重录制指定方向光级联或聚光灯层的深度绘制，返回实际批次数。
+                static uint32_t drawShadow(VkCommandBuffer commandBuffer, VkDescriptorSet frameSet,
+                                           std::span<const VulkanShadowDrawItem> draws,
+                                           const VulkanShadowPipelines& pipelines, uint32_t shadowIndex);
             };
         }  // namespace Vulkan
     }  // namespace Render
