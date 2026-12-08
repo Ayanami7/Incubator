@@ -2,7 +2,7 @@
 
 `Core::Math` 提供与场景和渲染解耦的轻量几何值类型与纯 CPU 求交函数，归入 `IncubatorRuntime`。
 
-- **头文件**：`#include "runtime/core/math/aabb.h"`
+- **头文件**：`#include "runtime/core/math/aabb.h"`、`#include "runtime/core/math/frustum.h"`
 - **命名空间**：`Incubator::Math`
 - **依赖**：仅依赖 GLM 与标准库
 
@@ -65,6 +65,24 @@ std::optional<double> intersectSegmentTriangle(const glm::dvec3& start, const gl
 
 - **`intersectSegment`**：基于 Slab 算法求线段进入包围盒的最小参数 $t \in [0, 1]$。线段起点在盒内时返回 `0.0`；未相交、输入包含非有限值或 `box.min > box.max` 时返回 `std::nullopt`。
 - **`intersectSegmentTriangle`**：以双精度计算双面线段-三角形交点，覆盖线段端点与三角形边界（内部保留 `8 * epsilon` 的重心坐标舍入余量）。当输入非有限、三角形退化、线段与三角形平行或交点不在 `[0, 1]` 范围内时返回 `std::nullopt`。双精度重载便于调用方在执行世界→局部矩阵逆变换后直接保留高精度端点。
+
+---
+
+### Frustum（六平面视锥体）
+
+```cpp
+class Frustum
+{
+public:
+    explicit Frustum(const glm::mat4& viewProjection) noexcept;
+
+    bool intersects(const Aabb& bounds) const noexcept;
+};
+```
+
+- **构造约定**：直接从 Vulkan 零到一深度范围的裁剪矩阵（通常为 `projection * view`，支持透视与正交投影）提取六个单位化朝内平面（左、右、下、上、近 `z >= 0`、远 `z <= w`）。
+- **`intersects`**：对 `Aabb` 执行保守相交判定（带 `1e-5` 世界空间边界容差）。若包围盒接触平面、输入矩阵或包围盒包含非有限值，或视锥平面退化不可用，均保守返回 `true` 以避免误剔除。
+- **使用范围**：供 `Scene::Frustum`（主相机视锥裁剪）与 `Renderer`（方向光级联与聚光灯逐层阴影视锥裁剪）共享复用。
 
 ---
 

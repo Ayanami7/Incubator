@@ -225,14 +225,29 @@ namespace Incubator::Render
                                     &frameSet, 0, nullptr);
             vkCmdDraw(cmd, 3, 1, 0, 0);
         };
-        const bool hasBlend =
-            std::any_of(draws.begin(), draws.end(), [](const auto& item) { return item.alphaBlend; });
-        if (!hasBlend)
+        const auto isSolid = [](const auto& item) { return !item.alphaBlend; };
+        const auto firstBlend = std::find_if_not(draws.begin(), draws.end(), isSolid);
+        if (firstBlend == draws.end())
         {
             const uint32_t drawCalls =
                 draws.empty() ? 0u
                               : Vulkan::VulkanCommandList::drawIndexed(cmd, *hdrPipelines_.solid[0], frameSet, draws);
             recordSkybox();
+            return drawCalls;
+        }
+        // 生产路径已通过 sortSceneDraws 将不透明/镂空排在半透明之前，满足分区时直接零拷贝切分两段录制。
+        if (std::is_partitioned(firstBlend, draws.end(), isSolid))
+        {
+            const auto solidCount = static_cast<size_t>(std::distance(draws.begin(), firstBlend));
+            const std::span<const Vulkan::VulkanDrawItem> allDraws(draws);
+            const auto solidDraws = allDraws.first(solidCount);
+            const auto blendDraws = allDraws.subspan(solidCount);
+            uint32_t drawCalls = 0u;
+            if (!solidDraws.empty())
+                drawCalls += Vulkan::VulkanCommandList::drawIndexed(cmd, *hdrPipelines_.solid[0], frameSet, solidDraws);
+            recordSkybox();
+            if (!blendDraws.empty())
+                drawCalls += Vulkan::VulkanCommandList::drawIndexed(cmd, *hdrPipelines_.solid[0], frameSet, blendDraws);
             return drawCalls;
         }
         std::vector<Vulkan::VulkanDrawItem> solidDraws;
