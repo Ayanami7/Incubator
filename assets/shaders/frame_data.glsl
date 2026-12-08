@@ -28,7 +28,15 @@ layout(set = 0, binding = 0, std140) uniform FrameData
     vec4 spotShadowParams; // 深度偏移、有效阴影层数、法线偏移、分辨率。
 } frame;
 
-// Push Constant 前四个索引用于方向光，其余索引用于聚光灯的独立数组。
+// 各着色器共享的逐物体实例布局（128 字节 std430，与 C++ VulkanObjectData 严格一致）。
+struct ObjectInstance
+{
+    mat4 model;
+    vec4 normalColumns[3];
+    vec4 tangentParams;
+};
+
+// 阴影 Push Constant 前四个索引用于方向光，其余索引用于聚光灯的独立数组。
 mat4 shadowViewProjection(uint index)
 {
     if (index < MAX_SHADOW_CASCADES)

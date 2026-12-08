@@ -41,12 +41,27 @@ namespace Incubator::Render
         if (!scenePipelines_.solid[0])
             throw Error::Exception(Error::Code::RENDER, "Prepare scene shaders before GPU review");
         const auto& pipelines = selectScenePipelines(input, false);
-        const auto draws = resolveDraws(input, resources, pipelines);
+        auto draws = resolveDraws(input, resources, pipelines);
         const std::array uniforms = {std::make_shared<Vulkan::VulkanBuffer>(
             device_, sizeof(frame), VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT,
             VK_MEMORY_PROPERTY_HOST_COHERENT_BIT)};
         uniforms[0]->write(0, std::as_bytes(std::span(&frame, 1)));
-        Vulkan::VulkanBindingSet bindings(device_, uniforms);
+        const std::array instances = {std::make_shared<Vulkan::VulkanBuffer>(
+            device_, std::max<size_t>(draws.size(), 1u) * sizeof(Vulkan::VulkanObjectData),
+            VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT,
+            VK_MEMORY_PROPERTY_HOST_COHERENT_BIT)};
+        if (!draws.empty())
+        {
+            std::vector<Vulkan::VulkanObjectData> instanceData;
+            instanceData.reserve(draws.size());
+            for (size_t i = 0; i < draws.size(); ++i)
+            {
+                draws[i].instanceOffset = static_cast<uint32_t>(i);
+                instanceData.push_back(draws[i].object);
+            }
+            instances[0]->write(0, std::as_bytes(std::span(instanceData)));
+        }
+        Vulkan::VulkanBindingSet bindings(device_, uniforms, instances);
         if (iblIrradiance_)
             bindings.setIblImages(iblIrradiance_->image.get(), iblPrefiltered_->image.get(),
                                   iblBrdfLut_->image.get());
@@ -107,7 +122,25 @@ namespace Incubator::Render
             device_, sizeof(frame), VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT,
             VK_MEMORY_PROPERTY_HOST_COHERENT_BIT)};
         uniforms[0]->write(0, std::as_bytes(std::span(&frame, 1)));
-        Vulkan::VulkanBindingSet bindings(device_, uniforms);
+        std::vector<Vulkan::VulkanObjectData> instanceData;
+        instanceData.reserve(draws.size() + shadowDraws.size());
+        for (auto& draw : draws)
+        {
+            draw.instanceOffset = static_cast<uint32_t>(instanceData.size());
+            instanceData.push_back(draw.object);
+        }
+        for (auto& draw : shadowDraws)
+        {
+            draw.instanceOffset = static_cast<uint32_t>(instanceData.size());
+            instanceData.push_back(Vulkan::VulkanObjectData{draw.model, {}, {}});
+        }
+        const std::array instances = {std::make_shared<Vulkan::VulkanBuffer>(
+            device_, std::max<size_t>(instanceData.size(), 1u) * sizeof(Vulkan::VulkanObjectData),
+            VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT,
+            VK_MEMORY_PROPERTY_HOST_COHERENT_BIT)};
+        if (!instanceData.empty())
+            instances[0]->write(0, std::as_bytes(std::span(instanceData)));
+        Vulkan::VulkanBindingSet bindings(device_, uniforms, instances);
         bindings.setShadowImage(0, shadowTarget ? &shadowTarget->image() : nullptr);
         bindings.setSpotShadowImage(0, spotTarget ? &spotTarget->image() : nullptr);
         if (iblIrradiance_)

@@ -3,12 +3,10 @@
 
 #include "frame_data.glsl"
 
-layout(push_constant) uniform ObjectData
+layout(set = 0, binding = 6, std430) readonly buffer ObjectInstances
 {
-    mat4 model;
-    mat3 normalMatrix;
-    vec4 tangentParams;
-} object;
+    ObjectInstance data[];
+} instances;
 
 layout(location = 0) in vec3 inPosition;
 layout(location = 1) in vec2 inUv;
@@ -21,11 +19,15 @@ layout(location = 3) out vec4 worldTangent;
 
 void main()
 {
+    ObjectInstance object = instances.data[gl_InstanceIndex];
     vec4 world = object.model * vec4(inPosition, 1.0);
     gl_Position = frame.projection * frame.view * world;
     worldPosition = world.xyz;
     uv = inUv;
-    vec3 normal = object.normalMatrix * inNormal;
+    mat3 normalMatrix = mat3(object.normalColumns[0].xyz,
+                             object.normalColumns[1].xyz,
+                             object.normalColumns[2].xyz);
+    vec3 normal = normalMatrix * inNormal;
     float scale = max(max(abs(normal.x), abs(normal.y)), abs(normal.z));
     worldNormal = scale > 0.0 ? normalize(normal / scale) : vec3(0.0);
 

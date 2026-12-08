@@ -13,6 +13,8 @@ namespace Incubator::Render
         depthFormat_ = device_.findDepthFormat();
         constexpr std::array<const char*, Vulkan::VulkanFrameScheduler::FRAME_COUNT> UBO_NAMES{
             "FrameData.Ubo[0]", "FrameData.Ubo[1]"};
+        constexpr std::array<const char*, Vulkan::VulkanFrameScheduler::FRAME_COUNT> SSBO_NAMES{
+            "ObjectData.Ssbo[0]", "ObjectData.Ssbo[1]"};
         for (size_t index = 0; index < uniformBuffers_.size(); ++index)
         {
             uniformBuffers_[index] = std::make_shared<Vulkan::VulkanBuffer>(
@@ -20,6 +22,12 @@ namespace Incubator::Render
                 VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT, VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
             Vulkan::setObjectName(device_, VK_OBJECT_TYPE_BUFFER,
                                   Vulkan::debugObjectHandle(uniformBuffers_[index]->handle()), UBO_NAMES[index]);
+            instanceBuffers_[index] = std::make_shared<Vulkan::VulkanBuffer>(
+                device_, INITIAL_INSTANCE_CAPACITY * sizeof(Vulkan::VulkanObjectData),
+                VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT,
+                VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
+            Vulkan::setObjectName(device_, VK_OBJECT_TYPE_BUFFER,
+                                  Vulkan::debugObjectHandle(instanceBuffers_[index]->handle()), SSBO_NAMES[index]);
         }
         scheduler_ = std::make_unique<Vulkan::VulkanFrameScheduler>(device_);
         imguiRenderer_ = std::make_unique<Integration::ImGuiRenderer>(window_);
@@ -70,6 +78,40 @@ namespace Incubator::Render
         std::erase_if(uiTextures_, [](const auto& entry) { return entry.second->retired; });
         const auto extent = swapchain_->extent();
         return FrameExtent{extent.width, extent.height};
+    }
+
+    void Renderer::Impl::uploadInstanceBuffer(std::shared_ptr<Vulkan::VulkanBuffer>& slot,
+                                              Vulkan::VulkanBindingSet* bindings, uint32_t frameIndex,
+                                              std::span<const Vulkan::VulkanObjectData> objects, const char* debugName)
+    {
+        if (objects.empty())
+            return;
+        const size_t currentCapacity = slot ? size_t(slot->size() / sizeof(Vulkan::VulkanObjectData)) : 0u;
+        if (!slot || objects.size() > currentCapacity)
+        {
+            size_t nextCapacity = std::max<size_t>(INITIAL_INSTANCE_CAPACITY, currentCapacity);
+            while (nextCapacity < objects.size())
+            {
+                if (nextCapacity > std::numeric_limits<size_t>::max() / 2u)
+                    throw Error::Exception(Error::Code::RENDER, "Instance buffer capacity overflow");
+                nextCapacity *= 2u;
+            }
+            if (nextCapacity > std::numeric_limits<VkDeviceSize>::max() / sizeof(Vulkan::VulkanObjectData))
+                throw Error::Exception(Error::Code::RENDER, "Instance buffer byte size overflow");
+            auto grown = std::make_shared<Vulkan::VulkanBuffer>(
+                device_, static_cast<VkDeviceSize>(nextCapacity) * sizeof(Vulkan::VulkanObjectData),
+                VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT,
+                VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
+            if (debugName)
+            {
+                Vulkan::setObjectName(device_, VK_OBJECT_TYPE_BUFFER, Vulkan::debugObjectHandle(grown->handle()),
+                                      debugName);
+            }
+            slot = std::move(grown);
+            if (bindings)
+                bindings->setInstanceBuffer(frameIndex, *slot);
+        }
+        slot->write(0, std::as_bytes(objects));
     }
 
     std::vector<Vulkan::VulkanDrawItem> Renderer::Impl::resolveDraws(const FrameInput& input,
@@ -266,13 +308,24 @@ namespace Incubator::Render
         if (input.extent != FrameExtent{extent.width, extent.height})
             return;
         const auto& pipelines = selectScenePipelines(input, false);
-        const auto draws = resolveDraws(input, inFlightResources, pipelines);
+        auto draws = resolveDraws(input, inFlightResources, pipelines);
+        std::vector<Vulkan::VulkanObjectData> instanceData;
+        instanceData.reserve(draws.size());
+        for (size_t i = 0; i < draws.size(); ++i)
+        {
+            draws[i].instanceOffset = static_cast<uint32_t>(i);
+            instanceData.push_back(draws[i].object);
+        }
         if (recordUi)
             retainUiTextures(inFlightResources);
 
         const uint32_t frameIndex = scheduler_->currentFrameIndex();
+        constexpr std::array<const char*, Vulkan::VulkanFrameScheduler::FRAME_COUNT> SSBO_NAMES{
+            "ObjectData.Ssbo[0]", "ObjectData.Ssbo[1]"};
         scheduler_->waitForCurrentFrame();
         uniformBuffers_[frameIndex]->write(0, std::as_bytes(std::span(&frame, 1)));
+        uploadInstanceBuffer(instanceBuffers_[frameIndex], bindingSet_.get(), frameIndex, instanceData,
+                             SSBO_NAMES[frameIndex]);
         if (bindingSet_)
         {
             bindingSet_->setShadowImage(frameIndex);
@@ -285,6 +338,7 @@ namespace Incubator::Render
         color.float32[2] = clearColor[2];
         color.float32[3] = clearColor[3];
         inFlightResources.push_back(uniformBuffers_[frameIndex]);
+        inFlightResources.push_back(instanceBuffers_[frameIndex]);
         if (!scheduler_->renderAndPresent(
                 *swapchain_, color,
                 [&](VkCommandBuffer commandBuffer) {
@@ -426,9 +480,31 @@ namespace Incubator::Render
         // UI 命令已生成；尺寸变化时丢弃本帧，下轮开始前再重建后端及绑定。
         if (needsRebuild_ || width != requestedWidth_ || height != requestedHeight_)
             return;
+        std::vector<Vulkan::VulkanObjectData> instanceData;
+        instanceData.reserve(draws.size() + outlineDraws.size() + shadowDraws.size());
+        for (auto& draw : draws)
+        {
+            draw.instanceOffset = static_cast<uint32_t>(instanceData.size());
+            instanceData.push_back(draw.object);
+        }
+        for (auto& draw : outlineDraws)
+        {
+            draw.instanceOffset = static_cast<uint32_t>(instanceData.size());
+            instanceData.push_back(draw.object);
+        }
+        for (auto& draw : shadowDraws)
+        {
+            draw.instanceOffset = static_cast<uint32_t>(instanceData.size());
+            instanceData.push_back(Vulkan::VulkanObjectData{draw.model, {}, {}});
+        }
+        constexpr std::array<const char*, Vulkan::VulkanFrameScheduler::FRAME_COUNT> SSBO_NAMES{
+            "ObjectData.Ssbo[0]", "ObjectData.Ssbo[1]"};
         scheduler_->waitForCurrentFrame();
         if (bindingSet_)
+        {
             uniformBuffers_[index]->write(0, std::as_bytes(std::span(&frame, 1)));
+            uploadInstanceBuffer(instanceBuffers_[index], bindingSet_.get(), index, instanceData, SSBO_NAMES[index]);
+        }
         auto debugBuffer = ensureDebugLineBuffer(debugLineBuffers_[index], debugVertices);
         if (debugBuffer)
             resources.push_back(debugBuffer);
@@ -456,6 +532,7 @@ namespace Incubator::Render
         }
         resources.push_back(target);
         resources.push_back(uniformBuffers_[index]);
+        resources.push_back(instanceBuffers_[index]);
         if (ui)
             retainUiTextures(resources);
         VkClearColorValue clear{};
@@ -621,6 +698,11 @@ namespace Incubator::Render
             if (ubo)
                 stats.uniformAndMiscBytes += ubo->allocationSize();
         }
+        for (const auto& ssbo : instanceBuffers_)
+        {
+            if (ssbo)
+                stats.uniformAndMiscBytes += ssbo->allocationSize();
+        }
         for (const auto& debugBuffer : debugLineBuffers_)
         {
             if (debugBuffer)
@@ -628,6 +710,8 @@ namespace Incubator::Render
         }
         if (thumbnailUniform_)
             stats.uniformAndMiscBytes += thumbnailUniform_->allocationSize();
+        if (thumbnailInstanceBuffer_)
+            stats.uniformAndMiscBytes += thumbnailInstanceBuffer_->allocationSize();
         for (const auto& entry : materials_)
         {
             if (const auto material = entry.object.lock())

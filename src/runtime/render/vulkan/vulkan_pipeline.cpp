@@ -91,12 +91,12 @@ namespace Incubator
                     const std::array layouts{frameLayout, materialLayout};
                     layoutInfo.setLayoutCount = materialLayout == VK_NULL_HANDLE ? 1u : uint32_t(layouts.size());
                     layoutInfo.pSetLayouts = layouts.data();
-                    const VkPushConstantRange objectRange{
-                        VK_SHADER_STAGE_VERTEX_BIT, 0,
-                        depthOnly ? uint32_t(sizeof(VulkanShadowObjectData)) : uint32_t(sizeof(VulkanObjectData))};
-                    const bool noPushConstants = vertexless || debugLines;
-                    layoutInfo.pushConstantRangeCount = noPushConstants ? 0u : 1u;
-                    layoutInfo.pPushConstantRanges = noPushConstants ? nullptr : &objectRange;
+                    const bool hasDynamicFrontFace = !vertexless && !debugLines;
+                    const bool hasShadowPushConstants = hasDynamicFrontFace && depthOnly;
+                    const VkPushConstantRange shadowPushRange{
+                        VK_SHADER_STAGE_VERTEX_BIT, 0, uint32_t(sizeof(VulkanShadowPushConstants))};
+                    layoutInfo.pushConstantRangeCount = hasShadowPushConstants ? 1u : 0u;
+                    layoutInfo.pPushConstantRanges = hasShadowPushConstants ? &shadowPushRange : nullptr;
                     checkVk(vkCreatePipelineLayout(device_.handle(), &layoutInfo, nullptr, &layout_),
                             "vkCreatePipelineLayout");
 
@@ -115,7 +115,7 @@ namespace Incubator
                         result[1].module = fragmentModule;
                         result[1].pName = "main";
                         result[1].pSpecializationInfo =
-                            (depthOnly || noPushConstants) ? nullptr : &specializationInfo;
+                            (depthOnly || !hasDynamicFrontFace) ? nullptr : &specializationInfo;
                         return result;
                     }();
 
@@ -161,7 +161,7 @@ namespace Incubator
                     VkPipelineDynamicStateCreateInfo dynamic{};
                     dynamic.sType = VK_STRUCTURE_TYPE_PIPELINE_DYNAMIC_STATE_CREATE_INFO;
                     dynamic.dynamicStateCount =
-                        noPushConstants ? 2u : static_cast<uint32_t>(std::size(dynamicStates));
+                        hasDynamicFrontFace ? static_cast<uint32_t>(std::size(dynamicStates)) : 2u;
                     dynamic.pDynamicStates = dynamicStates;
                     VkPipelineRasterizationStateCreateInfo rasterization{};
                     rasterization.sType = VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_STATE_CREATE_INFO;

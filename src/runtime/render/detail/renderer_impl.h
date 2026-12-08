@@ -304,6 +304,9 @@ namespace Incubator::Render
                                                          const ScenePipelines& pipelines);
         std::vector<Vulkan::VulkanShadowDrawItem> resolveShadowDraws(const FrameInput& input,
                                                                      std::vector<std::shared_ptr<void>>& resources);
+        void uploadInstanceBuffer(std::shared_ptr<Vulkan::VulkanBuffer>& slot, Vulkan::VulkanBindingSet* bindings,
+                                  uint32_t frameIndex, std::span<const Vulkan::VulkanObjectData> objects,
+                                  const char* debugName);
         Vulkan::VulkanShadowPipelines prepareShadowPipelines(std::span<const Vulkan::VulkanShadowDrawItem> draws,
                                                             VkFormat depthFormat);
         static void recordShadowPass(VkCommandBuffer cmd, Vulkan::VulkanShadowTarget& target,
@@ -363,11 +366,14 @@ namespace Incubator::Render
         void retainUiTextures(std::vector<std::shared_ptr<void>>& resources) const;
         bool rebuild(int width, int height, const char* reason);
 
+        static constexpr size_t INITIAL_INSTANCE_CAPACITY = 256u;
+
         Window::Window& window_;
         Vulkan::VulkanInstance instance_;
         Vulkan::GlfwSurface surface_;
         Vulkan::VulkanDevice device_;
         std::shared_ptr<Vulkan::VulkanBuffer> thumbnailUniform_;
+        std::shared_ptr<Vulkan::VulkanBuffer> thumbnailInstanceBuffer_;
         std::unique_ptr<Vulkan::VulkanBindingSet> thumbnailBindings_;
         std::vector<uint32_t> vertexShader_;
         std::vector<uint32_t> fragmentShader_;
@@ -384,6 +390,8 @@ namespace Incubator::Render
         float iblMaxPrefilteredLod_ = 0.0f;
         std::array<std::shared_ptr<Vulkan::VulkanBuffer>, Vulkan::VulkanFrameScheduler::FRAME_COUNT>
             uniformBuffers_{};
+        std::array<std::shared_ptr<Vulkan::VulkanBuffer>, Vulkan::VulkanFrameScheduler::FRAME_COUNT>
+            instanceBuffers_{};
         // 阴影图先声明，保证其存活至帧绑定描述符释放之后。
         std::array<std::shared_ptr<Vulkan::VulkanShadowTarget>, Vulkan::VulkanFrameScheduler::FRAME_COUNT>
             shadowTargets_{};

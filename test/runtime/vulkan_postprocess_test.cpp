@@ -1861,6 +1861,87 @@ namespace
         expectCleanValidation();
     }
 
+    TEST_F(VulkanPostprocessTest, InstanceBufferGrowsAndAccountsInUniformAndMiscBytes)
+    {
+        auto window = createWindow();
+        SceneAssets assets;
+        {
+            Renderer renderer(*window, RendererValidationMode::Required);
+            renderer.prepareSceneResources(*assets.vertex, *assets.fragment);
+            renderer.prepareDisplayResources(*assets.displayVertex, *assets.displayFragment);
+            auto group = renderer.createResources();
+            const auto planeData = Demo::makePlaneMesh();
+            const auto mesh = renderer.createMesh(group, planeData.vertices, planeData.indices);
+            const std::vector<uint8_t> whitePixels(4u * 4u * 4u, 255u);
+            const auto tex =
+                renderer.createTexture(group, Resource::TextureResource(Resource::ResourceId{}, 4u, 4u, whitePixels));
+            MaterialDesc matDesc{tex, {0.0f, 0.8f, 0.0f}};
+            matDesc.shading = ShadingMode::Unlit;
+            const auto mat = renderer.createMaterial(group, matDesc);
+            releaseCpuAssets(assets);
+
+            constexpr FrameExtent EXTENT{320, 240};
+            glm::mat4 proj = glm::orthoRH_ZO(-1.0f, 1.0f, -1.0f, 1.0f, -5.0f, 5.0f);
+            proj[1][1] *= -1.0f;
+            const CameraMatrices cam{glm::mat4(1.0f), proj};
+
+            const auto submitAndFlush = [&](std::span<const DrawItem> draws) {
+                for (int f = 0; f < 2; ++f)
+                {
+                    window->pollEvents();
+                    EXPECT_TRUE(renderer.beginUiFrame().has_value());
+                    const auto output = renderer.prepareSceneTarget(EXTENT);
+                    renderer.imgui().endFrame();
+                    FrameInput input{EXTENT, cam, draws};
+                    input.display.toneMapping = ToneMappingMode::Off;
+                    renderer.drawSceneTarget(output, input, {0.0f, 0.0f, 0.0f, 1.0f});
+                }
+                Detail::RendererReviewAccess::waitForFrames(renderer);
+            };
+
+            // 1. 小批次绘制复用初始 256 项实例缓冲。
+            const std::array smallDraw{DrawItem{mesh, mat, glm::mat4(1.0f)}};
+            submitAndFlush(smallDraw);
+            const auto beforeGrowth = renderer.memoryStats();
+            EXPECT_GE(beforeGrowth.uniformAndMiscBytes, 2u * 256u * 128u);
+
+            // 2. 超过 256 项触发双帧槽实例缓冲按倍扩容并计入 uniformAndMiscBytes。
+            constexpr size_t LARGE_COUNT = 300u;
+            std::vector<DrawItem> manyDraws;
+            manyDraws.reserve(LARGE_COUNT);
+            for (size_t i = 0; i < LARGE_COUNT; ++i)
+            {
+                const glm::mat4 model =
+                    glm::translate(glm::mat4(1.0f), {0.0f, 0.0f, -static_cast<float>(i) * 0.001f}) *
+                    glm::scale(glm::mat4(1.0f), glm::vec3(0.5f));
+                manyDraws.push_back({mesh, mat, model});
+            }
+            submitAndFlush(manyDraws);
+            const auto afterGrowth = renderer.memoryStats();
+            EXPECT_GT(afterGrowth.uniformAndMiscBytes, beforeGrowth.uniformAndMiscBytes);
+            EXPECT_EQ(afterGrowth.totalAllocatedBytes,
+                      afterGrowth.meshBytes + afterGrowth.textureBytes + afterGrowth.renderTargetBytes +
+                          afterGrowth.uniformAndMiscBytes);
+            const auto viewport = renderer.captureLastSceneViewport();
+            ASSERT_TRUE(viewport.has_value());
+            const size_t center = ((EXTENT.height / 2u) * EXTENT.width + (EXTENT.width / 2u)) * 4u;
+            EXPECT_GT(viewport->rgba8[center + 1], 180u);
+            EXPECT_LT(viewport->rgba8[center + 0], 100u);
+
+            // 3. 缩略图路径同样走实例缓冲且计入 uniformAndMiscBytes。
+            FrameInput thumbInput{{64, 64}, cam, manyDraws};
+            thumbInput.display.toneMapping = ToneMappingMode::Off;
+            const auto thumb = renderer.renderThumbnail(group, thumbInput, {0.0f, 0.0f, 0.0f, 1.0f}, {64, 64});
+            ASSERT_TRUE(thumb.has_value());
+            const auto afterThumb = renderer.memoryStats();
+            EXPECT_GT(afterThumb.uniformAndMiscBytes, afterGrowth.uniformAndMiscBytes);
+            EXPECT_EQ(afterThumb.totalAllocatedBytes,
+                      afterThumb.meshBytes + afterThumb.textureBytes + afterThumb.renderTargetBytes +
+                          afterThumb.uniformAndMiscBytes);
+        }
+        expectCleanValidation();
+    }
+
     TEST_F(VulkanPostprocessTest, MultiEntityBenchmarkStats)
     {
         auto window = createWindow();

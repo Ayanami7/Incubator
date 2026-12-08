@@ -92,7 +92,12 @@ namespace Incubator::Test
             device, sizeof(frame), VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT,
             VK_MEMORY_PROPERTY_HOST_COHERENT_BIT)};
         uniforms[0]->write(0, std::as_bytes(std::span(&frame, 1)));
-        Vulkan::VulkanBindingSet bindings(device, uniforms);
+        const Vulkan::VulkanObjectData identityObject{glm::mat4(1), {}, {}};
+        const std::array instances{std::make_shared<Vulkan::VulkanBuffer>(
+            device, sizeof(identityObject), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT,
+            VK_MEMORY_PROPERTY_HOST_COHERENT_BIT)};
+        instances[0]->write(0, std::as_bytes(std::span(&identityObject, 1)));
+        Vulkan::VulkanBindingSet bindings(device, uniforms, instances);
         Vulkan::VulkanSampler sampler(device, {});
         Vulkan::VulkanMaterialBinding material(device, bindings.materialLayout(), bindings.normalFallback(), sampler,
                                                bindings.normalFallback(), sampler,

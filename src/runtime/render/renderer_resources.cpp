@@ -48,16 +48,33 @@ namespace Incubator::Render
         const auto frame = Vulkan::makeFrameUniform(thumbnail);
         ensureHdrPipelines();
         std::vector<std::shared_ptr<void>> retained;
-        const auto draws = resolveDraws(thumbnail, retained, hdrPipelines_);
+        auto draws = resolveDraws(thumbnail, retained, hdrPipelines_);
+        std::vector<Vulkan::VulkanObjectData> instanceData;
+        instanceData.reserve(draws.size());
+        for (size_t i = 0; i < draws.size(); ++i)
+        {
+            draws[i].instanceOffset = static_cast<uint32_t>(i);
+            instanceData.push_back(draws[i].object);
+        }
         if (!thumbnailBindings_)
         {
             const std::array buffers{std::make_shared<Vulkan::VulkanBuffer>(
                 device_, sizeof(frame), VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT,
                 VK_MEMORY_PROPERTY_HOST_COHERENT_BIT)};
-            thumbnailBindings_ = std::make_unique<Vulkan::VulkanBindingSet>(device_, buffers);
+            thumbnailInstanceBuffer_ = std::make_shared<Vulkan::VulkanBuffer>(
+                device_, INITIAL_INSTANCE_CAPACITY * sizeof(Vulkan::VulkanObjectData),
+                VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT,
+                VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
+            Vulkan::setObjectName(device_, VK_OBJECT_TYPE_BUFFER,
+                                  Vulkan::debugObjectHandle(thumbnailInstanceBuffer_->handle()),
+                                  "ObjectData.ThumbnailSsbo");
+            const std::array instances{thumbnailInstanceBuffer_};
+            thumbnailBindings_ = std::make_unique<Vulkan::VulkanBindingSet>(device_, buffers, instances);
             thumbnailUniform_ = buffers[0];
         }
         thumbnailUniform_->write(0, std::as_bytes(std::span(&frame, 1)));
+        uploadInstanceBuffer(thumbnailInstanceBuffer_, thumbnailBindings_.get(), 0u, instanceData,
+                             "ObjectData.ThumbnailSsbo");
         Vulkan::VulkanSceneTarget target(device_, {extent.width, extent.height}, depthFormat_,
                                          VK_FORMAT_R8G8B8A8_UNORM, true);
         const Vulkan::VulkanDisplayParams display{clearColor, static_cast<uint32_t>(input.display.toneMapping),
@@ -217,7 +234,7 @@ namespace Incubator::Render
 
         auto vertexWords = vertexShader.words();
         auto fragmentWords = fragmentShader.words();
-        auto bindingSet = std::make_unique<Vulkan::VulkanBindingSet>(device_, uniformBuffers_);
+        auto bindingSet = std::make_unique<Vulkan::VulkanBindingSet>(device_, uniformBuffers_, instanceBuffers_);
         ScenePipelines pipelines;
         if (swapchain_ && swapchain_->handle() != VK_NULL_HANDLE)
             pipelines = makeScenePipelines(

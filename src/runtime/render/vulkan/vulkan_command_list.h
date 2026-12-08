@@ -20,7 +20,7 @@ namespace Incubator
             class VulkanPipeline;
             class VulkanSwapchain;
 
-            /// @brief 与顶点 Shader 的 ObjectData 对齐的逐物体常量。
+            /// @brief 与顶点 Shader 的 ObjectInstance 对齐的逐物体实例数据。
             struct alignas(16) VulkanObjectData
             {
                 glm::mat4 model;
@@ -36,17 +36,14 @@ namespace Incubator
             static_assert(sizeof(VulkanObjectData) == 128);
             static_assert(sizeof(VulkanObjectData) <= 128);
 
-            /// @brief 与深度阴影顶点 Shader 的 ObjectData 对齐的逐物体级联常量。
-            struct alignas(16) VulkanShadowObjectData
+            /// @brief 与深度阴影顶点 Shader 的 ShadowPushConstants 对齐的逐层级推送常量。
+            struct alignas(16) VulkanShadowPushConstants
             {
-                glm::mat4 model;
-                uint32_t cascadeIndex = 0u;
-                uint32_t padding[3]{};
+                glm::uvec4 cascadeParams{};  ///< x 为方向光级联索引或聚光灯阴影层索引，其余为零。
             };
-            static_assert(std::is_standard_layout_v<VulkanShadowObjectData>);
-            static_assert(offsetof(VulkanShadowObjectData, model) == 0);
-            static_assert(offsetof(VulkanShadowObjectData, cascadeIndex) == 64);
-            static_assert(sizeof(VulkanShadowObjectData) == 80);
+            static_assert(std::is_standard_layout_v<VulkanShadowPushConstants>);
+            static_assert(offsetof(VulkanShadowPushConstants, cascadeParams) == 0);
+            static_assert(sizeof(VulkanShadowPushConstants) == 16);
 
             struct VulkanDrawItem
             {
@@ -58,6 +55,7 @@ namespace Incubator
                 const VulkanPipeline* pipeline = nullptr;  ///< 指定该绘制项所用的管线变体。
                 VkFrontFace frontFace = VK_FRONT_FACE_COUNTER_CLOCKWISE;
                 bool alphaBlend = false;
+                uint32_t instanceOffset = 0;  ///< 该绘制项在帧槽实例 SSBO 中的起始索引。
             };
 
             /// @brief 深度绘制借用网格和模型矩阵，镂空变体还借用材质描述符集。
@@ -70,6 +68,7 @@ namespace Incubator
                 VkDescriptorSet materialSet;
                 bool doubleSided;
                 VkFrontFace frontFace;
+                uint32_t instanceOffset = 0;  ///< 该绘制项在帧槽实例 SSBO 中的起始索引。
             };
 
             /// @brief 按实心或镂空、单面或双面索引与当前深度格式匹配的管线。

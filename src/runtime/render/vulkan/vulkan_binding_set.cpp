@@ -8,6 +8,7 @@
 
 #include "runtime/core/error/error.h"
 #include "runtime/render/vulkan/vulkan_buffer.h"
+#include "runtime/render/vulkan/vulkan_command_list.h"
 #include "runtime/render/vulkan/vulkan_device.h"
 #include "runtime/render/vulkan/vulkan_image.h"
 
@@ -173,9 +174,13 @@ namespace Incubator
             }
 
             VulkanBindingSet::VulkanBindingSet(const VulkanDevice& device,
-                                               std::span<const std::shared_ptr<VulkanBuffer>> uniformBuffers)
+                                               std::span<const std::shared_ptr<VulkanBuffer>> uniformBuffers,
+                                               std::span<const std::shared_ptr<VulkanBuffer>> instanceBuffers)
                 : device_(device)
             {
+                if (!instanceBuffers.empty() && instanceBuffers.size() != uniformBuffers.size())
+                    throw Error::Exception(Error::Code::RENDER,
+                                           "Instance buffer count must match uniform buffer count");
                 try
                 {
                     constexpr std::array<uint8_t, 4> white{255, 255, 255, 255};
@@ -218,14 +223,15 @@ namespace Incubator
                     checkVk(vkCreateSampler(device_.handle(), &sampler, nullptr, &iblLutSampler_),
                             "vkCreateSampler(iblLut)");
 
-                    constexpr std::array<VkDescriptorSetLayoutBinding, 6> frameBindings{
+                    constexpr std::array<VkDescriptorSetLayoutBinding, 7> frameBindings{
                         {{0, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 1,
                           VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, nullptr},
                          {1, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, nullptr},
                          {2, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, nullptr},
                          {3, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, nullptr},
                          {4, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, nullptr},
-                         {5, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, nullptr}}};
+                         {5, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, nullptr},
+                         {6, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, VK_SHADER_STAGE_VERTEX_BIT, nullptr}}};
                     VkDescriptorSetLayoutCreateInfo layoutInfo{};
                     layoutInfo.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO;
                     layoutInfo.bindingCount = uint32_t(frameBindings.size());
@@ -245,9 +251,10 @@ namespace Incubator
                     checkVk(vkCreateDescriptorSetLayout(device_.handle(), &layoutInfo, nullptr, &materialLayout_),
                             "vkCreateDescriptorSetLayout(material)");
 
-                    const std::array<VkDescriptorPoolSize, 2> poolSizes{
+                    const std::array<VkDescriptorPoolSize, 3> poolSizes{
                         {{VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, uint32_t(uniformBuffers.size())},
-                         {VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 5u * uint32_t(uniformBuffers.size())}}};
+                         {VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 5u * uint32_t(uniformBuffers.size())},
+                         {VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, uint32_t(uniformBuffers.size())}}};
                     VkDescriptorPoolCreateInfo poolInfo{};
                     poolInfo.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO;
                     poolInfo.maxSets = static_cast<uint32_t>(uniformBuffers.size());
@@ -268,6 +275,15 @@ namespace Incubator
                     checkVk(vkAllocateDescriptorSets(device_.handle(), &allocateInfo, descriptorSets_.data()),
                             "vkAllocateDescriptorSets");
 
+                    if (instanceBuffers.empty())
+                    {
+                        const VulkanObjectData identity{glm::mat4(1.0f), {}, {}};
+                        instanceFallback_ = std::make_shared<VulkanBuffer>(
+                            device_, sizeof(VulkanObjectData), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT,
+                            VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT, VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
+                        instanceFallback_->write(0, std::as_bytes(std::span(&identity, 1)));
+                    }
+
                     for (size_t index = 0; index < uniformBuffers.size(); ++index)
                     {
                         VkDescriptorBufferInfo bufferInfo{};
@@ -284,6 +300,11 @@ namespace Incubator
                                                          &bufferInfo,
                                                          nullptr};
                         vkUpdateDescriptorSets(device_.handle(), 1, &write, 0, nullptr);
+                        const auto& instanceBuffer =
+                            instanceBuffers.empty() ? instanceFallback_ : instanceBuffers[index];
+                        if (!instanceBuffer)
+                            throw Error::Exception(Error::Code::RENDER, "Instance buffer cannot be null");
+                        setInstanceBuffer(uint32_t(index), *instanceBuffer);
                         setShadowImage(uint32_t(index));
                         setSpotShadowImage(uint32_t(index));
                     }
@@ -347,6 +368,24 @@ namespace Incubator
                     vkUpdateDescriptorSets(device_.handle(), static_cast<uint32_t>(writes.size()), writes.data(), 0,
                                            nullptr);
                 }
+            }
+
+            void VulkanBindingSet::setInstanceBuffer(uint32_t frameIndex, const VulkanBuffer& buffer)
+            {
+                if (frameIndex >= descriptorSets_.size() || buffer.handle() == VK_NULL_HANDLE)
+                    throw Error::Exception(Error::Code::RENDER, "Invalid instance buffer or frame index");
+                const VkDescriptorBufferInfo bufferInfo{buffer.handle(), 0, buffer.size()};
+                const VkWriteDescriptorSet write{VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET,
+                                                 nullptr,
+                                                 descriptorSets_[frameIndex],
+                                                 6,
+                                                 0,
+                                                 1,
+                                                 VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,
+                                                 nullptr,
+                                                 &bufferInfo,
+                                                 nullptr};
+                vkUpdateDescriptorSets(device_.handle(), 1, &write, 0, nullptr);
             }
 
             void VulkanBindingSet::setShadowImage(uint32_t frameIndex, const VulkanImage* image)
@@ -417,6 +456,8 @@ namespace Incubator
                 addImage(metallicRoughnessFallback_);
                 addImage(iblCubeFallback_);
                 addImage(iblLutFallback_);
+                if (instanceFallback_)
+                    total += instanceFallback_->allocationSize();
                 return total;
             }
         }  // namespace Vulkan

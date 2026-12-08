@@ -167,12 +167,12 @@ namespace Incubator
                     if (draw.materialSet != VK_NULL_HANDLE)
                         vkCmdBindDescriptorSets(commands, VK_PIPELINE_BIND_POINT_GRAPHICS, bound->layout(), 1, 1,
                                                 &draw.materialSet, 0, nullptr);
-                    const VulkanShadowObjectData objectData{draw.model, shadowIndex, {}};
-                    vkCmdPushConstants(commands, bound->layout(), VK_SHADER_STAGE_VERTEX_BIT, 0, sizeof(objectData),
-                                       &objectData);
+                    const VulkanShadowPushConstants shadowPush{glm::uvec4(shadowIndex, 0u, 0u, 0u)};
+                    vkCmdPushConstants(commands, bound->layout(), VK_SHADER_STAGE_VERTEX_BIT, 0, sizeof(shadowPush),
+                                       &shadowPush);
                     vkCmdBindVertexBuffers(commands, 0, 1, &draw.vertexBuffer, &offset);
                     vkCmdBindIndexBuffer(commands, draw.indexBuffer, 0, VK_INDEX_TYPE_UINT32);
-                    vkCmdDrawIndexed(commands, draw.indexCount, 1, 0, 0, 0);
+                    vkCmdDrawIndexed(commands, draw.indexCount, 1, 0, 0, draw.instanceOffset);
                 }
             }
 
@@ -199,11 +199,9 @@ namespace Incubator
                     }
                     vkCmdBindDescriptorSets(commandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS, bound->layout(), 1, 1,
                                             &draw.materialSet, 0, nullptr);
-                    vkCmdPushConstants(commandBuffer, bound->layout(), VK_SHADER_STAGE_VERTEX_BIT, 0,
-                                       sizeof(draw.object), &draw.object);
                     vkCmdBindVertexBuffers(commandBuffer, 0, 1, &draw.vertexBuffer, &vertexOffset);
                     vkCmdBindIndexBuffer(commandBuffer, draw.indexBuffer, 0, VK_INDEX_TYPE_UINT32);
-                    vkCmdDrawIndexed(commandBuffer, draw.indexCount, 1, 0, 0, 0);
+                    vkCmdDrawIndexed(commandBuffer, draw.indexCount, 1, 0, 0, draw.instanceOffset);
                 }
             }
         }  // namespace Vulkan

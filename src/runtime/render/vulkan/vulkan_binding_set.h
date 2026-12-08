@@ -77,7 +77,8 @@ namespace Incubator
             {
             public:
                 VulkanBindingSet(const VulkanDevice& device,
-                                 std::span<const std::shared_ptr<VulkanBuffer>> uniformBuffers);
+                                 std::span<const std::shared_ptr<VulkanBuffer>> uniformBuffers,
+                                 std::span<const std::shared_ptr<VulkanBuffer>> instanceBuffers = {});
                 ~VulkanBindingSet();
 
                 VulkanBindingSet(const VulkanBindingSet&) = delete;
@@ -86,6 +87,9 @@ namespace Incubator
                 VkDescriptorSetLayout layout() const noexcept;
                 VkDescriptorSetLayout materialLayout() const noexcept;
                 VkDescriptorSet descriptorSet(uint32_t frameIndex) const noexcept;
+                /// @brief 更新指定帧槽的只读实例 SSBO 描述符绑定（set = 0, binding = 6）。
+                /// @note 调用前须完成对应帧槽的 GPU 工作；缓冲须存活至改绑或绑定集销毁。
+                void setInstanceBuffer(uint32_t frameIndex, const VulkanBuffer& buffer);
                 /// @brief 更新阴影绑定；空指针选择已初始化的全亮白图。
                 /// @note 调用前须完成对应帧槽的 GPU 工作；外部图像须存活至改绑或绑定集销毁。
                 void setShadowImage(uint32_t frameIndex, const VulkanImage* image = nullptr);
@@ -112,6 +116,7 @@ namespace Incubator
                 VkDescriptorSetLayout materialLayout_ = VK_NULL_HANDLE;
                 VkDescriptorPool pool_ = VK_NULL_HANDLE;
                 std::vector<VkDescriptorSet> descriptorSets_;
+                std::shared_ptr<VulkanBuffer> instanceFallback_;
                 std::shared_ptr<VulkanImage> shadowFallback_;
                 std::shared_ptr<VulkanImage> normalFallback_;
                 std::shared_ptr<VulkanImage> metallicRoughnessFallback_;

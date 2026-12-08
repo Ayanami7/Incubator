@@ -3,11 +3,15 @@
 
 #include "frame_data.glsl"
 
-layout(push_constant) uniform ObjectData
+layout(set = 0, binding = 6, std430) readonly buffer ObjectInstances
 {
-    mat4 model;
+    ObjectInstance data[];
+} instances;
+
+layout(push_constant) uniform ShadowPushConstants
+{
     uvec4 cascadeParams;
-} object;
+} shadowPush;
 
 layout(location = 0) in vec3 inPosition;
 layout(location = 1) in vec2 inUv;
@@ -15,6 +19,7 @@ layout(location = 0) out vec2 uv;
 
 void main()
 {
-    gl_Position = shadowViewProjection(object.cascadeParams.x) * object.model * vec4(inPosition, 1.0);
+    mat4 model = instances.data[gl_InstanceIndex].model;
+    gl_Position = shadowViewProjection(shadowPush.cascadeParams.x) * model * vec4(inPosition, 1.0);
     uv = inUv;
 }
