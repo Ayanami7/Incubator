@@ -60,7 +60,7 @@ cd build
 
 - `Editor` 与 `demo` 的运行工作目录（cwd）均须为构建目录 `build/`（VS 调试属性 `VS_DEBUGGER_WORKING_DIRECTORY` 与 VS Code 启动配置均已设为该目录），资产与默认配置按 `<cwd>/assets/` 和 `<cwd>/incubator.json` 解析。
 - **配置隔离**：`Editor` 的窗口停靠布局保存在 `<cwd>/incubator-editor-layout.ini`，由 ImGui 自动管理；`demo` 不读取也不持久化布局文件。
-- **编辑器资源**：`Editor` 依赖独立的 `editor_resources` 目标，将应用图标和来源说明部署到 `<cwd>/editor_resources/`。该目录位于用户资产根之外。
+- **编辑器资源**：`Editor` 依赖独立的 `editor_resources` 目标，将应用图标和来源说明部署到 `<cwd>/editor_resources/`。窗口和 About 对话框共用这份图标。About 的版本取自 CMake 项目版本。
 
 ---
 

@@ -43,6 +43,7 @@ namespace Incubator::Editor::EditorTheme
         colors[ImGuiCol_WindowBg] = surfacePanelColor();
         colors[ImGuiCol_ChildBg] = surfaceCanvasColor();
         colors[ImGuiCol_PopupBg] = surfaceOverlayColor();
+        colors[ImGuiCol_ModalWindowDimBg] = rgba(0x0D, 0x10, 0x15, 0x90);
         colors[ImGuiCol_MenuBarBg] = rgba(0x19, 0x1C, 0x20);
         colors[ImGuiCol_DockingEmptyBg] = surfaceCanvasColor();
 

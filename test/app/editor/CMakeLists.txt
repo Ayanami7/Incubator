@@ -1,6 +1,8 @@
 include(GoogleTest)
 
 add_executable(editor_cpu_test
+    editor_asset_browser_cpu_test.cpp
+    editor_command_feedback_cpu_test.cpp
     editor_operations_cpu_test.cpp
     editor_controller_cpu_test.cpp
     editor_widgets_cpu_test.cpp
@@ -12,6 +14,8 @@ set_target_properties(editor_cpu_test PROPERTIES FOLDER "UnitTest/app/editor")
 gtest_discover_tests(editor_cpu_test WORKING_DIRECTORY "${CMAKE_BINARY_DIR}" PROPERTIES LABELS "cpu\\;editor")
 
 add_executable(editor_test
+    editor_asset_workflow_test.cpp
+    editor_command_feedback_test.cpp
     editor_workspace_docs_test.cpp
     editor_workspace_layout_test.cpp
     editor_interaction_test.cpp

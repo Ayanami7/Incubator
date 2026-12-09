@@ -662,7 +662,7 @@ namespace
                              EXPECT_EQ(editor.controller().assetDirectory(), "models/avocado/glTF");
                              {
                                  const ImGuiID rootCrumb =
-                                     ImHashStr("/", 0, assetsWin->GetID("breadcrumb"));
+                                     ImHashStr("###asset-root", 0, assetsWin->GetID("breadcrumb"));
                                  ImGui::ActivateItemByID(rootCrumb);
                              }
                              ++step;

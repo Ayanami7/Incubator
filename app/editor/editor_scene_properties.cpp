@@ -15,6 +15,7 @@
 #include <vector>
 
 #include "app/common/lighting_controls.h"
+#include "editor_asset_drag.h"
 #include "editor_theme.h"
 #include "editor_widgets.h"
 #include "runtime/model/prepared_model.h"
@@ -567,6 +568,7 @@ namespace Incubator::Editor
 
         if (EditorWidgets::sectionHeader("Environment", &EditorIcons::IMAGE))
         {
+            ImGui::BeginGroup();
             rows.label("IBL");
             ImGui::Checkbox("##ibl", &app.iblEnabled());
             const auto& environment = app.scene().environmentPath();
@@ -589,6 +591,18 @@ namespace Incubator::Editor
             if (ImGui::Button("Restore studio"))
                 controller_.setEnvironmentPath(app, "");
             ImGui::EndDisabled();
+            ImGui::TextDisabled("Drop an HDRI here");
+            ImGui::EndGroup();
+            if (ImGui::BeginDragDropTarget())
+            {
+                if (const auto* payload = ImGui::AcceptDragDropPayload(HDRI_ASSET_PAYLOAD))
+                {
+                    const auto path = assetPayloadPath(*payload);
+                    if (!path.empty())
+                        controller_.setEnvironmentPath(app, path);
+                }
+                ImGui::EndDragDropTarget();
+            }
         }
 
         if (controller_.activePanelTransaction() == PanelTransactionKind::Lighting && !lightingOpen)

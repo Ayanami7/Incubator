@@ -167,6 +167,8 @@ namespace Incubator::Editor
         {
             return focusedAssetPath_;
         }
+        /// @brief 高亮目录列表中刚点击的虚拟路径。
+        void focusAsset(std::string_view path) { focusedAssetPath_ = path; }
         /// @brief 显式重载此次会话已缓存的模型变体，返回操作是否成功。
         bool reloadAsset(Scene::Scene& scene, std::string_view virtualPath);
         bool reloadAsset(EditorApp& app, std::string_view virtualPath);
@@ -305,8 +307,8 @@ namespace Incubator::Editor
         /// @brief 将最近场景列表保存到独立轻量偏好文件；写入失败时静默忽略。
         void saveRecentScenes(FileIO::FileIO* fileIO,
                               std::string_view storagePath = "incubator-editor-recent.txt") const;
-        /// @brief 打开最近场景；无未保存修改时直接加载，否则预填路径并进入未保存确认流程。
-        void requestOpenRecent(EditorApp& app, std::string_view path);
+        /// @brief 打开指定场景路径；有未保存修改时先进入确认流程。
+        void requestOpenPath(EditorApp& app, std::string_view path);
 
         /// @brief 确认当前文件对话框动作（Open 或 SaveAs），并在必要时完成挂起流程。
         bool confirmFileAction(std::unique_ptr<Scene::Scene>& scene, std::array<float, 4>& clearColor,

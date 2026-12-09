@@ -1,0 +1,347 @@
+#include "editor_scene.h"
+
+#include <algorithm>
+#include <exception>
+#include <imgui.h>
+#include <imgui_internal.h>
+#include <utility>
+
+#include "editor_resources.h"
+#include "editor_theme.h"
+#include "editor_widgets.h"
+#include "runtime/core/log/logger.h"
+#include "runtime/resource/loader/texture_resource.h"
+
+namespace Incubator::Editor
+{
+    namespace
+    {
+        bool beginCenteredModal(const char* title, float widthInFonts, bool* open = nullptr)
+        {
+            const auto* viewport = ImGui::GetMainViewport();
+            const float width = std::min(ImGui::GetFontSize() * widthInFonts,
+                                         std::max(1.0f, viewport->WorkSize.x - ImGui::GetFontSize()));
+            ImGui::SetNextWindowPos(viewport->GetWorkCenter(), ImGuiCond_Always, {0.5f, 0.5f});
+            ImGui::SetNextWindowSize({width, 0.0f}, ImGuiCond_Always);
+            ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, {ImGui::GetFontSize() * 0.7f, ImGui::GetFontSize() * 0.6f});
+            const auto flags = ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoSavedSettings |
+                               ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoDocking;
+            const bool visible = ImGui::BeginPopupModal(title, open, flags);
+            ImGui::PopStyleVar();
+            return visible;
+        }
+
+        bool confirmButton(const char* label)
+        {
+            ImGui::PushStyleColor(ImGuiCol_Button, EditorTheme::accentMutedColor());
+            ImGui::PushStyleColor(ImGuiCol_ButtonHovered, EditorTheme::accentColor());
+            const bool confirmed = ImGui::Button(label);
+            ImGui::PopStyleColor(2);
+            return confirmed;
+        }
+    }  // namespace
+
+    void EditorScene::registerCommands(EditorApp& app)
+    {
+        commands_ = {};
+        const auto add = [&](const char* category, const char* title, const EditorIcons::Icon& icon, const char* shortcut,
+                             std::function<void()> execute, std::function<bool()> available = {}) {
+            commands_.add({category, title, shortcut, icon.codepoint, std::move(execute), std::move(available)});
+        };
+        const auto selected = [this] { return !controller_.selectedEntities().empty(); };
+        add("File", "New Scene", EditorIcons::FILE, "", [this, &app] { controller_.requestNew(app); });
+        add("File", "Open Scene", EditorIcons::FOLDER, "", [this, &app] { controller_.requestOpen(app); });
+        add("File", "Save Scene", EditorIcons::SAVE, "Ctrl+S", [this] { controller_.requestSave(); });
+        add("File", "Save Scene As", EditorIcons::COPY, "", [this] { controller_.beginSaveAs(); });
+        add("File", "Import External Model", EditorIcons::ADD, "", [this, &app] {
+            if (importModel(app))
+            {
+                assetsOpen_ = true;
+                revealLocatedAsset_ = true;
+            }
+        }, [this] { return static_cast<bool>(pickExternalModel_); });
+        add("File", "Export Viewport Screenshot", EditorIcons::CAMERA, "",
+            [this, &app] { requestExportScreenshot(app); },
+            [this, &app] { return pickScreenshotPath_ && app.sceneOutput().valid(); });
+        add("Edit", "Undo", EditorIcons::RESET, "Ctrl+Z", [this, &app] { controller_.undo(app); },
+            [this] { return controller_.canUndo(); });
+        add("Edit", "Redo", EditorIcons::ROTATE, "Ctrl+Y", [this, &app] { controller_.redo(app); },
+            [this] { return controller_.canRedo(); });
+        add("Edit", "Duplicate Selected", EditorIcons::COPY, "Ctrl+D",
+            [this, &app] { controller_.duplicateSelected(app); }, selected);
+        add("Edit", "Delete Selected", EditorIcons::DELETE, "Del",
+            [this, &app] { controller_.deleteSelected(app); }, selected);
+        add("Viewport", "Focus Selected", EditorIcons::CAMERA, "F",
+            [this, &app] { controller_.focusSelected(app, controller_.lastExtent()); },
+            [this, &app] { return controller_.selectionFocusBounds(app.scene()).has_value(); });
+        add("Viewport", "Toggle Wireframe", EditorIcons::BOX, "",
+            [&app] { app.wireframeEnabled() = !app.wireframeEnabled(); },
+            [&app] { return app.renderer().wireframeSupported(); });
+        add("Viewport", "Toggle Grid", EditorIcons::PANEL, "", [this] { debugOptions_.showGrid = !debugOptions_.showGrid; });
+        add("Viewport", "Toggle Selection Bounds", EditorIcons::BOX, "",
+            [this] { debugOptions_.showSelectionBounds = !debugOptions_.showSelectionBounds; });
+        add("Viewport", "Toggle Light Gizmos", EditorIcons::SUN, "",
+            [this] { debugOptions_.showLightGizmos = !debugOptions_.showLightGizmos; });
+        add("Viewport", "Toggle Shadow Bounds", EditorIcons::BOX, "",
+            [this] { debugOptions_.showShadowBounds = !debugOptions_.showShadowBounds; });
+        add("Viewport", "Toggle Performance Overlay", EditorIcons::PANEL, "",
+            [this] { showStatsOverlay_ = !showStatsOverlay_; });
+        add("Workspace", "Restore Default Layout", EditorIcons::RESET, "", [this] { restoreLayout(); });
+        const auto panel = [&](const char* title, const char* window, const EditorIcons::Icon& icon, bool& open) {
+            add("Workspace", title, icon, "", [this, window, &open] {
+                open = true;
+                requestedPanelFocus_ = window;
+            });
+        };
+        panel("Show Scene Viewport", "Scene", EditorIcons::PANEL, viewportOpen_);
+        panel("Show Objects", "Objects", EditorIcons::BOX, objectsOpen_);
+        panel("Show Properties", "Properties", EditorIcons::SETTINGS, propertiesOpen_);
+        panel("Show Assets", "Assets", EditorIcons::FOLDER, assetsOpen_);
+        panel("Show Console", "Console", EditorIcons::TERMINAL, consoleOpen_);
+    }
+
+    void EditorScene::commandPalette(EditorApp&)
+    {
+        constexpr auto TITLE = "Command Palette";
+        auto& io = ImGui::GetIO();
+        const bool shortcut = io.KeyCtrl && !io.KeyAlt && !io.KeySuper && ImGui::IsKeyPressed(ImGuiKey_K, false);
+        if ((std::exchange(paletteRequested_, false) || shortcut) && requestedDocumentDialog() == DocumentDialog::None &&
+            !ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId | ImGuiPopupFlags_AnyPopupLevel))
+        {
+            commandSearch_.front() = '\0';
+            commandSelection_ = 0;
+            ImGui::OpenPopup(TITLE);
+        }
+        if (!ImGui::IsPopupOpen(TITLE) || !beginCenteredModal(TITLE, 26.0f))
+            return;
+        if (ImGui::IsWindowAppearing())
+            ImGui::SetKeyboardFocusHere();
+        if (EditorWidgets::searchInput("command-search", "Search commands...", commandSearch_))
+            commandSelection_ = 0;
+        const auto results = commands_.search(commandSearch_.data());
+        std::optional<size_t> execute;
+        if (ImGui::IsKeyPressed(ImGuiKey_Escape, false))
+            ImGui::CloseCurrentPopup();
+        else if (results.empty())
+            EditorWidgets::emptyState(EditorIcons::SEARCH, "No matching commands", "Try a different command name.");
+        else
+        {
+            commandSelection_ = std::min(commandSelection_, results.size() - 1);
+            const bool up = ImGui::IsKeyPressed(ImGuiKey_UpArrow);
+            const bool down = ImGui::IsKeyPressed(ImGuiKey_DownArrow);
+            if (up && commandSelection_ > 0)
+                --commandSelection_;
+            if (down && commandSelection_ + 1 < results.size())
+                ++commandSelection_;
+            if (ImGui::IsKeyPressed(ImGuiKey_Enter, false) || ImGui::IsKeyPressed(ImGuiKey_KeypadEnter, false))
+                execute = results[commandSelection_];
+
+            const float rowHeight = ImGui::GetFrameHeightWithSpacing();
+            const float maxHeight = ImGui::GetMainViewport()->WorkSize.y * 0.55f;
+            const float height = std::min({maxHeight, rowHeight * 7.0f, rowHeight * results.size()});
+            if (ImGui::BeginChild("##commands", {0, height}, ImGuiChildFlags_Borders))
+            {
+                for (size_t i = 0; i < results.size(); ++i)
+                {
+                    const size_t index = results[i];
+                    const auto& command = commands_.commands()[index];
+                    ImGui::PushID(static_cast<int>(index));
+                    if (ImGui::Selectable("##command", i == commandSelection_, 0, {0, ImGui::GetFrameHeight()}))
+                        execute = index;
+                    if ((up || down) && i == commandSelection_)
+                        ImGui::SetScrollHereY();
+                    const auto min = ImGui::GetItemRectMin();
+                    const auto max = ImGui::GetItemRectMax();
+                    const float pad = ImGui::GetStyle().FramePadding.x;
+                    const float y = min.y + (max.y - min.y - ImGui::GetFontSize()) * 0.5f;
+                    const float shortcutWidth = command.shortcut.empty() ? 0.0f :
+                        ImGui::CalcTextSize(command.shortcut.data()).x + 2.0f * pad;
+                    auto* draw = ImGui::GetWindowDrawList();
+                    const auto textColor = ImGui::GetColorU32(ImGuiCol_Text);
+                    float x = min.x + pad;
+                    if (const auto* icon = EditorIcons::iconLabel(EditorIcons::Icon(command.icon), nullptr))
+                    {
+                        draw->AddText({x, y}, ImGui::GetColorU32(EditorTheme::accentHoverColor()), icon);
+                        x += ImGui::CalcTextSize(icon).x + pad;
+                    }
+                    const float right = max.x - shortcutWidth - 2.0f * pad;
+                    if (right > x)
+                        ImGui::RenderTextEllipsis(draw, {x, y}, {right, max.y}, right, right,
+                                                  command.title.data(), command.title.data() + command.title.size(), nullptr);
+                    if (shortcutWidth > 0.0f)
+                    {
+                        draw->AddRectFilled({max.x - shortcutWidth - pad, y}, {max.x - pad, y + ImGui::GetFontSize()},
+                                            ImGui::GetColorU32(EditorTheme::surfaceOverlayColor()), 4.0f);
+                        draw->AddText({max.x - shortcutWidth, y}, textColor, command.shortcut.data());
+                    }
+                    ImGui::PopID();
+                }
+            }
+            ImGui::EndChild();
+            if (execute)
+                ImGui::CloseCurrentPopup();
+        }
+        ImGui::EndPopup();
+        if (execute)
+            commands_.execute(*execute);
+    }
+
+    EditorScene::DocumentDialog EditorScene::requestedDocumentDialog() const
+    {
+        if (controller_.pendingAction() != PendingAction::None && !controller_.pendingSaveAs())
+            return DocumentDialog::Unsaved;
+        switch (controller_.fileAction())
+        {
+            case FileAction::Open: return DocumentDialog::Open;
+            case FileAction::SaveAs: return DocumentDialog::SaveAs;
+            case FileAction::None: return DocumentDialog::None;
+        }
+        return DocumentDialog::None;
+    }
+
+    void EditorScene::documentDialogs(EditorApp& app)
+    {
+        const auto title = [](DocumentDialog dialog) -> const char* {
+            switch (dialog)
+            {
+                case DocumentDialog::Unsaved: return "Unsaved changes";
+                case DocumentDialog::Open: return "Open scene";
+                case DocumentDialog::SaveAs: return "Save scene as";
+                case DocumentDialog::None: return nullptr;
+            }
+            return nullptr;
+        };
+        const auto requested = requestedDocumentDialog();
+        if (requested != documentDialog_)
+        {
+            if (requested != DocumentDialog::None)
+            {
+                if (requested != DocumentDialog::Unsaved)
+                    controller_.refreshSceneFiles(app.fileIO());
+                ImGui::OpenPopup(title(requested));
+            }
+            else if (const auto* previous = title(documentDialog_);
+                     previous && ImGui::IsPopupOpen(previous) && beginCenteredModal(previous, 26.0f))
+            {
+                ImGui::CloseCurrentPopup();
+                ImGui::EndPopup();
+            }
+            documentDialog_ = requested;
+        }
+        if (requested == DocumentDialog::None)
+            return;
+
+        bool open = true;
+        const bool guard = requested == DocumentDialog::Unsaved;
+        if (beginCenteredModal(title(requested), guard ? 24.0f : 29.0f, &open))
+        {
+            const bool escape = ImGui::IsKeyPressed(ImGuiKey_Escape, false);
+            const auto file = controller_.scenePath();
+            if (guard)
+            {
+                ImGui::TextUnformatted("Save changes before continuing?");
+                ImGui::TextWrapped("%s", file.empty() ? "(unsaved)" : std::string(file).c_str());
+                ImGui::Separator();
+                if (ImGui::Button("Cancel") || escape)
+                    open = false;
+                ImGui::SameLine();
+                if (ImGui::Button("Discard"))
+                    controller_.discardPendingAction(app);
+                ImGui::SameLine();
+                if (confirmButton("Save"))
+                    controller_.resolveUnsavedSave(app);
+            }
+            else
+            {
+                const bool opening = requested == DocumentDialog::Open;
+                ImGui::TextWrapped("Current file: %s", file.empty() ? "(unsaved)" : std::string(file).c_str());
+                ImGui::Spacing();
+                ImGui::AlignTextToFramePadding();
+                ImGui::TextUnformatted("Scene files");
+                ImGui::SameLine();
+                if (ImGui::SmallButton("Refresh##scene-files"))
+                    controller_.refreshSceneFiles(app.fileIO());
+                bool confirm = false;
+                const float listHeight = std::min(ImGui::GetFontSize() * 7.0f,
+                                                   ImGui::GetMainViewport()->WorkSize.y * 0.3f);
+                if (ImGui::BeginListBox("##scene-files", {-1, listHeight}))
+                {
+                    const auto& files = controller_.sceneFiles();
+                    if (files.empty())
+                        ImGui::TextDisabled("No .json scenes found.");
+                    for (const auto& entry : files)
+                    {
+                        const bool selected = std::string_view(controller_.pathBufferData().data()) == entry;
+                        if (ImGui::Selectable(entry.c_str(), selected, ImGuiSelectableFlags_AllowDoubleClick))
+                        {
+                            controller_.operationPath(entry);
+                            confirm = opening && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left);
+                        }
+                    }
+                    ImGui::EndListBox();
+                }
+                ImGui::TextUnformatted("Target path");
+                ImGui::SetNextItemWidth(-1);
+                auto& path = controller_.pathBufferData();
+                ImGui::InputText("##path", path.data(), path.size());
+                if (controller_.messageError())
+                {
+                    ImGui::PushTextWrapPos();
+                    ImGui::TextColored(EditorTheme::errorColor(), "%s", controller_.message().c_str());
+                    ImGui::PopTextWrapPos();
+                }
+                if (ImGui::Button("Cancel") || escape)
+                    open = false;
+                ImGui::SameLine();
+                if (confirmButton(opening ? "Open" : "Save") || confirm)
+                    controller_.confirmFileAction(app);
+            }
+            if (!open || requested != requestedDocumentDialog())
+                ImGui::CloseCurrentPopup();
+            ImGui::EndPopup();
+        }
+        if (!open)
+        {
+            if (!guard)
+                controller_.cancelFileAction();
+            controller_.cancelPendingAction();
+        }
+        if (!open || requested != requestedDocumentDialog())
+            documentDialog_ = DocumentDialog::None;
+    }
+
+    void EditorScene::aboutDialog(EditorApp& app)
+    {
+        constexpr auto TITLE = "About Incubator";
+        if (std::exchange(aboutRequested_, false))
+            ImGui::OpenPopup(TITLE);
+        if (!ImGui::IsPopupOpen(TITLE) || !beginCenteredModal(TITLE, 20.0f))
+            return;
+        if (!aboutIconId_)
+        {
+            aboutIconId_ = 0;
+            try
+            {
+                if (const auto icon = readEditorIcon(app.fileIO()))
+                    aboutIconId_ = app.renderer().registerUiTexture(app.renderer().createTexture(*icon));
+            }
+            catch (const std::exception& error)
+            {
+                Log::Registry::get("editor").warn("Cannot show Editor brand icon: {}", error.what());
+            }
+        }
+        if (*aboutIconId_ != 0)
+        {
+            const float size = ImGui::GetFontSize() * 2.5f;
+            ImGui::Image(static_cast<ImTextureID>(*aboutIconId_), {size, size});
+            ImGui::SameLine();
+        }
+        ImGui::TextUnformatted("Incubator " INCUBATOR_EDITOR_VERSION);
+        ImGui::SeparatorText("Shortcuts");
+        ImGui::TextUnformatted("Ctrl+K   Command Palette\nCtrl+S   Save scene\nCtrl+Z   Undo\n"
+                               "Ctrl+Y   Redo\nW / E / R   Move / Rotate / Scale\nF   Focus selected");
+        if (confirmButton("Close") || ImGui::IsKeyPressed(ImGuiKey_Escape, false))
+            ImGui::CloseCurrentPopup();
+        ImGui::EndPopup();
+    }
+}  // namespace Incubator::Editor

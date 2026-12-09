@@ -16,6 +16,7 @@
 
 #include "app/common/lighting_controls.h"
 #include "app/common/viewport.h"
+#include "editor_asset_drag.h"
 #include "editor_resources.h"
 #include "editor_theme.h"
 #include "runtime/core/error/error.h"
@@ -36,6 +37,10 @@ namespace Incubator::Editor
         applyEditorWindowIcon(app.fileIO(), app.window());
         app.renderer().setUiStyleCallback(EditorTheme::applyEditorTheme);
         controller_.initialize(app, path);
+        registerCommands(app);
+        controller_.operations().setNoticeSink([this](NoticeLevel level, std::string_view message) {
+            toasts_.push(level, std::string(message));
+        });
         app.setDebugLineBuilder([this, &app](const Scene::SceneFrame& frame, std::vector<Render::DebugLine>& out) {
             out = buildViewportDebugLinesForSelection(app.scene(), controller_.selectedEntities(), debugOptions_,
                                                       frame.shadow);
@@ -57,7 +62,8 @@ namespace Incubator::Editor
             }
             writeRgba8Png(app.fileIO(), path, captured->extent.width, captured->extent.height, captured->rgba8);
             controller_.operations().setStatus(
-                fmt::format("Exported viewport PNG to '{}'", Utils::Utf8::toUtf8String(path.filename())));
+                fmt::format("Exported viewport PNG to '{}'", Utils::Utf8::toUtf8String(path.filename())),
+                NoticeLevel::Success);
             return true;
         }
         catch (const Error::Exception& e)
@@ -91,8 +97,38 @@ namespace Incubator::Editor
         toolbar(app);
         statusBar(app);
         workspace_.begin();
-        app.sceneViewport("Scene", &viewportOpen_, [&] { viewportToolbar(app); });
+        viewportAssetDropped_ = false;
+        app.sceneViewport("Scene", &viewportOpen_, [&] { viewportToolbar(app); },
+                          [&] { viewportAssetTarget(app); });
         controller_.syncViewportExtent(app.sceneExtent());
+    }
+
+    void EditorScene::viewportAssetTarget(EditorApp& app)
+    {
+        if (!ImGui::BeginDragDropTarget())
+            return;
+        if (const auto* payload = ImGui::AcceptDragDropPayload(MODEL_ASSET_PAYLOAD,
+                ImGuiDragDropFlags_AcceptBeforeDelivery | ImGuiDragDropFlags_AcceptNoDrawDefaultRect))
+        {
+            if (payload->IsPreview())
+                ImGui::GetWindowDrawList()->AddRect(ImGui::GetItemRectMin(), ImGui::GetItemRectMax(),
+                                                    ImGui::GetColorU32(EditorTheme::accentHoverColor()),
+                                                    0.0f, 0, 2.0f);
+            if (payload->IsDelivery())
+            {
+                viewportAssetDropped_ = true;
+                const auto path = assetPayloadPath(*payload);
+                const auto cursor = ImGui::GetMousePos();
+                const auto position = modelDropPosition(app.scene().camera(), app.sceneExtent(),
+                                                         app.viewportRegion(), {cursor.x, cursor.y});
+                if (position && !path.empty())
+                {
+                    controller_.commitPanelTransactions(app);
+                    controller_.addModel(app, path, Scene::Transform(*position));
+                }
+            }
+        }
+        ImGui::EndDragDropTarget();
     }
 
     void EditorScene::restoreLayout()
@@ -107,6 +143,7 @@ namespace Incubator::Editor
         auto viewportInput = input;
         viewportInput.keyShift = io.KeyShift;
         viewportInput.keyCtrl = io.KeyCtrl;
+        viewportInput.captureMouse |= viewportAssetDropped_ || ImGui::GetDragDropPayload() != nullptr;
         controller_.input(app, extent, viewportInput, io.MouseDragThreshold);
     }
 
@@ -123,109 +160,15 @@ namespace Incubator::Editor
             ImGui::SetWindowFocus("Assets");
             ImGui::SetWindowFocus("Properties");
         }
-        if (controller_.pendingAction() != PendingAction::None && !controller_.pendingSaveAs())
-        {
-            bool open = true;
-            ImGui::SetNextWindowSize({ImGui::GetFontSize() * 26, 0}, ImGuiCond_Appearing);
-            if (ImGui::Begin("Unsaved changes", &open,
-                             ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoDocking))
-            {
-                const auto file = controller_.scenePath();
-                ImGui::TextUnformatted("Save changes before continuing?");
-                ImGui::PushStyleColor(ImGuiCol_Text, EditorTheme::accentColor());
-                ImGui::TextWrapped("%s", file.empty() ? "(unsaved)" : std::string(file).c_str());
-                ImGui::PopStyleColor();
-                ImGui::Spacing();
-                ImGui::Separator();
-                ImGui::Spacing();
-                if (ImGui::Button("Save"))
-                    controller_.resolveUnsavedSave(app);
-                ImGui::SameLine();
-                if (ImGui::Button("Discard"))
-                    controller_.discardPendingAction(app);
-                ImGui::SameLine();
-                if (ImGui::Button("Cancel"))
-                    open = false;
-            }
-            ImGui::End();
-            if (!open)
-                controller_.cancelPendingAction();
-        }
-        bool confirm = false;
-        const FileAction currentFileAction = controller_.fileAction();
-        if (currentFileAction != FileAction::None && currentFileAction != lastFileAction_)
-            controller_.refreshSceneFiles(app.fileIO());
-        lastFileAction_ = currentFileAction;
-        if (currentFileAction != FileAction::None)
-        {
-            bool open = true;
-            ImGui::SetNextWindowSize({ImGui::GetFontSize() * 30, 0}, ImGuiCond_Appearing);
-            ImGui::Begin(currentFileAction == FileAction::Open ? "Open scene" : "Save scene as", &open,
-                         ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoDocking);
-            const auto file = controller_.scenePath();
-            ImGui::TextWrapped("Current file: %s", file.empty() ? "(unsaved)" : std::string(file).c_str());
-            ImGui::Spacing();
-            ImGui::AlignTextToFramePadding();
-            ImGui::TextUnformatted("Scene files");
-            ImGui::SameLine();
-            if (ImGui::SmallButton("Refresh##scene-files"))
-                controller_.refreshSceneFiles(app.fileIO());
-            if (ImGui::BeginListBox("##scene-files", {-1, ImGui::GetFontSize() * 7.0f}))
-            {
-                const auto& files = controller_.sceneFiles();
-                if (files.empty())
-                {
-                    ImGui::PushStyleColor(ImGuiCol_Text, EditorTheme::mutedTextColor());
-                    ImGui::TextUnformatted("No .json scenes found.");
-                    ImGui::PopStyleColor();
-                }
-                else
-                {
-                    for (const auto& entry : files)
-                    {
-                        const bool isSelected = std::string_view(controller_.pathBufferData().data()) == entry;
-                        if (ImGui::Selectable(entry.c_str(), isSelected, ImGuiSelectableFlags_AllowDoubleClick))
-                        {
-                            controller_.operationPath(entry);
-                            if (currentFileAction == FileAction::Open &&
-                                ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left))
-                                confirm = true;
-                        }
-                    }
-                }
-                ImGui::EndListBox();
-            }
-            ImGui::TextUnformatted("Target path");
-            ImGui::SetNextItemWidth(-1);
-            auto& pathBuf = controller_.pathBufferData();
-            ImGui::InputText("##path", pathBuf.data(), pathBuf.size());
-            if (ImGui::Button(currentFileAction == FileAction::Open ? "Open" : "Save"))
-                confirm = true;
-            ImGui::SameLine();
-            if (ImGui::Button("Cancel"))
-                open = false;
-            ImGui::TextWrapped(
-                "Saving a deployed copy does not update source assets. Build cleanup deletes it; "
-                "asset redeployment may overwrite it.");
-            if (controller_.messageError())
-            {
-                ImGui::PushStyleColor(ImGuiCol_Text, EditorTheme::errorColor());
-                ImGui::TextWrapped("%s", controller_.message().c_str());
-                ImGui::PopStyleColor();
-            }
-            ImGui::End();
-            if (!open)
-            {
-                controller_.cancelFileAction();
-                controller_.cancelPendingAction();
-                lastFileAction_ = FileAction::None;
-                confirm = false;
-            }
-        }
+        if (requestedPanelFocus_)
+            ImGui::SetWindowFocus(std::exchange(requestedPanelFocus_, nullptr));
+        toasts_.advance(app.lastFrameTime().deltaSeconds());
+        commandPalette(app);
+        documentDialogs(app);
+        aboutDialog(app);
         if (controller_.consumeSaveRequested())
             controller_.save(app);
-        if (confirm)
-            controller_.confirmFileAction(app);
+        drawToasts(app);
         updateSmoothedFrameStats(app.lastFrameTime().deltaSeconds());
         handleShortcuts(app);
         drawSelectionOverlay(app);
@@ -313,7 +256,7 @@ namespace Incubator::Editor
                 for (const auto& recentPath : recents)
                 {
                     if (ImGui::MenuItem(recentPath.c_str()))
-                        controller_.requestOpenRecent(app, recentPath);
+                        controller_.requestOpenPath(app, recentPath);
                 }
                 ImGui::EndMenu();
             }
@@ -337,6 +280,9 @@ namespace Incubator::Editor
         }
         if (ImGui::BeginMenu("Edit"))
         {
+            if (ImGui::MenuItem("Command Palette...", "Ctrl+K"))
+                paletteRequested_ = true;
+            ImGui::Separator();
             if (ImGui::MenuItem("Undo", "Ctrl+Z", false, controller_.canUndo()))
                 controller_.undo(app);
             if (ImGui::MenuItem("Redo", "Ctrl+Y", false, controller_.canRedo()))
@@ -363,51 +309,13 @@ namespace Incubator::Editor
                 restoreLayout();
             ImGui::EndMenu();
         }
-        ImGui::EndMainMenuBar();
-    }
-
-    void EditorScene::statusBar(Editor::EditorApp& app)
-    {
-        const auto flags = ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoDocking;
-        const auto& style = ImGui::GetStyle();
-        const float barHeight = ImGui::GetFrameHeight() + style.FramePadding.y * 2.0f;
-        ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, style.FramePadding);
-        ImGui::PushStyleColor(ImGuiCol_WindowBg, EditorTheme::rgba(0x19, 0x1C, 0x20));
-        if (ImGui::BeginViewportSideBar("##status", ImGui::GetMainViewport(), ImGuiDir_Down, barHeight, flags))
+        if (ImGui::BeginMenu("Help"))
         {
-            if (controller_.messageError())
-                ImGui::PushStyleColor(ImGuiCol_Text, EditorTheme::errorColor());
-            const auto text = controller_.statusText();
-            ImGui::TextUnformatted(text.c_str());
-            if (controller_.messageError())
-                ImGui::PopStyleColor();
-            if (ImGui::IsItemHovered())
-            {
-                ImGui::BeginTooltip();
-                ImGui::PushTextWrapPos(ImGui::GetFontSize() * 35);
-                ImGui::TextWrapped("%s\n%s", std::string(controller_.scenePath()).c_str(),
-                                   controller_.message().c_str());
-                ImGui::PopTextWrapPos();
-                ImGui::EndTooltip();
-            }
-
-            char statsBuffer[96]{};
-            std::snprintf(statsBuffer, sizeof(statsBuffer), "Entities: %zu | Cached: %zu",
-                          app.scene().entities().size(), controller_.cachedModels());
-            const float statsWidth = ImGui::CalcTextSize(statsBuffer).x;
-            const float itemRightLocal = ImGui::GetItemRectMax().x - ImGui::GetWindowPos().x;
-            const float rightEdge = ImGui::GetWindowContentRegionMax().x;
-            if (rightEdge - itemRightLocal > statsWidth + ImGui::GetStyle().ItemSpacing.x * 2.0f)
-            {
-                ImGui::SameLine(rightEdge - statsWidth);
-                ImGui::PushStyleColor(ImGuiCol_Text, EditorTheme::mutedTextColor());
-                ImGui::TextUnformatted(statsBuffer);
-                ImGui::PopStyleColor();
-            }
+            if (ImGui::MenuItem("About Incubator"))
+                aboutRequested_ = true;
+            ImGui::EndMenu();
         }
-        ImGui::End();
-        ImGui::PopStyleColor();
-        ImGui::PopStyleVar();
+        ImGui::EndMainMenuBar();
     }
 
     Editor::Callbacks makeCallbacks(std::string startupScene)

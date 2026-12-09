@@ -5,6 +5,9 @@ set(TARGET_NAME Editor)
 set(EDITOR_HEADERS
     asset_thumbnail_cache.h
     editor_app.h
+    editor_asset_browser.h
+    editor_asset_drag.h
+    editor_command_palette.h
     editor_controller.h
     editor_icons.h
     editor_log_buffer.h
@@ -13,6 +16,7 @@ set(EDITOR_HEADERS
     editor_operations.h
     editor_selection.h
     editor_theme.h
+    editor_toasts.h
     editor_widgets.h
     gizmo.h
     selection_overlay.h
@@ -23,11 +27,16 @@ set(EDITOR_HEADERS
 set(EDITOR_SOURCES
     asset_thumbnail_cache.cpp
     editor_app.cpp
+    editor_asset_browser.cpp
+    editor_command_palette.cpp
     editor_controller.cpp
     editor_controller_assets.cpp
     editor_controller_viewport.cpp
     editor_resources.cpp
     editor_scene.cpp
+    editor_scene_console.cpp
+    editor_scene_dialogs.cpp
+    editor_scene_feedback.cpp
     editor_scene_material.cpp
     editor_scene_outliner.cpp
     editor_scene_panels.cpp
@@ -48,6 +57,7 @@ add_library(IncubatorEditorSupport STATIC
     ${EDITOR_SOURCES}
 )
 target_link_libraries(IncubatorEditorSupport PUBLIC IncubatorAppCommon PRIVATE comdlg32)
+target_compile_definitions(IncubatorEditorSupport PRIVATE INCUBATOR_EDITOR_VERSION="${PROJECT_VERSION}")
 set_target_properties(IncubatorEditorSupport PROPERTIES FOLDER "app/editor")
 
 add_executable(${TARGET_NAME} main.cpp)

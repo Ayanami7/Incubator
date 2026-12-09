@@ -151,6 +151,8 @@ namespace Incubator::Editor
 
     bool EditorScene::importModel(EditorApp& app)
     {
+        if (!pickExternalModel_)
+            return false;
         try
         {
             if (const auto path = pickExternalModel_(app))

@@ -147,8 +147,7 @@ namespace Incubator::Editor
         }
         catch (const Error::Exception& error)
         {
-            messageError_ = true;
-            message_ = "Cannot add '" + std::string(path) + "': " + error.message();
+            setStatus("Cannot add '" + std::string(path) + "': " + error.message(), true);
             if (!dynamic_cast<const Model::LoadError*>(&error))
                 Log::Registry::get("editor").error("{}", message_);
             return false;
@@ -247,8 +246,7 @@ namespace Incubator::Editor
         }
         catch (const Error::Exception& error)
         {
-            messageError_ = true;
-            message_ = "Cannot update shading for '" + path + "': " + error.message();
+            setStatus("Cannot update shading for '" + path + "': " + error.message(), true);
             if (!dynamic_cast<const Model::LoadError*>(&error))
                 Log::Registry::get("editor").error("{}", message_);
             return false;
@@ -290,8 +288,7 @@ namespace Incubator::Editor
         }
         catch (const Error::Exception& error)
         {
-            messageError_ = true;
-            message_ = error.message();
+            setStatus(error.message(), true);
             Log::Registry::get("editor").error("Failed to override material slot {}: {}", overrideValue.materialSlot,
                                                error.message());
             return false;
@@ -346,8 +343,7 @@ namespace Incubator::Editor
         auto before = captureSnapshot(scene, clearColor, currentRevision_);
         if (!scene.setParent(id, parent))
         {
-            messageError_ = true;
-            message_ = "Cannot reparent entity: invalid target or cycle";
+            setStatus("Cannot reparent entity: invalid target or cycle", true);
             return false;
         }
         pushUndoSnapshot(std::move(before));
@@ -469,7 +465,8 @@ namespace Incubator::Editor
                                   entity->name.empty() ? "Unnamed" : entity->name, entity->id.value()), true);
         }
         else if (protectedCount)
-            setStatus(fmt::format("Deleted {}. Kept {} with remaining children", order.size(), protectedCount), true);
+            setStatus(fmt::format("Deleted {}. Kept {} with remaining children", order.size(), protectedCount),
+                      NoticeLevel::Warning);
         else
             setStatus(fmt::format("Deleted {} selected", order.size()));
         if (protectedCount)
@@ -624,18 +621,16 @@ namespace Incubator::Editor
             commitTransaction(scene, color);
             std::string target(path);
             Scene::writeScene(file, path, Scene::captureScene(scene, color));
-            messageError_ = false;
-            message_ = "Saved: " + target;
             currentFile_ = std::move(target);
             savedRevision_ = currentRevision_;
+            setStatus("Saved: " + currentFile_, NoticeLevel::Success);
             Log::Registry::get("editor").info("Saved scene '{}' ({} entities)", logPath(currentFile_),
                                               scene.entities().size());
             return true;
         }
         catch (const Error::Exception& error)
         {
-            messageError_ = true;
-            message_ = error.message();
+            setStatus(error.message(), true);
             Log::Registry::get("editor").error("Failed to save scene '{}': {}", path, error.message());
             return false;
         }
@@ -667,8 +662,7 @@ namespace Incubator::Editor
         {
             if (rethrow)
                 throw;
-            messageError_ = true;
-            message_ = error.message();
+            setStatus(error.message(), true);
             if (!dynamic_cast<const Model::LoadError*>(&error))
                 Log::Registry::get("editor").error("Failed to load scene '{}': {}", path, error.message());
             return std::nullopt;
@@ -694,8 +688,7 @@ namespace Incubator::Editor
     {
         if (inTransaction())
         {
-            message_ = "Finish the active edit before reloading a model";
-            messageError_ = true;
+            setStatus("Finish the active edit before reloading a model", NoticeLevel::Warning);
             return std::nullopt;
         }
 
@@ -772,8 +765,7 @@ namespace Incubator::Editor
         }
         catch (const Error::Exception& error)
         {
-            message_ = error.message();
-            messageError_ = true;
+            setStatus(error.message(), true);
             return std::nullopt;
         }
 
@@ -791,8 +783,7 @@ namespace Incubator::Editor
                                        std::move(replacement.overrides));
             }
         }
-        message_ = std::move(success);
-        messageError_ = false;
+        setStatus(std::move(success), report.reloadedVariants ? NoticeLevel::Success : NoticeLevel::Info);
         return report;
     }
 
@@ -800,6 +791,21 @@ namespace Incubator::Editor
     {
         message_ = std::move(message);
         messageError_ = error;
+        if (error && noticeSink_)
+            noticeSink_(NoticeLevel::Error, message_);
+    }
+
+    void EditorOperations::setStatus(std::string message, NoticeLevel level)
+    {
+        message_ = std::move(message);
+        messageError_ = level == NoticeLevel::Error || level == NoticeLevel::Warning;
+        if (noticeSink_)
+            noticeSink_(level, message_);
+    }
+
+    void EditorOperations::setNoticeSink(std::function<void(NoticeLevel, std::string_view)> sink)
+    {
+        noticeSink_ = std::move(sink);
     }
 
     std::string EditorOperations::logPath(std::string_view path)

@@ -3,7 +3,8 @@
 #include <spdlog/sinks/base_sink.h>
 
 #include <algorithm>
-#include <cctype>
+#include <array>
+#include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <deque>
@@ -14,6 +15,7 @@
 #include <vector>
 
 #include "runtime/core/log/logger.h"
+#include "runtime/core/path/path.h"
 
 namespace Incubator::Editor
 {
@@ -24,6 +26,36 @@ namespace Incubator::Editor
         Log::Level level = Log::Level::INFO;
         std::string logger;
         std::string message;
+        std::chrono::system_clock::time_point timestamp;
+    };
+
+    /// @brief 面板用的级别分组；错误组包含 Critical，详细组包含 Trace 与 Debug。
+    enum class ConsoleLevel { Info, Warning, Error, Verbose };
+
+    constexpr ConsoleLevel consoleLevel(Log::Level level) noexcept
+    {
+        if (level == Log::Level::INFO)
+            return ConsoleLevel::Info;
+        if (level == Log::Level::WARN)
+            return ConsoleLevel::Warning;
+        if (level == Log::Level::ERROR || level == Log::Level::CRITICAL)
+            return ConsoleLevel::Error;
+        return ConsoleLevel::Verbose;
+    }
+
+    /// @brief 按日志级别分组和关键字过滤，不依赖界面状态。
+    struct ConsoleFilter
+    {
+        std::array<bool, 4> enabled{true, true, true, false};
+
+        bool matches(const LogEntry& entry, std::string_view keyword) const
+        {
+            if (!enabled[static_cast<size_t>(consoleLevel(entry.level))])
+                return false;
+            const auto needle = Path::toLowerASCII(keyword);
+            return needle.empty() || Path::toLowerASCII(entry.logger).find(needle) != std::string::npos ||
+                   Path::toLowerASCII(entry.message).find(needle) != std::string::npos;
+        }
     };
 
     /// @brief 零 ImGui 依赖的线程安全编辑器日志环形缓冲，挂接至 Log::Registry 全局分发器。
@@ -93,15 +125,9 @@ namespace Incubator::Editor
                 return false;
             if (keyword.empty())
                 return true;
-            const auto toLower = [](std::string_view text) {
-                std::string out(text);
-                for (char& ch : out)
-                    ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
-                return out;
-            };
-            const std::string needle = toLower(keyword);
-            return toLower(entry.logger).find(needle) != std::string::npos ||
-                   toLower(entry.message).find(needle) != std::string::npos;
+            const std::string needle = Path::toLowerASCII(keyword);
+            return Path::toLowerASCII(entry.logger).find(needle) != std::string::npos ||
+                   Path::toLowerASCII(entry.message).find(needle) != std::string::npos;
         }
 
     private:
@@ -128,12 +154,13 @@ namespace Incubator::Editor
             }
         }
 
-        void push(Log::Level level, std::string_view logger, std::string_view message)
+        void push(Log::Level level, std::string_view logger, std::string_view message,
+                  std::chrono::system_clock::time_point timestamp)
         {
             std::lock_guard<std::mutex> lock(mutex_);
             if (entries_.size() >= capacity_)
                 entries_.pop_front();
-            entries_.push_back({++nextSequence_, level, std::string(logger), std::string(message)});
+            entries_.push_back({++nextSequence_, level, std::string(logger), std::string(message), timestamp});
         }
 
         class BufferSink final : public spdlog::sinks::base_sink<std::mutex>
@@ -145,7 +172,7 @@ namespace Incubator::Editor
             void sink_it_(const spdlog::details::log_msg& msg) override
             {
                 owner_.push(mapLevel(msg.level), std::string_view(msg.logger_name.data(), msg.logger_name.size()),
-                            std::string_view(msg.payload.data(), msg.payload.size()));
+                            std::string_view(msg.payload.data(), msg.payload.size()), msg.time);
             }
             void flush_() override {}
 

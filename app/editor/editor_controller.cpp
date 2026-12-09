@@ -213,7 +213,7 @@ namespace Incubator::Editor
         }
     }
 
-    void EditorController::requestOpenRecent(EditorApp& app, std::string_view path)
+    void EditorController::requestOpenPath(EditorApp& app, std::string_view path)
     {
         if (path.empty())
             return;

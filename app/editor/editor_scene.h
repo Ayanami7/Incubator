@@ -8,6 +8,8 @@
 #include <vector>
 
 #include "editor_app.h"
+#include "editor_asset_browser.h"
+#include "editor_command_palette.h"
 #include "editor_controller.h"
 #include "editor_log_buffer.h"
 #include "viewport_debug_lines.h"
@@ -66,7 +68,15 @@ namespace Incubator::Editor
         void ui(Editor::EditorApp& app);
 
     private:
+        enum class DocumentDialog { None, Unsaved, Open, SaveAs };
+
         void handleShortcuts(Editor::EditorApp& app);
+        void registerCommands(EditorApp& app);
+        void commandPalette(EditorApp& app);
+        DocumentDialog requestedDocumentDialog() const;
+        void documentDialogs(EditorApp& app);
+        void aboutDialog(EditorApp& app);
+        void drawToasts(EditorApp& app);
 
         void drawSelectionOverlay(Editor::EditorApp& app) const;
         void updateSmoothedFrameStats(double deltaSeconds) noexcept;
@@ -74,6 +84,7 @@ namespace Incubator::Editor
 
         void assets(Editor::EditorApp& app);
         bool importModel(Editor::EditorApp& app);
+        void viewportAssetTarget(EditorApp& app);
 
         void menu(Editor::EditorApp& app);
 
@@ -101,6 +112,9 @@ namespace Incubator::Editor
 
         EditorController controller_;
         bool assetsGrid_ = false;
+        AssetType assetFilter_ = AssetType::All;
+        std::array<char, 128> assetSearch_{};
+        bool viewportAssetDropped_ = false;
         EditorLogBuffer logBuffer_{512};
         ExternalModelPicker pickExternalModel_;
         ScreenshotPathPicker pickScreenshotPath_;
@@ -120,8 +134,9 @@ namespace Incubator::Editor
         bool revealLocatedAsset_ = false;
         bool consoleOpen_ = true;
         bool consoleAutoScroll_ = true;
-        Log::Level consoleMinLevel_ = Log::Level::INFO;
+        ConsoleFilter consoleLevels_;
         uint64_t lastConsoleSequence_ = 0;
+        uint64_t expandedConsoleEntry_ = 0;
         std::array<char, 128> consoleFilter_{};
         enum class InspectorPage { None, Object, Scene };
         InspectorPage inspectorPage_ = InspectorPage::None;
@@ -135,7 +150,15 @@ namespace Incubator::Editor
         glm::quat rotationDraftQuat_{1.0f, 0.0f, 0.0f, 0.0f};
         glm::vec3 rotationDraftDegrees_{0.0f};
         std::array<char, 128> outlineFilter_{};
-        FileAction lastFileAction_ = FileAction::None;
+        DocumentDialog documentDialog_ = DocumentDialog::None;
+        EditorCommandPalette commands_;
+        EditorToastQueue toasts_;
+        std::array<char, 128> commandSearch_{};
+        size_t commandSelection_ = 0;
+        bool paletteRequested_ = false;
+        bool aboutRequested_ = false;
+        std::optional<uint64_t> aboutIconId_;
+        const char* requestedPanelFocus_ = nullptr;
     };
 
     Editor::Callbacks makeCallbacks(std::string startupScene = "assets/scenes/shadows.json");

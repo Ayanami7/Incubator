@@ -129,7 +129,7 @@ namespace Incubator::Editor
         }
         if (browseDirectory(imported.targetDirectory, &assetSource))
             focusedAssetPath_ = imported.virtualPath;
-        operations_.setStatus("Imported: " + imported.virtualPath);
+        operations_.setStatus("Imported: " + imported.virtualPath, NoticeLevel::Success);
         return std::move(imported.virtualPath);
     }
 

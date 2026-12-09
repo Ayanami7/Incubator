@@ -4,22 +4,65 @@
 #include <imgui_internal.h>
 
 #include <algorithm>
-#include <cctype>
-#include <cmath>
-#include <cstdio>
-#include <glm/matrix.hpp>
-#include <memory>
+#include <array>
 #include <string>
-#include <unordered_map>
 #include <utility>
 #include <vector>
 
-#include "app/common/lighting_controls.h"
+#include "editor_asset_drag.h"
 #include "editor_theme.h"
-#include "runtime/model/prepared_model.h"
+#include "editor_widgets.h"
 
 namespace Incubator::Editor
 {
+    namespace
+    {
+        struct AssetAppearance
+        {
+            const char* label;
+            const EditorIcons::Icon* icon;
+            ImVec4 color;
+        };
+
+        AssetAppearance appearance(AssetType type)
+        {
+            switch (type)
+            {
+                case AssetType::Directory: return {"Folder", &EditorIcons::FOLDER, EditorTheme::badgeDirColor()};
+                case AssetType::Model: return {"Model", &EditorIcons::BOX, EditorTheme::badgeModelColor()};
+                case AssetType::Texture: return {"Texture", &EditorIcons::IMAGE, EditorTheme::badgeTextureColor()};
+                case AssetType::Hdri: return {"HDRI", &EditorIcons::SUN, EditorTheme::warningColor()};
+                case AssetType::Scene: return {"Scene", &EditorIcons::PANEL, EditorTheme::infoColor()};
+                case AssetType::Dependency: return {"Dependency", &EditorIcons::FILE, EditorTheme::mutedTextColor()};
+                default: return {"File", &EditorIcons::FILE, EditorTheme::mutedTextColor()};
+            }
+        }
+
+        void drawAssetName(const std::string& name, ImVec2 position, float width, bool twoLines)
+        {
+            auto* draw = ImGui::GetWindowDrawList();
+            auto* font = ImGui::GetFont();
+            const float fontSize = ImGui::GetFontSize();
+            const char* begin = name.data();
+            const char* end = begin + name.size();
+            const float right = position.x + width;
+            if (twoLines)
+            {
+                const auto* line = font->CalcWordWrapPositionA(fontSize / font->FontSize, begin, end, width);
+                if (line > begin && line < end)
+                {
+                    draw->AddText(position, ImGui::GetColorU32(ImGuiCol_Text), begin, line);
+                    position.y += ImGui::GetTextLineHeight();
+                    begin = line;
+                    while (begin < end && *begin == ' ')
+                        ++begin;
+                }
+            }
+            ImGui::RenderTextEllipsis(draw, position, {right, position.y + ImGui::GetTextLineHeight()},
+                                      right, right, begin, end, nullptr);
+        }
+    }  // namespace
+
     void EditorScene::assets(Editor::EditorApp& app)
     {
         if (!assetsOpen_)
@@ -37,8 +80,9 @@ namespace Incubator::Editor
         // 可点击路径面包屑导航栏
         std::string breadcrumbTarget;
         bool hasBreadcrumbTarget = false;
+        const auto right = ImGui::GetCursorScreenPos().x + ImGui::GetContentRegionAvail().x;
         ImGui::PushID("breadcrumb");
-        if (ImGui::SmallButton("/"))
+        if (ImGui::SmallButton("assets###asset-root"))
         {
             breadcrumbTarget.clear();
             hasBreadcrumbTarget = true;
@@ -56,9 +100,13 @@ namespace Incubator::Editor
                 const std::string cumulative = dir.substr(0, end);
                 if (!segment.empty())
                 {
-                    ImGui::SameLine(0.0f, 4.0f);
-                    ImGui::TextDisabled(">");
-                    ImGui::SameLine(0.0f, 4.0f);
+                    const float width = ImGui::CalcTextSize(segment.c_str()).x + 2.0f * ImGui::GetStyle().FramePadding.x;
+                    if (ImGui::GetItemRectMax().x + width + ImGui::GetFontSize() <= right)
+                    {
+                        ImGui::SameLine(0.0f, 4.0f);
+                        ImGui::TextDisabled(">");
+                        ImGui::SameLine(0.0f, 4.0f);
+                    }
                     ImGui::PushID(segIndex++);
                     if (ImGui::SmallButton(segment.c_str()))
                     {
@@ -154,77 +202,164 @@ namespace Incubator::Editor
             ImGui::TextWrapped("%s", controller_.message().c_str());
             ImGui::PopStyleColor();
         }
-        std::string enter;
-        const auto drawPreview = [&](const Resource::AssetEntry& entry, float size) {
-            const ImVec2 dimensions{size, size};
-            const bool visible = ImGui::IsRectVisible(dimensions);
-            ImGui::Dummy(dimensions);
-            if (!visible)
-                return;
-            const auto preview = controller_.assetThumbnail(app, entry);
-            const auto min = ImGui::GetItemRectMin(), max = ImGui::GetItemRectMax();
-            auto* draw = ImGui::GetWindowDrawList();
-            draw->AddRectFilled(min, max, ImGui::GetColorU32(ImGuiCol_FrameBg), 3.0f);
-            if (preview.state == AssetThumbnailState::Ready)
-            {
-                const auto extent = preview.extent;
-                const float scale = size / std::max(extent.width, extent.height);
-                const ImVec2 inset{(size - scale * extent.width) / 2, (size - scale * extent.height) / 2};
-                draw->AddImage(static_cast<ImTextureID>(preview.textureId), {min.x + inset.x, min.y + inset.y},
-                               {max.x - inset.x, max.y - inset.y});
-                return;
-            }
-            const bool failed = preview.state == AssetThumbnailState::Failed;
-            const char* symbol = failed ? "!" :
-                                 entry.kind == Resource::AssetKind::Directory ? "/" :
-                                 entry.kind == Resource::AssetKind::Dependency ? "-" : "...";
-            const auto label = ImGui::CalcTextSize(symbol);
-            draw->AddText({min.x + (size - label.x) / 2, min.y + (size - label.y) / 2},
-                          ImGui::GetColorU32(failed ? EditorTheme::errorColor() : EditorTheme::mutedTextColor()),
-                          symbol);
-            if (failed && ImGui::IsItemHovered())
-                ImGui::SetTooltip("Preview failed. Refresh or reload to retry.");
+        constexpr std::array filters{
+            EditorWidgets::Segment{"All", nullptr, "All assets", "###assets-filter-all"},
+            EditorWidgets::Segment{"Models", &EditorIcons::BOX, "Models", "###assets-filter-model"},
+            EditorWidgets::Segment{"Textures", &EditorIcons::IMAGE, "Textures", "###assets-filter-texture"},
+            EditorWidgets::Segment{"HDRI", &EditorIcons::SUN, "HDRI", "###assets-filter-hdri"},
+            EditorWidgets::Segment{"Scenes", &EditorIcons::PANEL, "Scenes", "###assets-filter-scene"},
         };
-        const auto drawName = [&](const Resource::AssetEntry& entry, bool focused) {
-            const char* kind = "File";
-            const char* badge = "[FILE]";
-            ImVec4 badgeColor = EditorTheme::mutedTextColor();
-            if (entry.kind == Resource::AssetKind::Directory)
+        size_t selectedFilter = static_cast<size_t>(assetFilter_);
+        const float filterRowWidth = ImGui::GetContentRegionAvail().x;
+        const float minimumSearchWidth = ImGui::GetFontSize() * 3.8f;
+        if (EditorWidgets::segmentedWidth(filters) + minimumSearchWidth + style.ItemSpacing.x <= filterRowWidth)
+        {
+            ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, ImGui::GetFrameHeight() * 0.5f);
+            if (EditorWidgets::segmentedControl("asset-types", filters, selectedFilter))
+                assetFilter_ = static_cast<AssetType>(selectedFilter);
+            ImGui::PopStyleVar();
+        }
+        else
+        {
+            ImGui::SetNextItemWidth(std::min(filterRowWidth, ImGui::GetFontSize() * 4.6f));
+            if (ImGui::BeginCombo("##asset-types", filters[selectedFilter].label))
             {
-                kind = "Directory";
-                badge = "[DIR]";
-                badgeColor = EditorTheme::badgeDirColor();
+                for (size_t i = 0; i < filters.size(); ++i)
+                    if (ImGui::Selectable(filters[i].label, i == selectedFilter))
+                        assetFilter_ = static_cast<AssetType>(i);
+                ImGui::EndCombo();
             }
-            else if (entry.kind == Resource::AssetKind::Model)
+        }
+        if (right - ImGui::GetItemRectMax().x >= minimumSearchWidth + style.ItemSpacing.x)
+            ImGui::SameLine();
+        EditorWidgets::searchInput("asset-search", "Filter assets...", assetSearch_);
+
+        const bool reveal = revealImported || revealLocated;
+        const auto entries = controller_.assetEntries();
+        const auto focusedEntry = std::ranges::find(entries, controller_.focusedAssetPath(), &Resource::AssetEntry::path);
+        if (reveal && focusedEntry != entries.end() && !matchesAssetFilter(*focusedEntry, assetFilter_, assetSearch_.data()))
+        {
+            assetFilter_ = AssetType::All;
+            assetSearch_.front() = '\0';
+        }
+        std::vector<const Resource::AssetEntry*> visibleEntries;
+        for (const auto& entry : entries)
+            if (matchesAssetFilter(entry, assetFilter_, assetSearch_.data()))
+                visibleEntries.push_back(&entry);
+
+        std::string enter;
+        std::string sceneToOpen;
+        const auto drawAsset = [&](const Resource::AssetEntry& entry, bool card) {
+            const auto type = assetType(entry);
+            const auto visual = appearance(type);
+            const bool focused = entry.path == controller_.focusedAssetPath();
+            const float width = std::max(1.0f, ImGui::GetContentRegionAvail().x);
+            const float line = ImGui::GetTextLineHeight();
+            const float padding = style.FramePadding.y;
+            const float previewHeight = card ? line * 2.7f : ImGui::GetFrameHeight();
+            const float height = card ? previewHeight + 2.0f * line + 2.0f * padding : previewHeight;
+            if (ImGui::Selectable("##asset-item", false, ImGuiSelectableFlags_AllowDoubleClick, {width, height}))
             {
-                kind = "Model candidate";
-                badge = "[MODEL]";
-                badgeColor = EditorTheme::badgeModelColor();
+                controller_.focusAsset(entry.path);
+                if (type == AssetType::Directory && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left))
+                    enter = entry.path;
             }
-            else if (entry.kind == Resource::AssetKind::Texture)
+            const auto min = ImGui::GetItemRectMin();
+            const auto max = ImGui::GetItemRectMax();
+            if (focused && reveal)
+                ImGui::SetScrollFromPosY((min.y + max.y) * 0.5f - ImGui::GetWindowPos().y, 0.5f);
+            const bool hovered = ImGui::IsItemHovered();
+            const bool visible = ImGui::IsItemVisible();
+            AssetThumbnailPreview preview;
+            if (visible)
             {
-                kind = "Texture";
-                badge = "[TEX]";
-                badgeColor = EditorTheme::badgeTextureColor();
+                auto* draw = ImGui::GetWindowDrawList();
+                const auto fill = ImGui::GetColorU32(hovered ? EditorTheme::surfaceOverlayColor() :
+                                                     (card ? EditorTheme::surfaceCardColor() : EditorTheme::surfacePanelColor()));
+                draw->AddRectFilled(min, max, fill, style.FrameRounding);
+                if (focused || ImGui::IsItemFocused())
+                    draw->AddRect(min, max, ImGui::GetColorU32(EditorTheme::accentColor()), style.FrameRounding);
+                draw->PushClipRect(min, max, true);
+                preview = controller_.assetThumbnail(app, entry);
+                const float previewSize = std::min(previewHeight, width);
+                const ImVec2 previewMin{card ? (min.x + max.x - previewSize) * 0.5f : min.x + padding, min.y};
+                if (preview.state == AssetThumbnailState::Ready)
+                {
+                    const auto extent = preview.extent;
+                    const float scale = previewSize / std::max(extent.width, extent.height);
+                    const ImVec2 inset{(previewSize - scale * extent.width) * 0.5f,
+                                       (previewSize - scale * extent.height) * 0.5f};
+                    draw->AddImage(static_cast<ImTextureID>(preview.textureId),
+                                   {previewMin.x + inset.x, previewMin.y + inset.y},
+                                   {previewMin.x + previewSize - inset.x, previewMin.y + previewSize - inset.y});
+                }
+                else
+                {
+                    const char* glyph = preview.state == AssetThumbnailState::Failed
+                        ? EditorIcons::iconLabel(EditorIcons::WARNING, "!") : EditorIcons::iconLabel(*visual.icon, nullptr);
+                    if (glyph)
+                    {
+                        const auto size = ImGui::CalcTextSize(glyph);
+                        draw->AddText({previewMin.x + (previewSize - size.x) * 0.5f,
+                                       previewMin.y + (previewHeight - size.y) * 0.5f},
+                                      ImGui::GetColorU32(visual.color), glyph);
+                    }
+                }
+                const auto badgeSize = ImGui::CalcTextSize(visual.label);
+                const ImVec2 badgeMin{card ? min.x + padding : previewMin.x + previewHeight + padding,
+                                      card ? min.y + padding : min.y + (height - line) * 0.5f};
+                draw->AddRectFilled({badgeMin.x - padding * 0.4f, badgeMin.y},
+                                    {badgeMin.x + badgeSize.x + padding * 0.4f, badgeMin.y + line},
+                                    ImGui::GetColorU32(EditorTheme::surfaceCanvasColor()), line * 0.25f);
+                draw->AddText(badgeMin, ImGui::GetColorU32(visual.color), visual.label);
+                const ImVec2 title{card ? min.x + padding : badgeMin.x + badgeSize.x + 2.0f * padding,
+                                   card ? min.y + previewHeight + padding : badgeMin.y};
+                if (title.x < max.x - padding)
+                    drawAssetName(entry.name, title, max.x - title.x - padding, card);
+                draw->PopClipRect();
             }
-            else if (entry.kind == Resource::AssetKind::Dependency)
+
+            if ((type == AssetType::Model || type == AssetType::Hdri) && ImGui::BeginDragDropSource())
             {
-                kind = "Dependency";
-                badge = "[DEP]";
+                ImGui::SetDragDropPayload(type == AssetType::Model ? MODEL_ASSET_PAYLOAD : HDRI_ASSET_PAYLOAD,
+                                          entry.path.data(), entry.path.size(), ImGuiCond_Once);
+                EditorWidgets::badgePill(visual.label, visual.color);
+                ImGui::SameLine();
+                ImGui::TextUnformatted(entry.name.c_str());
+                ImGui::EndDragDropSource();
             }
-            if (focused && assetsGrid_)
-                ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_HeaderHovered));
-            ImGui::PushStyleColor(ImGuiCol_Text, badgeColor);
-            ImGui::TextUnformatted(badge);
-            ImGui::PopStyleColor();
-            ImGui::SameLine(0.0f, 6.0f);
-            ImGui::TextUnformatted(entry.name.c_str());
-            if (focused && assetsGrid_)
-                ImGui::PopStyleColor();
-            if (focused && (revealImported || revealLocated))
-                ImGui::SetScrollHereY();
-            if (ImGui::IsItemHovered())
-                ImGui::SetTooltip("%s\n%s", entry.path.c_str(), kind);
+            else if (hovered && ImGui::BeginItemTooltip())
+            {
+                EditorWidgets::badgePill(visual.label, visual.color);
+                ImGui::TextUnformatted(entry.path.c_str());
+                if (type == AssetType::Texture && preview.state == AssetThumbnailState::Ready)
+                {
+                    const auto extent = preview.extent;
+                    const float scale = ImGui::GetFontSize() * 6.0f / std::max(extent.width, extent.height);
+                    ImGui::Image(static_cast<ImTextureID>(preview.textureId),
+                                 {scale * extent.width, scale * extent.height});
+                }
+                if (preview.state == AssetThumbnailState::Failed)
+                    ImGui::TextDisabled("Preview failed. Refresh or reload to retry.");
+                ImGui::EndTooltip();
+            }
+            if (ImGui::BeginPopupContextItem("asset-actions"))
+            {
+                if (type == AssetType::Model)
+                {
+                    if (ImGui::MenuItem("Add to Scene"))
+                        controller_.addModel(app, entry.path);
+                    if (ImGui::MenuItem("Reload"))
+                        controller_.reloadAsset(app, entry.path);
+                }
+                if (type == AssetType::Scene && ImGui::MenuItem("Open Scene"))
+                    sceneToOpen = entry.path;
+                if (type == AssetType::Hdri && ImGui::MenuItem("Apply as Environment"))
+                    controller_.setEnvironmentPath(app, entry.path);
+                if (ImGui::MenuItem("Copy Virtual Path"))
+                    ImGui::SetClipboardText(entry.path.c_str());
+                ImGui::EndPopup();
+            }
         };
         const auto drawActions = [&](const Resource::AssetEntry& entry) {
             if (entry.kind == Resource::AssetKind::Directory && ImGui::Button("Enter"))
@@ -240,133 +375,51 @@ namespace Incubator::Editor
         };
         const ImGuiTableFlags tableFlags = ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersInnerH |
                                            ImGuiTableFlags_ScrollY | ImGuiTableFlags_SizingStretchProp;
-        const auto actionsWidth = ImGui::CalcTextSize("Add").x + ImGui::CalcTextSize("Reload").x +
-                                  4 * style.FramePadding.x + style.ItemSpacing.x;
-        if (assetsGrid_)
+        const auto actionsWidth = buttonWidth("Add") + buttonWidth("Reload") + style.ItemSpacing.x;
+        if (visibleEntries.empty())
         {
-            const auto cardWidth = std::max(120.0f, actionsWidth + 2 * style.CellPadding.x);
+            EditorWidgets::emptyState(EditorIcons::FOLDER, entries.empty() ? "Empty folder" : "No matching assets",
+                                       entries.empty() ? "Import a model to get started." : "Adjust the search or asset type.");
+        }
+        else if (assetsGrid_)
+        {
+            const auto cardWidth = std::max(ImGui::GetFontSize() * 6.5f, actionsWidth + 2.0f * style.CellPadding.x);
             const auto columns = std::clamp(static_cast<int>(ImGui::GetContentRegionAvail().x / cardWidth), 1, 64);
-            if (ImGui::BeginTable("##asset-grid", columns, ImGuiTableFlags_ScrollY |
-                                                            ImGuiTableFlags_SizingStretchSame |
-                                                            ImGuiTableFlags_BordersInner))
+            if (ImGui::BeginTable("##asset-grid", columns, ImGuiTableFlags_ScrollY | ImGuiTableFlags_SizingStretchSame))
             {
-                for (const auto& entry : controller_.assetEntries())
+                for (const auto* entry : visibleEntries)
                 {
                     ImGui::TableNextColumn();
-                    ImGui::PushID(entry.path.c_str());
-                    drawPreview(entry, 64.0f);
-                    drawName(entry, entry.path == controller_.focusedAssetPath());
-                    drawActions(entry);
+                    ImGui::PushID(entry->path.c_str());
+                    drawAsset(*entry, true);
+                    drawActions(*entry);
                     ImGui::PopID();
                 }
                 ImGui::EndTable();
             }
         }
-        else
+        else if (ImGui::BeginTable("##assets", 2, tableFlags))
         {
-            const bool showHeaders = ImGui::GetContentRegionAvail().y >= 2.0f * ImGui::GetFrameHeightWithSpacing();
-            if (ImGui::BeginTable("##assets", 2, tableFlags))
+            ImGui::TableSetupColumn("Name / type", ImGuiTableColumnFlags_WidthStretch);
+            ImGui::TableSetupColumn("Action", ImGuiTableColumnFlags_WidthFixed, actionsWidth);
+            if (ImGui::GetContentRegionAvail().y >= 2.0f * ImGui::GetFrameHeightWithSpacing())
+                ImGui::TableHeadersRow();
+            for (const auto* entry : visibleEntries)
             {
-                ImGui::TableSetupColumn("Name / type", ImGuiTableColumnFlags_WidthStretch);
-                ImGui::TableSetupColumn("Action", ImGuiTableColumnFlags_WidthFixed, actionsWidth);
-                if (showHeaders)
-                    ImGui::TableHeadersRow();
-                for (const auto& entry : controller_.assetEntries())
-                {
-                    ImGui::PushID(entry.path.c_str());
-                    ImGui::TableNextRow();
-                    ImGui::TableNextColumn();
-                    const bool focused = entry.path == controller_.focusedAssetPath();
-                    if (focused)
-                        ImGui::TableSetBgColor(ImGuiTableBgTarget_RowBg0, ImGui::GetColorU32(ImGuiCol_Header));
-                    drawPreview(entry, 24.0f);
-                    ImGui::SameLine();
-                    drawName(entry, focused);
-                    ImGui::TableNextColumn();
-                    drawActions(entry);
-                    ImGui::PopID();
-                }
-                ImGui::EndTable();
+                ImGui::PushID(entry->path.c_str());
+                ImGui::TableNextRow();
+                ImGui::TableNextColumn();
+                drawAsset(*entry, false);
+                ImGui::TableNextColumn();
+                drawActions(*entry);
+                ImGui::PopID();
             }
+            ImGui::EndTable();
         }
         if (!enter.empty())
             controller_.browseDirectory(enter);
+        if (!sceneToOpen.empty())
+            controller_.requestOpenPath(app, "assets/" + sceneToOpen);
         ImGui::End();
     }
-
-    void EditorScene::consolePanel()
-    {
-        if (!consoleOpen_)
-            return;
-        if (!ImGui::Begin("Console", &consoleOpen_))
-        {
-            ImGui::End();
-            return;
-        }
-
-        const char* levelItems = "Trace\0Debug\0Info\0Warn\0Error\0";
-        int levelIdx = std::clamp(static_cast<int>(consoleMinLevel_), 0, 4);
-        ImGui::SetNextItemWidth(ImGui::GetFontSize() * 5.5f);
-        if (ImGui::Combo("##console-level", &levelIdx, levelItems))
-            consoleMinLevel_ = static_cast<Log::Level>(levelIdx);
-        ImGui::SameLine();
-        ImGui::SetNextItemWidth(std::max(100.0f, ImGui::GetContentRegionAvail().x - ImGui::GetFontSize() * 11.5f));
-        ImGui::InputTextWithHint("##console-filter", "Filter module or message...", consoleFilter_.data(),
-                                 consoleFilter_.size());
-        ImGui::SameLine();
-        ImGui::Checkbox("Auto-scroll", &consoleAutoScroll_);
-        ImGui::SameLine();
-        if (ImGui::Button("Clear##console-clear"))
-            logBuffer_.clear();
-
-        ImGui::Separator();
-        const auto entries = logBuffer_.snapshot();
-        const uint64_t currentSeq = logBuffer_.lastSequence();
-        const std::string_view keyword(consoleFilter_.data());
-        const auto levelTag = [](Log::Level level) -> const char* {
-            switch (level)
-            {
-                case Log::Level::TRACE:
-                    return "TRACE";
-                case Log::Level::DEBUG:
-                    return "DEBUG";
-                case Log::Level::INFO:
-                    return "INFO";
-                case Log::Level::WARN:
-                    return "WARN";
-                case Log::Level::ERROR:
-                    return "ERROR";
-                case Log::Level::CRITICAL:
-                    return "CRIT";
-                case Log::Level::OFF:
-                    break;
-            }
-            return "INFO";
-        };
-
-        if (ImGui::BeginChild("##console-scroll", {0.0f, 0.0f}, false, ImGuiWindowFlags_HorizontalScrollbar))
-        {
-            for (const auto& entry : entries)
-            {
-                if (!EditorLogBuffer::matchesFilter(entry, consoleMinLevel_, keyword))
-                    continue;
-                ImVec4 color = ImGui::GetStyleColorVec4(ImGuiCol_Text);
-                if (entry.level == Log::Level::WARN)
-                    color = ImVec4(0.95f, 0.78f, 0.30f, 1.0f);
-                else if (entry.level == Log::Level::ERROR || entry.level == Log::Level::CRITICAL)
-                    color = EditorTheme::errorColor();
-                else if (entry.level == Log::Level::DEBUG || entry.level == Log::Level::TRACE)
-                    color = EditorTheme::mutedTextColor();
-                ImGui::PushStyleColor(ImGuiCol_Text, color);
-                ImGui::Text("[%s] [%s] %s", levelTag(entry.level), entry.logger.c_str(), entry.message.c_str());
-                ImGui::PopStyleColor();
-            }
-            if (consoleAutoScroll_ && currentSeq != lastConsoleSequence_)
-                ImGui::SetScrollHereY(1.0f);
-            lastConsoleSequence_ = currentSeq;
-        }
-        ImGui::EndChild();
-        ImGui::End();
-    }
-
 }  // namespace Incubator::Editor

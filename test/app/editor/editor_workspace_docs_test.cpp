@@ -258,7 +258,18 @@ namespace
                                  EXPECT_TRUE(editor.controller().isDirty());
                                  editor.controller().requestOpen(app);
                              }
-                             else if (frame == 11) { EXPECT_TRUE(!editor.controller().isDirty() && ImGui::FindWindowByName("Open scene") != nullptr); editor.controller().cancelFileAction(); }
+                             else if (frame == 11)
+                             {
+                                 EXPECT_FALSE(editor.controller().isDirty());
+                                 EXPECT_EQ(editor.controller().fileAction(), Editor::FileAction::Open);
+                             }
+                             else if (frame == 12)
+                             {
+                                 const auto* modal = ImGui::GetTopMostPopupModal();
+                                 ASSERT_NE(modal, nullptr);
+                                 EXPECT_STREQ(modal->Name, "Open scene");
+                                 editor.controller().cancelFileAction();
+                             }
                              else if (frame >= 13) app.requestExit();
                          },
                          [&](auto& app) {
@@ -388,7 +399,7 @@ namespace
                          ASSERT_TRUE(rename("edit before opening recent"));
                          controller.requestOpen(app);
                          controller.discardPendingAction(app);
-                         controller.requestOpenRecent(app, target);
+                         controller.requestOpenPath(app, target);
                          EXPECT_EQ(controller.pendingAction(), Editor::PendingAction::Open);
                          EXPECT_EQ(controller.scenePath(), source);
                          controller.discardPendingAction(app);

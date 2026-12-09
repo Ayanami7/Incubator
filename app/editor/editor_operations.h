@@ -1,5 +1,7 @@
 #pragma once
 
+#include "editor_toasts.h"
+
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -157,6 +159,9 @@ namespace Incubator::Editor
         }
         /// @brief 更新编辑器状态栏消息。
         void setStatus(std::string message, bool error = false);
+        /// @brief 更新状态并将反馈交给当前会话的通知接收方。
+        void setStatus(std::string message, NoticeLevel level);
+        void setNoticeSink(std::function<void(NoticeLevel, std::string_view)> sink);
 
     private:
         struct HistorySnapshot
@@ -187,6 +192,7 @@ namespace Incubator::Editor
         std::string currentFile_;
         std::string message_;
         bool messageError_ = false;
+        std::function<void(NoticeLevel, std::string_view)> noticeSink_;
         std::vector<HistorySnapshot> undoStack_;
         std::vector<HistorySnapshot> redoStack_;
         std::optional<HistorySnapshot> transaction_;
