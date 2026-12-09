@@ -1,7 +1,7 @@
 # 精确测试输入部署到独立资产根；测试界面复用同一份生产字体及许可。
 set(RUNTIME_TEST_ASSET_DIR "${CMAKE_BINARY_DIR}/test-fixtures/assets")
 set(RUNTIME_TEST_FIXTURE_OUTPUTS)
-foreach(FONT_FILE IN ITEMS NotoSansSC-Regular.otf OFL.txt)
+foreach(FONT_FILE IN LISTS INCUBATOR_UI_FONT_FILES)
     set(FONT_OUTPUT "${RUNTIME_TEST_ASSET_DIR}/fonts/${FONT_FILE}")
     add_custom_command(OUTPUT "${FONT_OUTPUT}"
         COMMAND "${CMAKE_COMMAND}" -E make_directory "${RUNTIME_TEST_ASSET_DIR}/fonts"

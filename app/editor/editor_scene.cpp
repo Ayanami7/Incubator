@@ -16,6 +16,7 @@
 
 #include "app/common/lighting_controls.h"
 #include "app/common/viewport.h"
+#include "editor_resources.h"
 #include "editor_theme.h"
 #include "runtime/core/error/error.h"
 #include "runtime/core/utils/utf8.h"
@@ -32,6 +33,7 @@ namespace Incubator::Editor
     void EditorScene::initialize(Editor::EditorApp& app, std::string_view path)
     {
         logBuffer_.attach();
+        applyEditorWindowIcon(app.fileIO(), app.window());
         app.renderer().setUiStyleCallback(EditorTheme::applyEditorTheme);
         controller_.initialize(app, path);
         app.setDebugLineBuilder([this, &app](const Scene::SceneFrame& frame, std::vector<Render::DebugLine>& out) {

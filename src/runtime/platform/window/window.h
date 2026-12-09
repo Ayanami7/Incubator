@@ -2,6 +2,7 @@
 
 #include <cstdint>
 #include <memory>
+#include <span>
 #include <string>
 #include <string_view>
 
@@ -86,6 +87,9 @@ namespace Incubator
             /// @brief 设置窗口标题
             /// @param title 新标题
             virtual void setTitle(std::string_view title) = 0;
+
+            /// @brief 使用调用期间借用的紧密排列 RGBA8 像素设置窗口图标。
+            virtual void setIcon(uint32_t, uint32_t, std::span<const uint8_t>) {}
 
             // ---- 窗口状态查询 ----
 

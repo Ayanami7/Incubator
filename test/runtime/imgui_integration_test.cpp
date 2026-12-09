@@ -132,6 +132,7 @@ namespace
                 for (const ImWchar character : {ImWchar(0x573a), ImWchar(0x666f), ImWchar(0x6a21),
                                                 ImWchar(0x578b), ImWchar(0x6d4b), ImWchar(0x8bd5)})
                     EXPECT_NE(io.FontDefault->FindGlyphNoFallback(character), nullptr);
+                EXPECT_NE(io.FontDefault->FindGlyphNoFallback(0xE151), nullptr);
                 const auto texture = io.Fonts->TexID;
                 const auto log = messages_.str();
                 for (int frame = 0; frame < 3; ++frame)
@@ -231,6 +232,37 @@ namespace
             }
         }
         EXPECT_EQ(messages_.str().find("error|"), std::string::npos) << messages_.str();
+    }
+
+    TEST_F(ImGuiIntegrationTest, MissingIconFontKeepsChineseAndWarnsOnlyOnce)
+    {
+        const auto fontRoot = std::filesystem::current_path() / "assets/fonts";
+        const auto isolated = previousPath_ / "review/imgui-missing-icon-font";
+        std::filesystem::create_directories(isolated / "assets/fonts");
+        std::filesystem::copy_file(fontRoot / "NotoSansSC-Regular.otf", isolated / "assets/fonts/NotoSansSC-Regular.otf",
+                                   std::filesystem::copy_options::overwrite_existing);
+        std::filesystem::current_path(isolated);
+        auto native = window();
+        DpiWindow controlled(*native);
+        controlled.scale = 1.0f;
+        {
+            Render::Renderer renderer(controlled, Render::RendererValidationMode::Required);
+            for (float scale : {1.0f, 2.0f, 1.0f})
+            {
+                controlled.scale = scale;
+                ASSERT_TRUE(renderer.beginUiFrame());
+                const auto& io = ImGui::GetIO();
+                EXPECT_NE(io.FontDefault->FindGlyphNoFallback(0x573a), nullptr);
+                EXPECT_EQ(io.FontDefault->FindGlyphNoFallback(0xE151), nullptr);
+                EXPECT_FLOAT_EQ(io.FontDefault->FontSize, 18.0f * scale);
+                renderer.imgui().endFrame();
+            }
+        }
+        const auto log = messages_.str();
+        const auto warning = log.find("warning|Cannot load UI font 'assets/fonts/lucide.ttf'");
+        ASSERT_NE(warning, std::string::npos);
+        EXPECT_EQ(log.find("lucide.ttf", log.find("lucide.ttf", warning) + 1), std::string::npos);
+        EXPECT_EQ(log.find("error|"), std::string::npos) << log;
     }
 
     TEST_F(ImGuiIntegrationTest, MissingDefaultFontFallsBackWithWarningAndValidRenderer)

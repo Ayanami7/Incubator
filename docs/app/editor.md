@@ -41,7 +41,8 @@ Set-Location build
 
 - **排版自适应**：窄窗口下自动约束左右侧栏（保留至少 30% 中央宽度）与底栏比例（不超过 42% 高度）；面板拖出为独立浮窗时按当前 DPI 字号自动适配紧凑初始大小。
 - **面板恢复**：可通过关闭按钮或 `View` 菜单独立开关五个面板；执行 `View → Restore default layout` 可一键恢复全部面板与默认停靠比例（不会自动覆盖用户既有布局配置）。
-- **字体与缩放**：通过 `Render::Integration::ImGuiRenderer` 加载 `NotoSansSC-Regular.otf`（涵盖英文与常用简体中文），窗口跨不同 DPI 显示器移动时同步重建字体图集。
+- **字体与缩放**：`Render::Integration::ImGuiRenderer` 将 Lucide 图标合并到 Noto Sans SC 界面字体。DPI 变化时重建字体图集，图标字体缺失时使用文字标签。
+- **窗口图标**：启动时从构建目录的 `editor_resources/app_icon.png` 加载图标。Assets 面板的浏览根是 `assets/`。
 
 ---
 

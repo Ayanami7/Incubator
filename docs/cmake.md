@@ -60,6 +60,7 @@ cd build
 
 - `Editor` 与 `demo` 的运行工作目录（cwd）均须为构建目录 `build/`（VS 调试属性 `VS_DEBUGGER_WORKING_DIRECTORY` 与 VS Code 启动配置均已设为该目录），资产与默认配置按 `<cwd>/assets/` 和 `<cwd>/incubator.json` 解析。
 - **配置隔离**：`Editor` 的窗口停靠布局保存在 `<cwd>/incubator-editor-layout.ini`，由 ImGui 自动管理；`demo` 不读取也不持久化布局文件。
+- **编辑器资源**：`Editor` 依赖独立的 `editor_resources` 目标，将应用图标和来源说明部署到 `<cwd>/editor_resources/`。该目录位于用户资产根之外。
 
 ---
 
@@ -74,8 +75,9 @@ cd build
 | `incubator_scenes` | `cmake/assets.cmake` | `<build>/assets/scenes/` | 复制 `mixed.json`、`shadows.json`、`pbr-showcase.json`、`lighting-showcase.json` |
 | `incubator_ibl` | `cmake/assets.cmake` | `<build>/assets/ibl/` | 复制内置棚拍 IBL（`studio_irradiance.ktx`、`studio_prefiltered.ktx`、`studio_brdf_lut.ktx`）与来源说明 |
 | `incubator_config` | `cmake/assets.cmake` | `<build>/incubator.json` | 复制仓库根目录的默认启动配置 |
-| `runtime_ui_fonts` | `cmake/assets.cmake` | `<build>/assets/fonts/` | 复制 `NotoSansSC-Regular.otf` 与 `OFL.txt` 许可 |
-| `incubator_assets` | `cmake/assets.cmake` | 聚合目标 | 汇聚以上 6 个部署目标，供 `Editor`、`demo` 与相关集成测试统一依赖 |
+| `runtime_ui_fonts` | `cmake/assets.cmake` | `<build>/assets/fonts/` | 复制 Noto Sans SC、Lucide 字体及各自许可 |
+| `editor_resources` | `app/editor/CMakeLists.txt` | `<build>/editor_resources/` | 部署 Editor 窗口图标与来源说明 |
+| `incubator_assets` | `cmake/assets.cmake` | 聚合目标 | 汇聚 Shader、模型、场景、IBL、启动配置与界面字体部署，供 `Editor`、`demo` 与相关集成测试统一依赖 |
 | `runtime_test_fixtures` | `test/runtime/CMakeLists.txt` | `<build>/test-fixtures/assets/` | 部署测试专用字体、场景、最小模型、阴影投射/接收模型、精确纹理样本及 Avocado 模型副本 |
 | `runtime_test_shaders` | `test/runtime/CMakeLists.txt` | `<build>/test-fixtures/assets/shaders/` | 将 `incubator_shaders` 编译出的全部生产 SPIR-V 复制到独立测试资产根 |
 

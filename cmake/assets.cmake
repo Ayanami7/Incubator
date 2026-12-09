@@ -61,7 +61,8 @@ add_custom_target(incubator_config DEPENDS "${APP_CONFIG_OUTPUT}")
 
 # 运行界面使用仓库内字体，许可随字体一并部署。
 set(UI_FONT_OUTPUTS)
-foreach(FONT_FILE IN ITEMS NotoSansSC-Regular.otf OFL.txt)
+set(INCUBATOR_UI_FONT_FILES NotoSansSC-Regular.otf OFL.txt lucide.ttf lucide-LICENSE.txt)
+foreach(FONT_FILE IN LISTS INCUBATOR_UI_FONT_FILES)
     set(FONT_OUTPUT "${CMAKE_BINARY_DIR}/assets/fonts/${FONT_FILE}")
     add_custom_command(OUTPUT "${FONT_OUTPUT}"
         COMMAND "${CMAKE_COMMAND}" -E make_directory "${CMAKE_BINARY_DIR}/assets/fonts"

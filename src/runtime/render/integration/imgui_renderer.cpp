@@ -49,30 +49,9 @@ namespace Incubator
                     io.ConfigFlags &= ~ImGuiConfigFlags_ViewportsEnable;
                     try
                     {
-                        try
-                        {
-                            auto fileIO = FileIO::createPlatformFileIO();
-                            auto file = fileIO->open("assets/fonts/NotoSansSC-Regular.otf", FileIO::OpenMode::Read);
-                            if (!file || file->size() == 0 || file->size() > std::numeric_limits<int>::max())
-                                throw Error::Exception(Error::Code::IO,
-                                                       "Cannot load UI font assets/fonts/NotoSansSC-Regular.otf");
-                            fontData_.resize(static_cast<size_t>(file->size()));
-                            size_t offset = 0;
-                            while (offset < fontData_.size())
-                            {
-                                const auto count = file->read(std::span(fontData_).subspan(offset));
-                                if (!count)
-                                    throw Error::Exception(Error::Code::IO, "Incomplete UI font read");
-                                offset += count;
-                            }
-                        }
-                        catch (const std::exception& error)
-                        {
-                            fontData_.clear();
-                            Log::Registry::get("render").warn(
-                                "Cannot load UI font 'assets/fonts/NotoSansSC-Regular.otf', falling back to ImGui default font: {}",
-                                error.what());
-                        }
+                        auto fileIO = FileIO::createPlatformFileIO();
+                        fontData_ = readFont(*fileIO, "assets/fonts/NotoSansSC-Regular.otf");
+                        iconFontData_ = readFont(*fileIO, "assets/fonts/lucide.ttf", true);
                         updateDpi();
                         auto* glfwWindow = static_cast<GLFWwindow*>(window_.getNativeHandle());
                         if (!glfwWindow || !ImGui_ImplGlfw_InitForVulkan(glfwWindow, true))
@@ -129,6 +108,88 @@ namespace Incubator
                     style.ScaleAllSizes(contentScale / framebufferScale);
                 }
 
+                static std::vector<uint8_t> readFont(FileIO::FileIO& fileIO, const char* path, bool icon = false)
+                {
+                    try
+                    {
+                        auto file = fileIO.open(path, FileIO::OpenMode::Read);
+                        const auto size = file ? file->size() : 0;
+                        if (size <= 100 || size > std::numeric_limits<int>::max())
+                            throw Error::Exception(Error::Code::IO, "Invalid UI font size");
+                        std::vector<uint8_t> bytes(static_cast<size_t>(size));
+                        size_t offset = 0;
+                        while (offset < bytes.size())
+                        {
+                            const auto count = file->read(std::span(bytes).subspan(offset));
+                            if (!count)
+                                throw Error::Exception(Error::Code::IO, "Incomplete UI font read");
+                            offset += count;
+                        }
+                        if (icon && !validIconFont(bytes))
+                            throw Error::Exception(Error::Code::IO, "Invalid Lucide TrueType font");
+                        return bytes;
+                    }
+                    catch (const std::exception& error)
+                    {
+                        Log::Registry::get("render").warn("Cannot load UI font '{}', falling back to {}: {}",
+                                                         path, icon ? "text labels" : "ImGui default font",
+                                                         error.what());
+                        return {};
+                    }
+                }
+
+                static bool validIconFont(std::span<const uint8_t> bytes)
+                {
+                    // ImGui 的字体解析器依赖有效的 TrueType 表目录，先排除错误文件与截断文件。
+                    const auto read32 = [&](size_t offset) {
+                        return (uint32_t(bytes[offset]) << 24) | (uint32_t(bytes[offset + 1]) << 16) |
+                               (uint32_t(bytes[offset + 2]) << 8) | bytes[offset + 3];
+                    };
+                    if (read32(0) != 0x00010000)
+                        return false;
+                    const size_t tableCount = read32(4) >> 16;
+                    if (12 + tableCount * 16 > bytes.size())
+                        return false;
+                    constexpr std::array required{0x636d6170u, 0x68656164u, 0x68686561u,
+                                                  0x686d7478u, 0x676c7966u, 0x6c6f6361u};
+                    std::array<bool, required.size()> present{};
+                    for (size_t i = 0; i < tableCount; ++i)
+                    {
+                        const size_t entry = 12 + 16 * i;
+                        const auto offset = read32(entry + 8);
+                        const auto length = read32(entry + 12);
+                        if (offset > bytes.size() || length > bytes.size() - offset)
+                            return false;
+                        const auto table = std::ranges::find(required, read32(entry));
+                        if (table != required.end() && length != 0)
+                            present[table - required.begin()] = true;
+                    }
+                    return std::ranges::all_of(present, [](bool found) { return found; });
+                }
+
+                bool buildMainFont(ImGuiIO& io, float contentScale)
+                {
+                    ImFontConfig textConfig;
+                    textConfig.FontDataOwnedByAtlas = false;
+                    io.FontDefault = io.Fonts->AddFontFromMemoryTTF(
+                        fontData_.data(), static_cast<int>(fontData_.size()), 18.0f * contentScale, &textConfig,
+                        io.Fonts->GetGlyphRangesChineseSimplifiedCommon());
+                    if (io.FontDefault && !iconFontData_.empty())
+                    {
+                        // 范围与随仓库部署的 Lucide 0.563.0 字体一致。
+                        static constexpr ImWchar ICON_RANGES[]{0xE038, 0xE6BB, 0};
+                        ImFontConfig iconConfig;
+                        iconConfig.FontDataOwnedByAtlas = false;
+                        iconConfig.MergeMode = true;
+                        iconConfig.PixelSnapH = true;
+                        iconConfig.GlyphMinAdvanceX = 16.0f * contentScale;
+                        iconConfig.GlyphOffset.y = 2.0f * contentScale;
+                        io.Fonts->AddFontFromMemoryTTF(iconFontData_.data(), static_cast<int>(iconFontData_.size()),
+                                                       15.0f * contentScale, &iconConfig, ICON_RANGES);
+                    }
+                    return io.FontDefault && io.Fonts->Build();
+                }
+
                 void updateDpi()
                 {
                     const float contentScale = window_.getContentScale();
@@ -146,19 +207,22 @@ namespace Incubator
                         throw Error::Exception(Error::Code::RENDER, "Failed to wait before UI font rebuild");
                     auto& io = ImGui::GetIO();
                     io.Fonts->Clear();
-                    if (!fontData_.empty())
+                    if (!fontData_.empty() && !buildMainFont(io, contentScale))
                     {
-                        ImFontConfig fontConfig;
-                        fontConfig.FontDataOwnedByAtlas = false;
-                        io.FontDefault = io.Fonts->AddFontFromMemoryTTF(
-                            fontData_.data(), static_cast<int>(fontData_.size()), 18.0f * contentScale, &fontConfig,
-                            io.Fonts->GetGlyphRangesChineseSimplifiedCommon());
-                        if (!io.FontDefault || !io.Fonts->Build())
+                        io.Fonts->Clear();
+                        if (!iconFontData_.empty())
+                        {
+                            iconFontData_.clear();
+                            Log::Registry::get("render").warn(
+                                "Failed to merge UI font 'assets/fonts/lucide.ttf', falling back to text labels");
+                        }
+                        if (!buildMainFont(io, contentScale))
                         {
                             fontData_.clear();
                             io.Fonts->Clear();
                             Log::Registry::get("render").warn(
-                                "Failed to build UI font 'assets/fonts/NotoSansSC-Regular.otf', falling back to ImGui default font");
+                                "Failed to build UI font 'assets/fonts/NotoSansSC-Regular.otf', "
+                                "falling back to ImGui default font");
                         }
                     }
                     if (fontData_.empty())
@@ -340,6 +404,7 @@ namespace Incubator
                 Window::Window& window_;
                 std::function<void()> styleCallback_;
                 std::vector<uint8_t> fontData_;
+                std::vector<uint8_t> iconFontData_;
                 float contentScale_ = 0;
                 float framebufferScale_ = 0;
                 VkInstance instance_ = VK_NULL_HANDLE;

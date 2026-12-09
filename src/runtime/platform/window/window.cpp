@@ -2,6 +2,8 @@
 
 #include <GLFW/glfw3.h>
 
+#include <limits>
+
 #include "runtime/core/error/error.h"
 #include "runtime/core/log/logger.h"
 
@@ -141,6 +143,17 @@ namespace Incubator
                 {
                     const std::string terminatedTitle(title);
                     glfwSetWindowTitle(window_, terminatedTitle.c_str());
+                }
+
+                void setIcon(uint32_t width, uint32_t height, std::span<const uint8_t> rgba8) override
+                {
+                    if (!width || !height || width > std::numeric_limits<int>::max() ||
+                        height > std::numeric_limits<int>::max() || rgba8.size() % 4 != 0 ||
+                        rgba8.size() / 4 != uint64_t(width) * height)
+                        return;
+                    const GLFWimage image{static_cast<int>(width), static_cast<int>(height),
+                                          const_cast<unsigned char*>(rgba8.data())};
+                    glfwSetWindowIcon(window_, 1, &image);
                 }
 
                 // ---- 窗口状态查询 ----
