@@ -73,6 +73,7 @@ namespace Incubator::Editor
         void drawStatsOverlay(Editor::EditorApp& app) const;
 
         void assets(Editor::EditorApp& app);
+        bool importModel(Editor::EditorApp& app);
 
         void menu(Editor::EditorApp& app);
 
@@ -91,6 +92,8 @@ namespace Incubator::Editor
         void objectProperties(Editor::EditorApp& app);
         void sceneProperties(Editor::EditorApp& app);
         void materialSection(Editor::EditorApp& app, const Scene::Entity& entity, float labelWidth, float controlWidth);
+        void clearMaterialPreviews(Editor::EditorApp& app);
+        void drawMaterialPreviews(Editor::EditorApp& app, const Scene::Entity& entity, size_t slot);
 
         bool selectionSummary(Editor::EditorApp& app);
 
@@ -112,6 +115,7 @@ namespace Incubator::Editor
         bool viewportOpen_ = true;
         bool objectsOpen_ = true;
         bool propertiesOpen_ = true;
+        bool focusObjectName_ = false;
         bool assetsOpen_ = true;
         bool revealLocatedAsset_ = false;
         bool consoleOpen_ = true;
@@ -122,6 +126,9 @@ namespace Incubator::Editor
         enum class InspectorPage { None, Object, Scene };
         InspectorPage inspectorPage_ = InspectorPage::None;
         size_t selectedMaterialSlot_ = 0;
+        size_t previewMaterialSlot_ = 0;
+        std::weak_ptr<const Model::PreparedModel> previewModel_;
+        std::array<uint64_t, 4> materialPreviews_{};
         Scene::EntityId lastObjectEntity_;
         Scene::EntityId lastMaterialEntity_;
         Scene::EntityId rotationDraftEntity_;

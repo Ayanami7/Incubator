@@ -10,6 +10,12 @@ namespace Incubator::Editor::EditorWidgets
 {
     namespace
     {
+        float buttonWidth(const char* text)
+        {
+            return std::max(ImGui::GetFrameHeight(),
+                            ImGui::CalcTextSize(text).x + 2.0f * ImGui::GetStyle().FramePadding.x);
+        }
+
         bool drawIconButton(const char* id, const EditorIcons::Icon& icon, const char* fallback, bool active,
                             const char* tooltip)
         {
@@ -20,8 +26,7 @@ namespace Incubator::Editor::EditorWidgets
                 ImGui::PushStyleColor(ImGuiCol_Button, EditorTheme::accentMutedColor());
                 ImGui::PushStyleColor(ImGuiCol_Border, EditorTheme::accentColor());
             }
-            const float width = ImGui::CalcTextSize(text).x + 2.0f * ImGui::GetStyle().FramePadding.x;
-            const bool pressed = ImGui::Button(label.c_str(), {std::max(ImGui::GetFrameHeight(), width), 0.0f});
+            const bool pressed = ImGui::Button(label.c_str(), {buttonWidth(text), 0.0f});
             if (active)
                 ImGui::PopStyleColor(2);
             if (tooltip)
@@ -63,7 +68,8 @@ namespace Incubator::Editor::EditorWidgets
             ImGui::SetItemTooltip("Reset %s", axes[axis]);
             ImGui::SameLine(0.0f, style.ItemInnerSpacing.x);
             ImGui::SetNextItemWidth(std::max(1.0f, columnWidth - badgeWidth - style.ItemInnerSpacing.x));
-            const bool edited = ImGui::DragFloat("##value", &value[axis], options.step, 0.0f, 0.0f, options.format);
+            const bool edited = ImGui::DragFloat("", &value[axis], options.step, options.min, options.max,
+                                                options.format, ImGuiSliderFlags_AlwaysClamp);
             if (ImGui::IsItemActivated() && callbacks.begin)
                 callbacks.begin();
             if (edited && callbacks.change)
@@ -93,19 +99,23 @@ namespace Incubator::Editor::EditorWidgets
     {
         const auto& style = ImGui::GetStyle();
         bool changed = false;
-        ImGui::PushID(id);
         ImGui::BeginGroup();
         for (size_t index = 0; index < segments.size(); ++index)
         {
             if (index != 0)
                 ImGui::SameLine(0.0f, 1.0f);
-            ImGui::PushID(static_cast<int>(index));
             const auto& segment = segments[index];
+            if (!segment.id)
+            {
+                ImGui::PushID(id);
+                ImGui::PushID(static_cast<int>(index));
+            }
             const char* text = segment.icon ? EditorIcons::iconLabel(*segment.icon, segment.label) : segment.label;
             const ImVec2 textSize = ImGui::CalcTextSize(text);
             const float height = ImGui::GetFrameHeight();
-            const float width = std::max(height, textSize.x + 2.0f * style.FramePadding.x);
-            if (ImGui::InvisibleButton("##segment", {width, height}, ImGuiButtonFlags_EnableNav) && index != selected)
+            const float width = buttonWidth(text);
+            if (ImGui::InvisibleButton(segment.id ? segment.id : "##segment", {width, height},
+                                       ImGuiButtonFlags_EnableNav) && index != selected)
             {
                 selected = index;
                 changed = true;
@@ -128,11 +138,27 @@ namespace Incubator::Editor::EditorWidgets
             if (ImGui::IsItemFocused())
                 draw->AddRect(min, max, ImGui::GetColorU32(ImGuiCol_NavCursor), style.FrameRounding, corners);
             ImGui::SetItemTooltip("%s", segment.tooltip ? segment.tooltip : segment.label);
-            ImGui::PopID();
+            if (!segment.id)
+            {
+                ImGui::PopID();
+                ImGui::PopID();
+            }
         }
         ImGui::EndGroup();
-        ImGui::PopID();
         return changed;
+    }
+
+    float segmentedWidth(std::span<const Segment> segments)
+    {
+        float width = segments.empty() ? 0.0f : static_cast<float>(segments.size() - 1);
+        for (const auto& segment : segments)
+            width += segment.icon ? iconButtonWidth(*segment.icon, segment.label) : buttonWidth(segment.label);
+        return width;
+    }
+
+    float iconButtonWidth(const EditorIcons::Icon& icon, const char* fallback)
+    {
+        return buttonWidth(EditorIcons::iconLabel(icon, fallback));
     }
 
     bool iconButton(const char* id, const EditorIcons::Icon& icon, const char* fallback, const char* tooltip)

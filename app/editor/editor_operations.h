@@ -88,6 +88,9 @@ namespace Incubator::Editor
         /// @brief 自底向上删除可删除的选中实体，保护仍有子级的实体。
         bool removeSelected(Scene::Scene& scene, const std::array<float, 4>& clearColor);
         bool clear(Scene::Scene& scene, const std::array<float, 4>& clearColor);
+
+        /// @brief 打开空白未命名文档并重置文档编辑历史。
+        void newDocument(Scene::Scene& scene, std::array<float, 4>& clearColor);
         bool setLighting(Scene::Scene& scene, const std::array<float, 4>& clearColor, Render::Lighting lighting);
         bool setDisplay(Scene::Scene& scene, const std::array<float, 4>& clearColor, Render::DisplaySettings display);
         bool setEnvironmentPath(Scene::Scene& scene, const std::array<float, 4>& clearColor, std::string_view path);
@@ -171,6 +174,7 @@ namespace Incubator::Editor
                                         uint64_t revision) const;
         void pushUndoSnapshot(HistorySnapshot before);
         void applySnapshot(Scene::Scene& scene, std::array<float, 4>& clearColor, const HistorySnapshot& snapshot);
+        void resetDocumentHistory(std::string_view path);
         static std::string logPath(std::string_view path);
 
         static constexpr Model::PrepareOptions PREVIEW_OPTIONS{

@@ -15,6 +15,7 @@ add_executable(editor_test
     editor_workspace_docs_test.cpp
     editor_workspace_layout_test.cpp
     editor_interaction_test.cpp
+    editor_panel_controls_test.cpp
     editor_editing_workflow_test.cpp
     editor_render_wiring_test.cpp
     editor_resources_test.cpp

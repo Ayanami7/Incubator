@@ -52,10 +52,11 @@ Set-Location build
 
 | 操作 / 控件 | 说明 |
 |---|---|
-| **树形列表与内联可见性** | 按同级创建顺序展示层级缩进、名称与 `EntityId`（空名显示 `Unnamed`，名称后附加 `(#id)`）；左侧 `##vis` 复选框独立切换单实体显隐而不改变选中状态（隐藏父级不连带隐藏子级） |
+| **树形列表与行内可见性** | 按同级创建顺序展示层级缩进、实体类型、名称与 `EntityId`。右侧眼睛按钮可切换该行实体的可见性，同时保留当前选中项 |
 | **大纲过滤** | 顶部搜索框支持按名称子串或 `#id` 过滤；子级命中时自动保留并展开其祖先路径 |
 | **多选操作** | 单击替换选择；`Ctrl + 点击` 切换单项选中；`Shift + 点击` 在当前可见行中从锚点连续区间选中 |
 | **父子层级操作** | `Objects → More...` 提供 `Parent selected to... (keep local)` 与 `Unparent selected (keep local)`，自动过滤自身与后代以防止循环，成功变更记 1 步撤销 |
+| **实体右键菜单** | 可打开名称编辑、复制、聚焦相机、切换可见性、解除父级或删除该实体 |
 | **创建与批量编辑** | `New model / Create object` 按预设添加共享模型；`Show selected` / `Hide selected`、`Duplicate`（保持集合内父子关系；非空名追加`" 副本"`，空名命名为`"未命名 副本"`）、`Delete selected`（自底向上删除叶节点并保护仍有子级的节点）与 `Clear scene` 均记入撤销栈 |
 
 ### 2. 视口点选、框选与 Transform Gizmo
@@ -72,10 +73,10 @@ Set-Location build
 `Properties` 拆分为 `Object` 与 `Scene` 两个页签（切换选中实体时保留当前页签；切页、关闭面板或切换选中时自动结算进行中的连续编辑事务）：
 
 - **`Object` 页**：
-  - 展示选中摘要（多选时提供保留主选、清空选择、显隐、复制与删除等操作）与当前模型的来源路径（点击 `Locate in Assets` 自动打开并滚动定位到 `Assets` 面板对应文件）。
-  - **Name / Visible / Position / Rotation / Scale**：双列对齐与轴色标布局，支持分项重置按钮；`Rotation` 维护欧拉角草稿再转换为四元数避免反解跳变；连续输入与拖动通过事务折叠为单步撤销。
+  - 顶部可编辑名称和可见性。多选时显示主选、显隐、复制与删除等批量操作。模型分区显示来源、网格与材质槽数，可定位至 Assets 或热重载。
+  - **Transform**：点击 `X`、`Y`、`Z` 重置单轴，点击行标题旁的重置按钮重置整行。`Rotation` 保留欧拉角草稿，连续输入与拖动各折叠为单步撤销。
   - **Shading**：按 `Unlit` / `Lambert` / `PBR` 切换准备模式（源 `unlit` 材质保持不受光），复用 `ModelManager` 缓存并纳入撤销栈。
-  - **Material（材质槽覆盖）**：选择源模型材质槽，只读显示 `AlphaMode`（`Opaque` / `Mask` / `Blend`）、`Double-sided` 与 `Emissive` 状态；支持修改 PBR 基色染色、粗糙度与金属度（支持 `Texture × Factor` 与 `Fixed value` 切换）及单槽/全部重置。
+  - **Material（材质槽覆盖）**：选择源模型材质槽，可预览该槽已有的 PBR 贴图，并查看透明、双面、法线与自发光状态。支持修改基色染色、粗糙度与金属度，以及单槽或全部重置。
 - **`Scene` 页**：
   - **Lighting**：编辑方向主光（Yaw/Pitch、线性 RGB、强度 `[0, 4]`、环境 `[0, 1]`）与 `Local Lights (N / 16)`（增删 `Point` / `Spot`、单灯启用、`castShadow` 开关、位置/颜色/强度/范围与内外锥角）。
   - **Display & Environment**：设置背景色、`Tone mapping`（`Off` / `Reinhard` / `ACES Filmic`）、`Exposure (EV)`（`[-8, +8]`）、`Skybox`、`Bloom`（开关/阈值/强度）、`Environment (HDRI)`（按需递归枚举 `.hdr`、支持 `Refresh HDRI` 与 `Restore studio`）以及 `SSAO`（开关/半径/偏移/强度）。
@@ -93,7 +94,8 @@ Set-Location build
 
 - **持久化与安全写盘**：支持 `Open...`、`Save`（`Ctrl+S`）、`Save As...` 与 `Recent Scenes`（最近 8 个路径保存至 `incubator-editor-recent.txt`）。保存先写同目录临时文件、刷盘关闭后再原子替换目标，按使用特性写出 JSON `1.1`–`1.4`。
   > **构建副本提示**：从 `build/` 运行时，相对路径打开/保存的是部署副本；需长期入库的场景应显式保存回仓库 `assets/scenes/` 并配置部署规则。
-- **未保存保护**：文档存在未保存改动（标题栏与状态栏显示 `*`）时，触发 `Open`、`Clear scene`、`Exit` 或关闭窗口会弹出三态确认窗（`Save` / `Discard` / `Cancel`）。
+- **顶部工具栏**：提供新建、打开、保存、另存和导入，以及撤销、重做。新建后开启未命名文档并清空文档历史。
+- **未保存保护**：文档存在未保存改动（标题栏与状态栏显示 `*`）时，触发 `New`、`Open`、`Clear scene`、`Exit` 或关闭窗口会弹出三态确认窗（`Save` / `Discard` / `Cancel`）。
 - **快捷键**：`Ctrl+Z`（撤销）、`Ctrl+Y` / `Ctrl+Shift+Z`（重做，上限 64 步，回到已保存修订号自动清除脏标记）、`Ctrl+S`（保存）、`Ctrl+D`（复制）、`Delete`（删除）、`F`（仅在存在有效选中包围盒时聚焦选中；无选中时不重置相机，需重置时使用工具条 `Reset view` 恢复 `(0,0,6)`）、`W`/`E`/`R`/`X`（Gizmo 模式与坐标系）。文本输入、弹窗与活跃拖拽期间自动屏蔽单键快捷键。
 - **视口诊断与截图**：视口 `Display` 菜单提供 `Grid`、`Selection bounds`、`Light gizmos`、`Wireframe`、`Shadow bounds`、`Stats overlay`（默认关闭，开启后在视口右上角以半透明鼠标穿透浮窗实时展示 0.25s 平滑 CPU/FPS、GPU 耗时、主场景/阴影实例数与批次数、8 个 Pass 细分与显存分类）预览开关，顶层只读展示 `CPU frame`、`GPU viewport`、`Scene draws`、`Shadow draws`（同时标明实例数与实际 `Draw Call` 批次数）与 `GPU memory` 汇总，并在嵌套子菜单 `Pass timings`（8 个离屏 Pass 细分耗时，未执行项显示 `Off`）与 `GPU memory`（网格、纹理、离屏目标、统一/杂项缓冲分类占用、总计及可选设备本地堆预算）中呈现详细诊断信息。`File → Export Screenshot...` 调用 `Renderer::captureLastSceneViewport()` 将最近完成的离屏图像（含后处理与选中轮廓、不含 ImGui UI）导出为标准 PNG。
 

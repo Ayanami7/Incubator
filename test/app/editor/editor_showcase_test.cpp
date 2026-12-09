@@ -61,7 +61,7 @@ namespace
                      {
                          case 0:
                              // 通过工具栏 Open... 触发与 File -> Open 相同的场景文件列表，验证三个内置场景均可见。
-                             ImGui::ActivateItemByID(toolbarWin->GetID("Open..."));
+                             ImGui::ActivateItemByID(toolbarWin->GetID("###toolbar-open"));
                              ++step;
                              break;
                          case 1:

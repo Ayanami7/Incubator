@@ -15,6 +15,8 @@ namespace Incubator::Editor::EditorWidgets
         float step = 0.05f;
         const char* format = "%.3f";
         glm::vec3 resetValue{0.0f};
+        float min = 0.0f;
+        float max = 0.0f;
     };
 
     /// @brief 将一次拖动或单轴重置作为一组编辑交给调用方。
@@ -35,13 +37,18 @@ namespace Incubator::Editor::EditorWidgets
         const char* label;
         const EditorIcons::Icon* icon = nullptr;
         const char* tooltip = nullptr;
+        const char* id = nullptr;  ///< 显式提供时使用调用者的控件 ID。
     };
 
     /// @brief 绘制互斥按钮组并在点击后更新选中的索引。
     bool segmentedControl(const char* id, std::span<const Segment> segments, size_t& selected);
+    /// @brief 计算分段组在当前字体与样式下的宽度。
+    float segmentedWidth(std::span<const Segment> segments);
 
     /// @brief 绘制统一尺寸的图标按钮，缺少图标时显示备用文字。
     bool iconButton(const char* id, const EditorIcons::Icon& icon, const char* fallback, const char* tooltip = nullptr);
+    /// @brief 计算图标按钮在当前图标或文字回退下的宽度。
+    float iconButtonWidth(const EditorIcons::Icon& icon, const char* fallback);
 
     /// @brief 绘制带选中反馈的图标按钮，点击后切换值。
     bool iconToggleButton(const char* id, const EditorIcons::Icon& icon, const char* fallback, bool& enabled,

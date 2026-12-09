@@ -386,7 +386,7 @@ namespace
                          else if (step == 2)
                          {
                              EXPECT_FALSE(assets->Active);
-                             ImGui::ActivateItemByID(inspectorItemId(*props, InspectorTab::Object, "Locate in Assets"));
+                             ImGui::ActivateItemByID(inspectorItemId(*props, InspectorTab::Object, "###model-locate"));
                              ++step;
                          }
                          else
@@ -624,28 +624,28 @@ namespace
                              break;
                          case 2:
                              EXPECT_EQ(editor.controller().gizmoMode(), Editor::GizmoMode::Scale);
-                             // 验证 Properties 分项重置按钮（R##reset-pos/rot/scale）。
-                             ImGui::ActivateItemByID(inspectorItemId(*propsWin, InspectorTab::Object, "R##reset-pos"));
+                             // 验证 Properties 的整行重置按钮。
+                             ImGui::ActivateItemByID(inspectorItemId(*propsWin, InspectorTab::Object, "###position-reset"));
                              ++step;
                              break;
                          case 3:
                              EXPECT_EQ(app.scene().find(firstId)->transform.position(), glm::vec3(0.0f));
-                             ImGui::ActivateItemByID(inspectorItemId(*propsWin, InspectorTab::Object, "R##reset-rot"));
+                             ImGui::ActivateItemByID(inspectorItemId(*propsWin, InspectorTab::Object, "###rotation-reset"));
                              ++step;
                              break;
                          case 4:
                              EXPECT_NEAR(std::abs(app.scene().find(firstId)->transform.rotation().w), 1.0f, 1e-4f);
-                             ImGui::ActivateItemByID(inspectorItemId(*propsWin, InspectorTab::Object, "R##reset-scale"));
+                             ImGui::ActivateItemByID(inspectorItemId(*propsWin, InspectorTab::Object, "###scale-reset"));
                              ++step;
                              break;
                          case 5:
                              EXPECT_EQ(app.scene().find(firstId)->transform.scale(), glm::vec3(1.0f));
-                             // 验证 Objects 列表内联 ##vis 不抢占当前选中实体。
+                             // 验证 Objects 列表行内可见性按钮不抢占当前选中实体。
                              if (!objectsWin->DC.ChildWindows.empty())
                              {
                                  auto* listChild = objectsWin->DC.ChildWindows[0];
                                  const ImGuiID secondVisId = ImHashStr(
-                                     "##vis", 0, listChild->GetID(std::to_string(secondId.value()).c_str()));
+                                     "###vis", 0, listChild->GetID(std::to_string(secondId.value()).c_str()));
                                  ImGui::ActivateItemByID(secondVisId);
                                  ++step;
                              }
@@ -675,7 +675,7 @@ namespace
                              break;
                          case 9:
                              EXPECT_FALSE(editor.controller().isDirty());
-                             ImGui::ActivateItemByID(toolbarWin->GetID("Open..."));
+                             ImGui::ActivateItemByID(toolbarWin->GetID("###toolbar-open"));
                              ++step;
                              break;
                          case 10:

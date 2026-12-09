@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <fmt/format.h>
 #include <glm/matrix.hpp>
 #include <memory>
 #include <string>
@@ -15,6 +16,7 @@
 
 #include "app/common/lighting_controls.h"
 #include "editor_theme.h"
+#include "editor_widgets.h"
 #include "runtime/model/prepared_model.h"
 
 namespace Incubator::Editor
@@ -56,7 +58,7 @@ namespace Incubator::Editor
                     inspectorPage_ = page;
                 };
 
-                if (ImGui::BeginTabItem("Object"))
+                if (ImGui::BeginTabItem("Object", nullptr, focusObjectName_ ? ImGuiTabItemFlags_SetSelected : 0))
                 {
                     enterPage(InspectorPage::Object);
                     objectProperties(app);
@@ -77,6 +79,7 @@ namespace Incubator::Editor
             controller_.commitPanelTransactions(app);
         if (visiblePage != InspectorPage::Object)
         {
+            clearMaterialPreviews(app);
             lastObjectEntity_ = {};
             lastMaterialEntity_ = {};
             selectedMaterialSlot_ = 0;
@@ -111,35 +114,26 @@ namespace Incubator::Editor
         };
         const InspectorRows rows;
         const auto& style = ImGui::GetStyle();
-        const float resetBtnWidth = ImGui::CalcTextSize("R").x + style.FramePadding.x * 2.0f;
-        const float transformWidth = std::max(60.0f, rows.controlWidth - resetBtnWidth - style.ItemSpacing.x);
         const float halfWidth = std::max(60.0f, (rows.availWidth - style.ItemSpacing.x) * 0.5f);
-        const auto rowAxisLabel = [&](const char* label) {
-            const float rowStartX = ImGui::GetCursorPosX();
-            ImGui::AlignTextToFramePadding();
-            ImGui::TextUnformatted(label);
-            const ImVec2 itemMin = ImGui::GetItemRectMin();
-            const ImVec2 itemMax = ImGui::GetItemRectMax();
-            const float barX = itemMax.x + 5.0f;
-            const float barH = std::max(2.0f, (itemMax.y - itemMin.y - 4.0f) / 3.0f);
-            auto* drawList = ImGui::GetWindowDrawList();
-            drawList->AddRectFilled({barX, itemMin.y + 1.0f}, {barX + 3.0f, itemMin.y + 1.0f + barH},
-                                    ImGui::GetColorU32(EditorTheme::axisXColor()));
-            drawList->AddRectFilled({barX, itemMin.y + 2.0f + barH}, {barX + 3.0f, itemMin.y + 2.0f + barH * 2.0f},
-                                    ImGui::GetColorU32(EditorTheme::axisYColor()));
-            drawList->AddRectFilled({barX, itemMin.y + 3.0f + barH * 2.0f},
-                                    {barX + 3.0f, itemMin.y + 3.0f + barH * 3.0f},
-                                    ImGui::GetColorU32(EditorTheme::axisZColor()));
-            ImGui::SameLine(rowStartX + rows.labelWidth);
-        };
+        std::string reloadPath;
 
         if (selectionSummary(app))
             rotationDraftEntity_ = {};
         else if (entity)
         {
-            rows.label("ID");
-            ImGui::Text("#%llu", static_cast<unsigned long long>(entity->id.value()));
-            rows.label("Name");
+            bool visible = entity->visible;
+            const auto& eye = visible ? EditorIcons::EYE : EditorIcons::EYE_OFF;
+            if (EditorWidgets::iconToggleButton("entity-visible", eye, visible ? "Hide" : "Show", visible,
+                                                "Toggle object visibility"))
+                controller_.setVisible(app, entityId, visible);
+            ImGui::SameLine();
+            EditorWidgets::badgePill(("#" + std::to_string(entityId.value())).c_str(), EditorTheme::mutedTextColor());
+            const auto& entityIcon = entity->model ? EditorIcons::BOX : EditorIcons::PANEL;
+            if (const auto* glyph = EditorIcons::iconLabel(entityIcon, nullptr))
+            {
+                ImGui::SameLine();
+                ImGui::TextUnformatted(glyph);
+            }
             const auto nameId = std::to_string(entity->id.value());
             ImGui::PushID(nameId.c_str());
             auto name = EditorController::pathBuffer(entity->name);
@@ -149,8 +143,10 @@ namespace Incubator::Editor
                 data->Buf = buffer->data();
                 return 0;
             };
-            ImGui::SetNextItemWidth(rows.controlWidth);
-            const bool nameChanged = ImGui::InputText("##entity-name", name.data(), name.size(),
+            ImGui::SetNextItemWidth(-1.0f);
+            if (std::exchange(focusObjectName_, false))
+                ImGui::SetKeyboardFocusHere();
+            const bool nameChanged = ImGui::InputTextWithHint("##entity-name", "Object name", name.data(), name.size(),
                                                       ImGuiInputTextFlags_CallbackResize, resize, &name);
             if (ImGui::IsItemActivated() && windowFocused)
                 beginEntityTransaction();
@@ -170,26 +166,6 @@ namespace Incubator::Editor
                 rotationDraftQuat_ = transform.rotation();
                 rotationDraftDegrees_ = glm::degrees(glm::eulerAngles(transform.rotation()));
             }
-            bool visible = entity->visible;
-            rows.label("Visible");
-            if (ImGui::Checkbox("##visible", &visible))
-                operations.setVisible(app.scene(), app.clearColor(), visible);
-            const std::string_view modelPath = entity->model ? std::string_view(entity->model->source().path())
-                                                            : std::string_view{};
-            rows.label("Model source");
-            ImGui::PushTextWrapPos();
-            if (modelPath.empty())
-                ImGui::TextDisabled("None");
-            else
-                ImGui::TextUnformatted(modelPath.data(), modelPath.data() + modelPath.size());
-            ImGui::PopTextWrapPos();
-            ImGui::BeginDisabled(!controller_.canLocateAsset(app.assetSource(), modelPath));
-            if (ImGui::SmallButton("Locate in Assets") && controller_.locateAsset(app.assetSource(), modelPath))
-            {
-                assetsOpen_ = true;
-                revealLocatedAsset_ = true;
-            }
-            ImGui::EndDisabled();
             if (entity->model)
             {
                 int shadingIndex = 1;
@@ -216,60 +192,72 @@ namespace Incubator::Editor
                     controller_.setEntityShading(app, targetShading);
                 }
             }
-            const auto applyTransformWidget = [&](bool edited) {
-                const bool activateStart = ImGui::IsItemActivated();
-                const bool entityActive = controller_.activePanelTransaction() == PanelTransactionKind::Entity;
-                if ((activateStart || (edited && ImGui::IsItemActive() && !entityActive)) && windowFocused)
-                    beginEntityTransaction();
-                if (edited)
-                    operations.setTransform(app.scene(), app.clearColor(), transform);
-                entityWidgetActive |= ImGui::IsItemActive();
-                if (ImGui::IsItemDeactivated())
-                    finishEntityTransaction();
-            };
-            rowAxisLabel("Position");
-            ImGui::SetNextItemWidth(transformWidth);
-            bool edited = ImGui::DragFloat3("##position", &position.x, 0.05f);
-            if (edited)
-                transform.setPosition(position);
-            applyTransformWidget(edited);
-            ImGui::SameLine();
-            if (ImGui::Button("R##reset-pos"))
+
+            if (EditorWidgets::sectionHeader("Transform", &EditorIcons::MOVE))
             {
-                auto resetTransform = entity->transform;
-                resetTransform.setPosition(glm::vec3(0.0f));
-                operations.setTransform(app.scene(), app.clearColor(), resetTransform);
+                const auto drawVector = [&](const char* id, const char* title, glm::vec3& values,
+                                            const EditorWidgets::Vec3Options& options, const auto& apply) {
+                    ImGui::AlignTextToFramePadding();
+                    ImGui::TextUnformatted(title);
+                    ImGui::SameLine();
+                    const std::string resetId = std::string(id) + "-reset";
+                    const std::string vectorId = std::string("##") + id;
+                    const std::string tooltip = std::string("Reset ") + title;
+                    const bool reset = EditorWidgets::iconButton(resetId.c_str(), EditorIcons::RESET, "Reset",
+                                                                 tooltip.c_str());
+                    EditorWidgets::vec3Control(vectorId.c_str(), values, options, {
+                        [&] { if (windowFocused) beginEntityTransaction(); },
+                        [&](const glm::vec3& updated) {
+                            if (windowFocused && controller_.activePanelTransaction() != PanelTransactionKind::Entity)
+                                beginEntityTransaction();
+                            apply(updated);
+                            operations.setTransform(app.scene(), app.clearColor(), transform);
+                        },
+                        finishEntityTransaction});
+                    entityWidgetActive |= ImGui::IsItemActive();
+                    if (reset)
+                    {
+                        finishEntityTransaction();
+                        values = options.resetValue;
+                        apply(values);
+                        operations.setTransform(app.scene(), app.clearColor(), transform);
+                    }
+                };
+                drawVector("position", "Position", position, {}, [&](glm::vec3 value) { transform.setPosition(value); });
+                drawVector("rotation", "Rotation", rotationDraftDegrees_, {.step = 0.5f, .format = "%.1f"},
+                           [&](glm::vec3 value) {
+                               transform.setRotation(glm::quat(glm::radians(value)));
+                               rotationDraftQuat_ = transform.rotation();
+                           });
+                drawVector("scale", "Scale", scale, {.resetValue = glm::vec3(1.0f)},
+                           [&](glm::vec3 value) { transform.setScale(value); });
             }
-            rowAxisLabel("Rotation");
-            ImGui::SetNextItemWidth(transformWidth);
-            edited = ImGui::DragFloat3("##rotation", &rotationDraftDegrees_.x, 0.5f, 0.0f, 0.0f, "%.1f");
-            if (edited)
+
+            if (EditorWidgets::sectionHeader("Model", &EditorIcons::BOX))
             {
-                transform.setRotation(glm::quat(glm::radians(rotationDraftDegrees_)));
-                rotationDraftQuat_ = transform.rotation();
-            }
-            applyTransformWidget(edited);
-            ImGui::SameLine();
-            if (ImGui::Button("R##reset-rot"))
-            {
-                auto resetTransform = entity->transform;
-                resetTransform.setRotation(glm::quat(1.0f, 0.0f, 0.0f, 0.0f));
-                rotationDraftDegrees_ = glm::vec3(0.0f);
-                rotationDraftQuat_ = resetTransform.rotation();
-                operations.setTransform(app.scene(), app.clearColor(), resetTransform);
-            }
-            rowAxisLabel("Scale");
-            ImGui::SetNextItemWidth(transformWidth);
-            edited = ImGui::DragFloat3("##scale", &scale.x, 0.05f);
-            if (edited)
-                transform.setScale(scale);
-            applyTransformWidget(edited);
-            ImGui::SameLine();
-            if (ImGui::Button("R##reset-scale"))
-            {
-                auto resetTransform = entity->transform;
-                resetTransform.setScale(glm::vec3(1.0f));
-                operations.setTransform(app.scene(), app.clearColor(), resetTransform);
+                const std::string modelPath = entity->model ? entity->model->source().path() : std::string{};
+                ImGui::TextWrapped("%s", modelPath.empty() ? "No model assigned" : modelPath.c_str());
+                if (entity->model)
+                {
+                    EditorWidgets::badgePill(fmt::format("{} meshes", entity->model->meshes().size()).c_str(),
+                                             EditorTheme::badgeModelColor());
+                    ImGui::SameLine();
+                    EditorWidgets::badgePill(fmt::format("{} materials", entity->model->materialSlots().size()).c_str(),
+                                             EditorTheme::infoColor());
+                }
+                const bool canLocate = controller_.canLocateAsset(app.assetSource(), modelPath);
+                ImGui::BeginDisabled(!canLocate);
+                if (EditorWidgets::iconButton("model-locate", EditorIcons::FOLDER, "Locate in Assets",
+                                              "Locate in Assets") &&
+                    controller_.locateAsset(app.assetSource(), modelPath))
+                {
+                    assetsOpen_ = true;
+                    revealLocatedAsset_ = true;
+                }
+                ImGui::SameLine();
+                if (EditorWidgets::iconButton("model-reload", EditorIcons::RESET, "Reload", "Reload model"))
+                    reloadPath = modelPath;
+                ImGui::EndDisabled();
             }
             if (ImGui::Button("Duplicate", {halfWidth, 0.0f}))
                 controller_.duplicateSelected(app);
@@ -278,7 +266,7 @@ namespace Incubator::Editor
                 controller_.deleteSelected(app);
         }
         else
-            ImGui::TextWrapped("Select an object to edit.");
+            EditorWidgets::emptyState(EditorIcons::BOX, "No object selected", "Select an object in the viewport or Objects.");
 
         if (controller_.activePanelTransaction() == PanelTransactionKind::Entity && !entityWidgetActive)
             finishEntityTransaction();
@@ -292,19 +280,20 @@ namespace Incubator::Editor
                                "Child Gizmo disabled: parent transform is singular.");
         }
 
+        if (!reloadPath.empty())
+            controller_.reloadAsset(app, reloadPath);
+
         // 上面的对象操作可能删除实体或改变选择，此处读取最新对象。
         const auto* materialEntity = controller_.selectedEntities().size() == 1
                                          ? app.scene().find(controller_.selected()) : nullptr;
-        if (materialEntity)
-        {
-            ImGui::SeparatorText("Material");
+        if (materialEntity && EditorWidgets::sectionHeader("Material", &EditorIcons::IMAGE))
             materialSection(app, *materialEntity, rows.labelWidth, rows.controlWidth);
-        }
         else
         {
             if (controller_.activePanelTransaction() == PanelTransactionKind::Material)
                 controller_.commitPanelTransactions(app);
             lastMaterialEntity_ = {};
+            clearMaterialPreviews(app);
         }
     }
 
@@ -328,260 +317,284 @@ namespace Incubator::Editor
             operations.setClearColor(app.scene(), app.clearColor(), clearColor);
         if (!backgroundActive && controller_.activePanelTransaction() == PanelTransactionKind::Background)
             controller_.commitPanelTransactions(app);
+
         auto& shadows = app.shadowSettings();
-        rows.label("Shadows");
-        ImGui::Checkbox("##shadows", &shadows.enabled);
-        if (ImGui::IsItemHovered())
-            ImGui::SetTooltip("Preview shadow settings (not saved in scene files).");
-        rows.label("Depth bias");
-        ImGui::SetNextItemWidth(rows.controlWidth);
-        ImGui::SliderFloat("##shadowBias", &shadows.depthBias, 0, 0.01f, "%.4f", ImGuiSliderFlags_AlwaysClamp);
-        rows.label("3-cascade CSM");
-        bool csmEnabled = shadows.cascadeCount > 1u;
-        if (ImGui::Checkbox("##shadow-csm", &csmEnabled))
-            shadows.cascadeCount = csmEnabled ? 3u : 1u;
-        if (csmEnabled)
+        if (EditorWidgets::sectionHeader("Shadows", &EditorIcons::SUN))
         {
-            rows.label("Cascade Blend");
+            rows.label("Shadows");
+            ImGui::Checkbox("##shadows", &shadows.enabled);
+            if (ImGui::IsItemHovered())
+                ImGui::SetTooltip("Preview shadow settings (not saved in scene files).");
+            rows.label("Depth bias");
             ImGui::SetNextItemWidth(rows.controlWidth);
-            ImGui::SliderFloat("##shadow-cascade-blend", &shadows.cascadeBlendRatio, 0.0f, 0.5f, "%.2f",
-                               ImGuiSliderFlags_AlwaysClamp);
-        }
-        rows.label("Shadow size");
-        ImGui::SetNextItemWidth(rows.controlWidth);
-        int resIdx = shadows.resolution >= 2048u ? 1 : 0;
-        if (ImGui::Combo("##shadow-res", &resIdx, "1024\0" "2048\0"))
-            shadows.resolution = resIdx == 1 ? 2048u : 1024u;
-        rows.label("Fit scene bounds");
-        ImGui::Checkbox("##shadow-fit", &shadows.fitToBounds);
-        rows.label("Normal bias");
-        ImGui::SetNextItemWidth(rows.controlWidth);
-        ImGui::SliderFloat("##shadow-normal-bias", &shadows.normalBias, 0.0f, 0.1f, "%.4f",
-                           ImGuiSliderFlags_AlwaysClamp);
-        ImGui::TextDisabled("Shadow preview settings are not saved in scene files.");
-        ImGui::Separator();
-        auto lighting = app.scene().lighting();
-        const auto lightingState = App::lightingWidget(lighting);
-        bool localChanged = false;
-        bool localActive = false;
-        bool discreteLightEdit = false;
-        std::optional<size_t> removeLightIdx;
-
-        ImGui::Spacing();
-        ImGui::Text("Local Lights (%zu / %zu)", lighting.localLights.size(), Render::MAX_LOCAL_LIGHTS);
-        const bool canAddLight = lighting.localLights.size() < Render::MAX_LOCAL_LIGHTS;
-        ImGui::BeginDisabled(!canAddLight);
-        if (ImGui::Button("Add Point##local-light-add-point", {halfWidth, 0.0f}))
-        {
-            if (controller_.addLocalLight(app, Render::LocalLightType::Point))
-                lighting = app.scene().lighting();
-        }
-        ImGui::SameLine();
-        if (ImGui::Button("Add Spot##local-light-add-spot", {halfWidth, 0.0f}))
-        {
-            if (controller_.addLocalLight(app, Render::LocalLightType::Spot))
-                lighting = app.scene().lighting();
-        }
-        ImGui::EndDisabled();
-
-        for (size_t i = 0; i < lighting.localLights.size(); ++i)
-        {
-            auto& light = lighting.localLights[i];
-            ImGui::PushID(static_cast<int>(i));
-            ImGui::Separator();
-            const char* headerLabel = light.type == Render::LocalLightType::Spot ? "Spot" : "Point";
-            if (ImGui::Checkbox("##local-enabled", &light.enabled))
-                discreteLightEdit = true;
-            ImGui::SameLine();
-            ImGui::Text("%s #%zu", headerLabel, i + 1u);
-            ImGui::SameLine();
-            if (ImGui::SmallButton("Remove##local-remove"))
-                removeLightIdx = i;
-
-            rows.label("Position");
-            ImGui::SetNextItemWidth(rows.controlWidth);
-            localChanged |= ImGui::SliderFloat3("##local-pos", &light.position.x, -25.0f, 25.0f, "%.2f");
-            localActive |= ImGui::IsItemActive() && windowFocused;
-
-            rows.label("Color");
-            localChanged |= ImGui::ColorEdit3("##local-color", &light.color.x,
-                                              ImGuiColorEditFlags_Float | ImGuiColorEditFlags_NoInputs);
-            ImGui::PushID("##local-color");
-            const bool localPickerOpen = ImGui::IsPopupOpen("picker");
-            ImGui::PopID();
-            localActive |= (ImGui::IsItemActive() || localPickerOpen) && windowFocused;
-
-            rows.label("Intensity");
-            ImGui::SetNextItemWidth(rows.controlWidth);
-            localChanged |=
-                ImGui::SliderFloat("##local-intensity", &light.intensity, 0.0f, 50.0f, "%.2f",
+            ImGui::SliderFloat("##shadowBias", &shadows.depthBias, 0, 0.01f, "%.4f", ImGuiSliderFlags_AlwaysClamp);
+            rows.label("3-cascade CSM");
+            bool csmEnabled = shadows.cascadeCount > 1u;
+            if (ImGui::Checkbox("##shadow-csm", &csmEnabled))
+                shadows.cascadeCount = csmEnabled ? 3u : 1u;
+            if (csmEnabled)
+            {
+                rows.label("Cascade Blend");
+                ImGui::SetNextItemWidth(rows.controlWidth);
+                ImGui::SliderFloat("##shadow-cascade-blend", &shadows.cascadeBlendRatio, 0.0f, 0.5f, "%.2f",
                                    ImGuiSliderFlags_AlwaysClamp);
-            localActive |= ImGui::IsItemActive() && windowFocused;
-
-            rows.label("Range");
-            ImGui::SetNextItemWidth(rows.controlWidth);
-            localChanged |= ImGui::SliderFloat("##local-range", &light.range, 0.5f, 50.0f, "%.2f",
-                                               ImGuiSliderFlags_AlwaysClamp);
-            localActive |= ImGui::IsItemActive() && windowFocused;
-
-            if (light.type == Render::LocalLightType::Spot)
-            {
-                rows.label("Cast shadow");
-                if (ImGui::Checkbox("##local-cast-shadow", &light.castShadow))
-                    discreteLightEdit = true;
-                rows.label("Direction");
-                ImGui::SetNextItemWidth(rows.controlWidth);
-                if (ImGui::SliderFloat3("##local-dir", &light.direction.x, -1.0f, 1.0f, "%.2f"))
-                {
-                    if (light.direction.x == 0.0f && light.direction.y == 0.0f && light.direction.z == 0.0f)
-                        light.direction = {0.0f, -1.0f, 0.0f};
-                    localChanged = true;
-                }
-                localActive |= ImGui::IsItemActive() && windowFocused;
-
-                rows.label("Inner angle");
-                ImGui::SetNextItemWidth(rows.controlWidth);
-                localChanged |= ImGui::SliderFloat("##local-inner", &light.innerConeAngle, 0.0f,
-                                                   light.outerConeAngle, "%.2f rad", ImGuiSliderFlags_AlwaysClamp);
-                localActive |= ImGui::IsItemActive() && windowFocused;
-
-                rows.label("Outer angle");
-                ImGui::SetNextItemWidth(rows.controlWidth);
-                localChanged |= ImGui::SliderFloat("##local-outer", &light.outerConeAngle, light.innerConeAngle,
-                                                   1.50f, "%.2f rad", ImGuiSliderFlags_AlwaysClamp);
-                localActive |= ImGui::IsItemActive() && windowFocused;
             }
-            ImGui::PopID();
-        }
-        if (std::ranges::count_if(lighting.localLights, Render::isSpotShadowCaster) > Render::MAX_SPOT_SHADOWS)
-            ImGui::TextWrapped("Only the first %u eligible spot lights cast shadows.", Render::MAX_SPOT_SHADOWS);
-
-        const bool anyLightingActive = (lightingState.active && windowFocused) || localActive;
-        if (anyLightingActive && controller_.activePanelTransaction() != PanelTransactionKind::Lighting)
-            controller_.beginPanelTransaction(app, PanelTransactionKind::Lighting);
-        if (lightingState.changed || localChanged)
-            operations.setLighting(app.scene(), app.clearColor(), lighting);
-        if (!anyLightingActive && controller_.activePanelTransaction() == PanelTransactionKind::Lighting)
-            controller_.commitPanelTransactions(app);
-        if (discreteLightEdit)
-            controller_.setLighting(app, lighting);
-        if (removeLightIdx.has_value())
-            controller_.removeLocalLight(app, *removeLightIdx);
-
-        if (std::ranges::any_of(lighting.localLights, [](const auto& light) {
-                return light.type == Render::LocalLightType::Spot;
-            }))
-        {
-            rows.label("Spot shadow size");
+            rows.label("Shadow size");
             ImGui::SetNextItemWidth(rows.controlWidth);
-            const auto spotSize = std::to_string(shadows.spotShadowResolution);
-            if (ImGui::BeginCombo("##spot-shadow-resolution", spotSize.c_str()))
-            {
-                for (uint32_t size : {256u, 512u, 1024u, 2048u})
-                {
-                    const auto label = std::to_string(size);
-                    if (ImGui::Selectable(label.c_str(), size == shadows.spotShadowResolution))
-                        shadows.spotShadowResolution = size;
-                }
-                ImGui::EndCombo();
-            }
+            int resIdx = shadows.resolution >= 2048u ? 1 : 0;
+            if (ImGui::Combo("##shadow-res", &resIdx, "1024\0" "2048\0"))
+                shadows.resolution = resIdx == 1 ? 2048u : 1024u;
+            rows.label("Fit scene bounds");
+            ImGui::Checkbox("##shadow-fit", &shadows.fitToBounds);
+            rows.label("Normal bias");
+            ImGui::SetNextItemWidth(rows.controlWidth);
+            ImGui::SliderFloat("##shadow-normal-bias", &shadows.normalBias, 0.0f, 0.1f, "%.4f",
+                               ImGuiSliderFlags_AlwaysClamp);
+            ImGui::TextDisabled("Shadow preview settings are not saved in scene files.");
         }
 
-        ImGui::Separator();
-        auto display = app.scene().display();
-        rows.label("Tone mapping");
-        ImGui::SetNextItemWidth(rows.controlWidth);
-        int toneIndex = display.toneMapping == Render::ToneMappingMode::Off        ? 0
-                        : display.toneMapping == Render::ToneMappingMode::AcesFilmic ? 2
-                                                                                     : 1;
-        if (ImGui::Combo("##display-tone-mapping", &toneIndex, "Off\0Reinhard\0ACES Filmic\0"))
+        const bool lightingOpen = EditorWidgets::sectionHeader("Lighting", &EditorIcons::SUN);
+        if (lightingOpen)
         {
-            display.toneMapping = toneIndex == 0 ? Render::ToneMappingMode::Off
-                                  : toneIndex == 2 ? Render::ToneMappingMode::AcesFilmic
-                                                   : Render::ToneMappingMode::Reinhard;
-            controller_.setDisplay(app, display);
-        }
-        rows.label("Exposure (EV)");
-        ImGui::SetNextItemWidth(rows.controlWidth);
-        bool displaySliderChanged = ImGui::SliderFloat(
-            "##display-exposure-ev", &display.exposureEv, Render::DisplaySettings::MIN_EXPOSURE_EV,
-            Render::DisplaySettings::MAX_EXPOSURE_EV, "%+.2f EV", ImGuiSliderFlags_AlwaysClamp);
-        bool displaySliderActive = ImGui::IsItemActive() && windowFocused;
+            auto lighting = app.scene().lighting();
+            const auto lightingState = App::lightingWidget(lighting);
+            bool localChanged = false;
+            bool localActive = false;
+            bool discreteLightEdit = false;
+            std::optional<size_t> removeLightIdx;
 
-        rows.label("Skybox");
-        if (ImGui::Checkbox("##display-skybox", &display.skyboxEnabled))
-            controller_.setDisplay(app, display);
-        rows.label("Bloom");
-        if (ImGui::Checkbox("##display-bloom", &display.bloomEnabled))
-            controller_.setDisplay(app, display);
-        const bool bloomDisabled = !display.bloomEnabled;
-        if (bloomDisabled)
-            ImGui::BeginDisabled(true);
-        rows.label("Bloom threshold");
-        ImGui::SetNextItemWidth(rows.controlWidth);
-        displaySliderChanged |= ImGui::SliderFloat("##display-bloom-threshold", &display.bloomThreshold, 0.0f, 5.0f,
-                                                   "%.2f", ImGuiSliderFlags_AlwaysClamp);
-        displaySliderActive |= !bloomDisabled && ImGui::IsItemActive() && windowFocused;
-        rows.label("Bloom intensity");
-        ImGui::SetNextItemWidth(rows.controlWidth);
-        displaySliderChanged |=
-            ImGui::SliderFloat("##display-bloom-intensity", &display.bloomIntensity, 0.0f,
-                               Render::DisplaySettings::MAX_BLOOM_INTENSITY, "%.2f", ImGuiSliderFlags_AlwaysClamp);
-        displaySliderActive |= !bloomDisabled && ImGui::IsItemActive() && windowFocused;
-        if (bloomDisabled)
+            ImGui::Spacing();
+            ImGui::Text("Local Lights (%zu / %zu)", lighting.localLights.size(), Render::MAX_LOCAL_LIGHTS);
+            const bool canAddLight = lighting.localLights.size() < Render::MAX_LOCAL_LIGHTS;
+            ImGui::BeginDisabled(!canAddLight);
+            if (ImGui::Button("Add Point##local-light-add-point", {halfWidth, 0.0f}))
+            {
+                if (controller_.addLocalLight(app, Render::LocalLightType::Point))
+                    lighting = app.scene().lighting();
+            }
+            ImGui::SameLine();
+            if (ImGui::Button("Add Spot##local-light-add-spot", {halfWidth, 0.0f}))
+            {
+                if (controller_.addLocalLight(app, Render::LocalLightType::Spot))
+                    lighting = app.scene().lighting();
+            }
             ImGui::EndDisabled();
 
-        rows.label("FXAA");
-        ImGui::Checkbox("##fxaa", &app.fxaaEnabled());
-        rows.label("SSAO");
-        if (ImGui::Checkbox("##display-ssao-enabled", &display.ssaoEnabled))
-            controller_.setDisplay(app, display);
-        ImGui::BeginDisabled(!display.ssaoEnabled);
-        rows.label("SSAO radius");
-        ImGui::SetNextItemWidth(rows.controlWidth);
-        displaySliderChanged |= ImGui::SliderFloat("##display-ssao-radius", &display.ssaoRadius, 0.05f, 5.0f,
-                                                   "%.2f", ImGuiSliderFlags_AlwaysClamp);
-        displaySliderActive |= display.ssaoEnabled && ImGui::IsItemActive() && windowFocused;
-        rows.label("SSAO bias");
-        ImGui::SetNextItemWidth(rows.controlWidth);
-        displaySliderChanged |= ImGui::SliderFloat("##display-ssao-bias", &display.ssaoBias, 0.0f, 0.5f,
-                                                   "%.3f", ImGuiSliderFlags_AlwaysClamp);
-        displaySliderActive |= display.ssaoEnabled && ImGui::IsItemActive() && windowFocused;
-        rows.label("SSAO intensity");
-        ImGui::SetNextItemWidth(rows.controlWidth);
-        displaySliderChanged |= ImGui::SliderFloat("##display-ssao-intensity", &display.ssaoIntensity, 0.0f,
-                                                   4.0f, "%.2f", ImGuiSliderFlags_AlwaysClamp);
-        displaySliderActive |= display.ssaoEnabled && ImGui::IsItemActive() && windowFocused;
-        ImGui::EndDisabled();
+            for (size_t i = 0; i < lighting.localLights.size(); ++i)
+            {
+                auto& light = lighting.localLights[i];
+                ImGui::PushID(static_cast<int>(i));
+                const char* headerLabel = light.type == Render::LocalLightType::Spot ? "Spot" : "Point";
+                if (ImGui::Checkbox("##local-enabled", &light.enabled))
+                    discreteLightEdit = true;
+                ImGui::SameLine();
+                EditorWidgets::badgePill(fmt::format("{} #{}", headerLabel, i + 1u).c_str(), EditorTheme::infoColor());
+                ImGui::SameLine();
+                if (ImGui::SmallButton("Remove##local-remove"))
+                    removeLightIdx = i;
 
-        if (displaySliderActive && controller_.activePanelTransaction() != PanelTransactionKind::Display)
-            controller_.beginPanelTransaction(app, PanelTransactionKind::Display);
-        if (displaySliderChanged)
-            operations.setDisplay(app.scene(), app.clearColor(), display);
-        if (!displaySliderActive && controller_.activePanelTransaction() == PanelTransactionKind::Display)
-            controller_.commitPanelTransactions(app);
+                ImGui::TextUnformatted("Position");
+                localChanged |= EditorWidgets::vec3Control("##local-pos", light.position,
+                                                           {.step = 0.05f, .format = "%.2f", .min = -25.0f, .max = 25.0f});
+                localActive |= ImGui::IsItemActive() && windowFocused;
 
-        rows.label("IBL");
-        ImGui::Checkbox("##ibl", &app.iblEnabled());
-        const auto& environment = app.scene().environmentPath();
-        ImGui::TextUnformatted("Environment (HDRI)");
-        ImGui::SetNextItemWidth(-1.0f);
-        if (ImGui::BeginCombo("##display-environment", environment.empty() ? "Studio" : environment.c_str()))
-        {
-            if (ImGui::SmallButton("Refresh HDRI"))
-                controller_.refreshHdriAssets(app.assetSource());
-            const auto& paths = controller_.hdriAssets(app.assetSource());
-            for (const auto& path : paths)
-                if (ImGui::Selectable(path.c_str(), path == environment))
-                    controller_.setEnvironmentPath(app, path);
-            if (paths.empty())
-                ImGui::TextDisabled("No .hdr files in the asset source.");
-            ImGui::EndCombo();
+                rows.label("Color");
+                localChanged |= ImGui::ColorEdit3("##local-color", &light.color.x,
+                                                  ImGuiColorEditFlags_Float | ImGuiColorEditFlags_NoInputs);
+                ImGui::PushID("##local-color");
+                const bool localPickerOpen = ImGui::IsPopupOpen("picker");
+                ImGui::PopID();
+                localActive |= (ImGui::IsItemActive() || localPickerOpen) && windowFocused;
+
+                rows.label("Intensity");
+                ImGui::SetNextItemWidth(rows.controlWidth);
+                localChanged |=
+                    ImGui::SliderFloat("##local-intensity", &light.intensity, 0.0f, 50.0f, "%.2f",
+                                       ImGuiSliderFlags_AlwaysClamp);
+                localActive |= ImGui::IsItemActive() && windowFocused;
+
+                rows.label("Range");
+                ImGui::SetNextItemWidth(rows.controlWidth);
+                localChanged |= ImGui::SliderFloat("##local-range", &light.range, 0.5f, 50.0f, "%.2f",
+                                                   ImGuiSliderFlags_AlwaysClamp);
+                localActive |= ImGui::IsItemActive() && windowFocused;
+
+                if (light.type == Render::LocalLightType::Spot)
+                {
+                    rows.label("Cast shadow");
+                    if (ImGui::Checkbox("##local-cast-shadow", &light.castShadow))
+                        discreteLightEdit = true;
+                    ImGui::TextUnformatted("Direction");
+                    if (EditorWidgets::vec3Control("##local-dir", light.direction,
+                                                   {.step = 0.01f, .format = "%.2f", .resetValue = {0.0f, -1.0f, 0.0f},
+                                                    .min = -1.0f, .max = 1.0f}))
+                    {
+                        if (light.direction.x == 0.0f && light.direction.y == 0.0f && light.direction.z == 0.0f)
+                            light.direction = {0.0f, -1.0f, 0.0f};
+                        localChanged = true;
+                    }
+                    localActive |= ImGui::IsItemActive() && windowFocused;
+
+                    rows.label("Inner angle");
+                    ImGui::SetNextItemWidth(rows.controlWidth);
+                    localChanged |= ImGui::SliderFloat("##local-inner", &light.innerConeAngle, 0.0f,
+                                                       light.outerConeAngle, "%.2f rad", ImGuiSliderFlags_AlwaysClamp);
+                    localActive |= ImGui::IsItemActive() && windowFocused;
+
+                    rows.label("Outer angle");
+                    ImGui::SetNextItemWidth(rows.controlWidth);
+                    localChanged |= ImGui::SliderFloat("##local-outer", &light.outerConeAngle, light.innerConeAngle,
+                                                       1.50f, "%.2f rad", ImGuiSliderFlags_AlwaysClamp);
+                    localActive |= ImGui::IsItemActive() && windowFocused;
+                }
+                ImGui::PopID();
+            }
+            if (std::ranges::count_if(lighting.localLights, Render::isSpotShadowCaster) > Render::MAX_SPOT_SHADOWS)
+                ImGui::TextWrapped("Only the first %u eligible spot lights cast shadows.", Render::MAX_SPOT_SHADOWS);
+
+            const bool anyLightingActive = (lightingState.active && windowFocused) || localActive;
+            if (anyLightingActive && controller_.activePanelTransaction() != PanelTransactionKind::Lighting)
+                controller_.beginPanelTransaction(app, PanelTransactionKind::Lighting);
+            if (lightingState.changed || localChanged)
+                operations.setLighting(app.scene(), app.clearColor(), lighting);
+            if (!anyLightingActive && controller_.activePanelTransaction() == PanelTransactionKind::Lighting)
+                controller_.commitPanelTransactions(app);
+            if (discreteLightEdit)
+                controller_.setLighting(app, lighting);
+            if (removeLightIdx.has_value())
+                controller_.removeLocalLight(app, *removeLightIdx);
+
+            if (std::ranges::any_of(lighting.localLights, [](const auto& light) {
+                    return light.type == Render::LocalLightType::Spot;
+                }))
+            {
+                rows.label("Spot shadow size");
+                ImGui::SetNextItemWidth(rows.controlWidth);
+                const auto spotSize = std::to_string(shadows.spotShadowResolution);
+                if (ImGui::BeginCombo("##spot-shadow-resolution", spotSize.c_str()))
+                {
+                    for (uint32_t size : {256u, 512u, 1024u, 2048u})
+                    {
+                        const auto label = std::to_string(size);
+                        if (ImGui::Selectable(label.c_str(), size == shadows.spotShadowResolution))
+                            shadows.spotShadowResolution = size;
+                    }
+                    ImGui::EndCombo();
+                }
+            }
         }
-        ImGui::BeginDisabled(environment.empty());
-        if (ImGui::Button("Restore studio"))
-            controller_.setEnvironmentPath(app, "");
-        ImGui::EndDisabled();
+
+        const bool displayOpen = EditorWidgets::sectionHeader("Camera & display", &EditorIcons::PANEL);
+        if (displayOpen)
+        {
+            rows.label("Vertical FOV");
+            ImGui::Text("%.0f deg", glm::degrees(app.scene().camera().perspective().verticalFov));
+            if (EditorWidgets::iconButton("inspector-reset-camera", EditorIcons::RESET, "Reset view", "Reset camera view"))
+                controller_.resetCamera(app);
+            auto display = app.scene().display();
+            rows.label("Tone mapping");
+            ImGui::SetNextItemWidth(rows.controlWidth);
+            int toneIndex = display.toneMapping == Render::ToneMappingMode::Off        ? 0
+                            : display.toneMapping == Render::ToneMappingMode::AcesFilmic ? 2
+                                                                                         : 1;
+            if (ImGui::Combo("##display-tone-mapping", &toneIndex, "Off\0Reinhard\0ACES Filmic\0"))
+            {
+                display.toneMapping = toneIndex == 0 ? Render::ToneMappingMode::Off
+                                      : toneIndex == 2 ? Render::ToneMappingMode::AcesFilmic
+                                                       : Render::ToneMappingMode::Reinhard;
+                controller_.setDisplay(app, display);
+            }
+            rows.label("Exposure (EV)");
+            ImGui::SetNextItemWidth(rows.controlWidth);
+            bool displaySliderChanged = ImGui::SliderFloat(
+                "##display-exposure-ev", &display.exposureEv, Render::DisplaySettings::MIN_EXPOSURE_EV,
+                Render::DisplaySettings::MAX_EXPOSURE_EV, "%+.2f EV", ImGuiSliderFlags_AlwaysClamp);
+            bool displaySliderActive = ImGui::IsItemActive() && windowFocused;
+
+            rows.label("Skybox");
+            if (ImGui::Checkbox("##display-skybox", &display.skyboxEnabled))
+                controller_.setDisplay(app, display);
+            rows.label("Bloom");
+            if (ImGui::Checkbox("##display-bloom", &display.bloomEnabled))
+                controller_.setDisplay(app, display);
+            const bool bloomDisabled = !display.bloomEnabled;
+            if (bloomDisabled)
+                ImGui::BeginDisabled(true);
+            rows.label("Bloom threshold");
+            ImGui::SetNextItemWidth(rows.controlWidth);
+            displaySliderChanged |= ImGui::SliderFloat("##display-bloom-threshold", &display.bloomThreshold, 0.0f, 5.0f,
+                                                       "%.2f", ImGuiSliderFlags_AlwaysClamp);
+            displaySliderActive |= !bloomDisabled && ImGui::IsItemActive() && windowFocused;
+            rows.label("Bloom intensity");
+            ImGui::SetNextItemWidth(rows.controlWidth);
+            displaySliderChanged |=
+                ImGui::SliderFloat("##display-bloom-intensity", &display.bloomIntensity, 0.0f,
+                                   Render::DisplaySettings::MAX_BLOOM_INTENSITY, "%.2f", ImGuiSliderFlags_AlwaysClamp);
+            displaySliderActive |= !bloomDisabled && ImGui::IsItemActive() && windowFocused;
+            if (bloomDisabled)
+                ImGui::EndDisabled();
+
+            rows.label("FXAA");
+            ImGui::Checkbox("##fxaa", &app.fxaaEnabled());
+            rows.label("SSAO");
+            if (ImGui::Checkbox("##display-ssao-enabled", &display.ssaoEnabled))
+                controller_.setDisplay(app, display);
+            ImGui::BeginDisabled(!display.ssaoEnabled);
+            rows.label("SSAO radius");
+            ImGui::SetNextItemWidth(rows.controlWidth);
+            displaySliderChanged |= ImGui::SliderFloat("##display-ssao-radius", &display.ssaoRadius, 0.05f, 5.0f,
+                                                       "%.2f", ImGuiSliderFlags_AlwaysClamp);
+            displaySliderActive |= display.ssaoEnabled && ImGui::IsItemActive() && windowFocused;
+            rows.label("SSAO bias");
+            ImGui::SetNextItemWidth(rows.controlWidth);
+            displaySliderChanged |= ImGui::SliderFloat("##display-ssao-bias", &display.ssaoBias, 0.0f, 0.5f,
+                                                       "%.3f", ImGuiSliderFlags_AlwaysClamp);
+            displaySliderActive |= display.ssaoEnabled && ImGui::IsItemActive() && windowFocused;
+            rows.label("SSAO intensity");
+            ImGui::SetNextItemWidth(rows.controlWidth);
+            displaySliderChanged |= ImGui::SliderFloat("##display-ssao-intensity", &display.ssaoIntensity, 0.0f,
+                                                       4.0f, "%.2f", ImGuiSliderFlags_AlwaysClamp);
+            displaySliderActive |= display.ssaoEnabled && ImGui::IsItemActive() && windowFocused;
+            ImGui::EndDisabled();
+
+            if (displaySliderActive && controller_.activePanelTransaction() != PanelTransactionKind::Display)
+                controller_.beginPanelTransaction(app, PanelTransactionKind::Display);
+            if (displaySliderChanged)
+                operations.setDisplay(app.scene(), app.clearColor(), display);
+            if (!displaySliderActive && controller_.activePanelTransaction() == PanelTransactionKind::Display)
+                controller_.commitPanelTransactions(app);
+        }
+
+        if (EditorWidgets::sectionHeader("Environment", &EditorIcons::IMAGE))
+        {
+            rows.label("IBL");
+            ImGui::Checkbox("##ibl", &app.iblEnabled());
+            const auto& environment = app.scene().environmentPath();
+            EditorWidgets::badgePill(environment.empty() ? "Studio environment" : "Custom HDRI",
+                                     EditorTheme::infoColor());
+            ImGui::SetNextItemWidth(-1.0f);
+            if (ImGui::BeginCombo("##display-environment", environment.empty() ? "Studio" : environment.c_str()))
+            {
+                if (ImGui::SmallButton("Refresh HDRI"))
+                    controller_.refreshHdriAssets(app.assetSource());
+                const auto& paths = controller_.hdriAssets(app.assetSource());
+                for (const auto& path : paths)
+                    if (ImGui::Selectable(path.c_str(), path == environment))
+                        controller_.setEnvironmentPath(app, path);
+                if (paths.empty())
+                    ImGui::TextDisabled("No .hdr files in the asset source.");
+                ImGui::EndCombo();
+            }
+            ImGui::BeginDisabled(environment.empty());
+            if (ImGui::Button("Restore studio"))
+                controller_.setEnvironmentPath(app, "");
+            ImGui::EndDisabled();
+        }
+
+        if (controller_.activePanelTransaction() == PanelTransactionKind::Lighting && !lightingOpen)
+            controller_.commitPanelTransactions(app);
+        if (controller_.activePanelTransaction() == PanelTransactionKind::Display && !displayOpen)
+            controller_.commitPanelTransactions(app);
     }
 
 }  // namespace Incubator::Editor

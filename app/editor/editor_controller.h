@@ -54,6 +54,7 @@ namespace Incubator::Editor
         None,
         Open,
         Clear,
+        New,
         Exit
     };
 
@@ -249,6 +250,9 @@ namespace Incubator::Editor
         /// @brief 请求清空场景；若当前存在未保存修改则挂起 PendingAction::Clear。
         bool requestClear(Scene::Scene& scene, std::array<float, 4>& clearColor);
         void requestClear(EditorApp& app);
+
+        /// @brief 经未保存确认开启空白文档。
+        void requestNew(EditorApp& app);
 
         /// @brief 请求退出编辑器；无未保存修改时置位 exitRequested_，否则挂起 PendingAction::Exit。
         bool requestExit(Scene::Scene& scene, std::array<float, 4>& clearColor);

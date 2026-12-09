@@ -283,6 +283,18 @@ namespace Incubator::Editor
         requestClear(app.scene(), app.clearColor());
     }
 
+    void EditorController::requestNew(EditorApp& app)
+    {
+        cancelFileAction();
+        pendingAction_ = PendingAction::New;
+        pendingSaveAs_ = false;
+        if (!settleForDirtyCheck(app.scene(), app.clearColor()))
+        {
+            executePendingAction(app.scene(), app.clearColor());
+            cancelPendingAction();
+        }
+    }
+
     bool EditorController::requestExit(Scene::Scene& scene, std::array<float, 4>& clearColor)
     {
         if (!settleForDirtyCheck(scene, clearColor))
@@ -504,6 +516,7 @@ namespace Incubator::Editor
     bool EditorController::setVisible(Scene::Scene& scene, const std::array<float, 4>& clearColor, Scene::EntityId id,
                                       bool visible)
     {
+        commitPanelTransactions(scene, clearColor);
         return operations_.setVisible(scene, clearColor, id, visible);
     }
 
@@ -746,6 +759,12 @@ namespace Incubator::Editor
                 break;
             case PendingAction::Clear:
                 clear(scene, clearColor);
+                break;
+            case PendingAction::New:
+                operations_.newDocument(scene, clearColor);
+                operationPath("");
+                marqueeDrag_.reset();
+                resetCamera(scene);
                 break;
             case PendingAction::Exit:
                 exitRequested_ = true;

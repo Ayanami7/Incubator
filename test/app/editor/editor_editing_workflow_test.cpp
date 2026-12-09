@@ -20,7 +20,8 @@ namespace
             std::string initialName; glm::vec3 initialPos{}; Render::Lighting initialLighting{}; std::array<float, 4> initialClearColor{};
             int phase = 0, totalFrames = 0; float scanY = 0.0f; double foundX = 0.0, foundY = 0.0;
             const auto zeroSubId = [](ImGuiWindow* w, const char* parent) -> ImGuiID { const int z = 0; return ImHashStr("", 0, ImHashData(&z, sizeof(z), inspectorItemId(*w, InspectorTab::Object, parent))); };
-            const auto scanItem = [&](GLFWwindow* h, ImGuiWindow* props, ImGuiID target, int nextPhase) {
+            const auto scanItem = [&](GLFWwindow* h, ImGuiWindow* props, ImGuiID target, int nextPhase,
+                                      float preferredX = 0.0f) {
                 if (ImGui::GetHoveredID() == target) { foundX = ImGui::GetIO().MousePos.x; foundY = ImGui::GetIO().MousePos.y; scanY = float(foundY); phase = nextPhase; return; }
                 const float minY = props->InnerRect.Min.y + 8.0f, maxY = props->InnerRect.Max.y - 8.0f;
                 scanY = (scanY < minY) ? minY : scanY + 20.0f;
@@ -32,7 +33,7 @@ namespace
                 const float availW = props->WorkRect.GetWidth();
                 const float fontSz = ImGui::GetFontSize();
                 const float labelW = std::clamp(availW * 0.34f, fontSz * 5.5f, fontSz * 8.0f);
-                hooks.cursor(h, double(props->WorkRect.Min.x + labelW + 8.0f), double(scanY));
+                hooks.cursor(h, preferredX > 0.0f ? preferredX : props->WorkRect.Min.x + labelW + 8.0f, scanY);
             };
 
             session.run(
@@ -63,7 +64,17 @@ namespace
                              ASSERT_TRUE(editor.controller().undo(app));
                              EXPECT_EQ(app.scene().find(targetId)->name, initialName);
                              ImGui::ActivateItemByID(inspectorItemId(*props, InspectorTab::Object, "##entity-name", idStr.c_str())); ++phase; break;
-                         case 7: EXPECT_FALSE(editor.controller().canUndo()); scanItem(h, props, zeroSubId(props, "##position"), 8); break;
+                         case 7:
+                         {
+                             EXPECT_FALSE(editor.controller().canUndo());
+                             const auto& style = ImGui::GetStyle();
+                             const float axisWidth = std::max({ImGui::CalcTextSize("X").x, ImGui::CalcTextSize("Y").x,
+                                                               ImGui::CalcTextSize("Z").x});
+                             const float fieldX = props->WorkRect.Min.x + axisWidth + 2.0f * style.FramePadding.x +
+                                                  style.ItemInnerSpacing.x + 5.0f;
+                             scanItem(h, props, zeroSubId(props, "##position"), 8, fieldX);
+                             break;
+                         }
                          case 8: hooks.mouse(h, 0, GLFW_PRESS, 0); ++phase; break;
                          case 9: hooks.cursor(h, foundX + 30.0, foundY); ++phase; break;
                          case 10: hooks.cursor(h, foundX + 70.0, foundY); EXPECT_FALSE(editor.controller().canUndo()); ++phase; break;
@@ -585,7 +596,7 @@ namespace
                              // 验证对象树折叠按钮不改变当前选中。
                              auto* listChild = objectsWin->DC.ChildWindows[0];
                              const ImGuiID expandId =
-                                 ImHashStr("##expand", 0, listChild->GetID(std::to_string(rootId.value()).c_str()));
+                                 ImHashStr("###expand", 0, listChild->GetID(std::to_string(rootId.value()).c_str()));
                              ImGui::ActivateItemByID(expandId);
                              ++step;
                              break;

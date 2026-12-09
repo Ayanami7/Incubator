@@ -28,8 +28,11 @@ set(EDITOR_SOURCES
     editor_controller_viewport.cpp
     editor_resources.cpp
     editor_scene.cpp
+    editor_scene_material.cpp
+    editor_scene_outliner.cpp
     editor_scene_panels.cpp
     editor_scene_properties.cpp
+    editor_scene_toolbar.cpp
     editor_operations.cpp
     editor_theme.cpp
     editor_widgets.cpp

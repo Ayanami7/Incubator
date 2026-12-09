@@ -491,6 +491,29 @@ namespace Incubator::Editor
         return true;
     }
 
+    void EditorOperations::newDocument(Scene::Scene& scene, std::array<float, 4>& clearColor)
+    {
+        const Scene::SceneDescription defaults;
+        scene.clear();
+        scene.setLighting(defaults.lighting);
+        scene.setDisplay(defaults.display);
+        scene.setEnvironmentPath({});
+        clearColor = defaults.clearColor;
+        resetDocumentHistory({});
+        setStatus("New scene");
+    }
+
+    void EditorOperations::resetDocumentHistory(std::string_view path)
+    {
+        currentFile_ = path;
+        selection_.select({});
+        undoStack_.clear();
+        redoStack_.clear();
+        transaction_.reset();
+        currentRevision_ = nextRevision_++;
+        savedRevision_ = currentRevision_;
+    }
+
     bool EditorOperations::setLighting(Scene::Scene& scene, const std::array<float, 4>& clearColor,
                                        Render::Lighting lighting)
     {
@@ -633,15 +656,9 @@ namespace Incubator::Editor
             }
             auto rebuilt = Scene::rebuildScene(
                 description, [this](const auto& source) { return cache_->resolve(source); }, overrideResolver);
-            currentFile_ = path;
+            resetDocumentHistory(path);
             message_ = "Loaded: " + currentFile_;
             messageError_ = false;
-            selection_.select({});
-            undoStack_.clear();
-            redoStack_.clear();
-            transaction_.reset();
-            currentRevision_ = nextRevision_++;
-            savedRevision_ = currentRevision_;
             Log::Registry::get("editor").info("Loaded scene '{}' ({} entities)", logPath(currentFile_),
                                               rebuilt.scene->entities().size());
             return rebuilt;
