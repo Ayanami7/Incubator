@@ -167,8 +167,12 @@ gtest_discover_tests(window_test PROPERTIES RUN_SERIAL TRUE TIMEOUT 120 LABELS "
 add_executable(vulkan_review_test
     vulkan_lifecycle_test.cpp
     vulkan_shading_test.cpp
+    vulkan_lighting_test.cpp
+    vulkan_ibl_test.cpp
     vulkan_shadow_test.cpp
     vulkan_postprocess_test.cpp
+    vulkan_diagnostics_test.cpp
+    vulkan_batching_test.cpp
 )
 target_link_libraries(vulkan_review_test PRIVATE GTest::gtest_main GTest::gmock_main IncubatorRuntime vulkan imgui)
 target_include_directories(vulkan_review_test PRIVATE ${CMAKE_SOURCE_DIR}/src ${CMAKE_SOURCE_DIR}/test)
