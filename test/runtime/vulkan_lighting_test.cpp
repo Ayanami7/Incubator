@@ -572,7 +572,7 @@ namespace
     TEST_F(VulkanLightingTest, MaterialParameterModesFixedOverrideSharedModelIsolationAndZeroTextureReuploadUnderValidation)
     {
         const auto buildDir = Utils::Utf8::toFsPath(RUNTIME_TEST_ASSET_DIR).parent_path().parent_path();
-        const auto buildAssetsDir = buildDir / "assets";
+        const auto buildAssetsDir = Utils::Utf8::toFsPath(TEST_APP_DIR) / "assets";
         const auto reviewDir = buildDir / "review";
         std::filesystem::create_directories(reviewDir);
 

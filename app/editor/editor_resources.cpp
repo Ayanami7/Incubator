@@ -1,4 +1,4 @@
-#include "editor_resources.h"
+#include "app/editor/editor_resources.h"
 
 #include <exception>
 

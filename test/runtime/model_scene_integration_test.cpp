@@ -232,8 +232,8 @@ namespace
             EXPECT_EQ(occurrences(messages_.str(), "Created shadow target:"), 0u);
 
             auto& manager = ResourceManager::instance();
-            const auto vert = manager.hold<ShaderResource>(ResourceType::SHADER, "shaders/cube.vert.spv");
-            const auto frag = manager.hold<ShaderResource>(ResourceType::SHADER, "shaders/cube.frag.spv");
+            const auto vert = manager.hold<ShaderResource>(ResourceType::SHADER, "shaders/forward.vert.spv");
+            const auto frag = manager.hold<ShaderResource>(ResourceType::SHADER, "shaders/forward.frag.spv");
             ASSERT_TRUE(vert && frag);
             const auto vertWords = vert.get<ShaderResource>()->words();
             const auto fragWords = frag.get<ShaderResource>()->words();

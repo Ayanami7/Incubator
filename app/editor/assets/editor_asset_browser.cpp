@@ -1,4 +1,4 @@
-#include "editor_asset_browser.h"
+#include "app/editor/assets/editor_asset_browser.h"
 
 #include <cmath>
 

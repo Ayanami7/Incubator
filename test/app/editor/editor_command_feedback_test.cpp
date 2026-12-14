@@ -9,7 +9,7 @@ namespace Incubator::Test
     {
         copyShowcaseModels();
         Editor::EditorApp session(options(false, 1280, 720));
-        Editor::EditorScene editor;
+        Editor::EditorView editor;
         int frame = 0;
         int step = 0;
         session.run({[&](auto& app) {
@@ -82,7 +82,7 @@ namespace Incubator::Test
     TEST_F(EditorCommandFeedbackTest, UnsavedModalStaysCenteredAndEscapeCancels)
     {
         Editor::EditorApp session(options(false, 1280, 720));
-        Editor::EditorScene editor;
+        Editor::EditorView editor;
         Scene::EntityId entity;
         int frame = 0;
         int step = 0;

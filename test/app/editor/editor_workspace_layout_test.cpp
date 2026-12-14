@@ -15,7 +15,7 @@ namespace
     {
         copyShowcaseModels();
         Editor::EditorApp session(options(false, 1280, 720));
-        Editor::EditorScene editor;
+        Editor::EditorView editor;
         Scene::EntityId selected;
         Scene::EntityId other;
         Scene::Transform originalTransform;
@@ -119,12 +119,12 @@ namespace
         for (int pass = 0; pass < 2; ++pass)
         {
             Editor::EditorApp session(options(false, pass ? 1280 : 1920, pass ? 720 : 1080));
-            auto demo = std::make_shared<Editor::EditorScene>();
+            auto editor = std::make_shared<Editor::EditorView>();
             int frame = 0;
-            session.run({[demo](auto& app) { demo->initialize(app); demo->controller().select(app.scene().entities()[0].id); },
+            session.run({[editor](auto& app) { editor->initialize(app, "assets/scenes/mixed.json"); editor->controller().select(app.scene().entities()[0].id); },
                          [&](auto& app, const auto&) { if (++frame >= 8) app.requestExit(); },
-                         [&, demo](auto& app) {
-                             demo->ui(app);
+                         [&, editor](auto& app) {
+                             editor->ui(app);
                              if (frame == 2) ImGui::SetWindowFocus("Assets");
                              for (const char* name : {"Objects", "Assets", "Console", "Properties", "Scene"})
                              { const auto* p = ImGui::FindWindowByName(name); ASSERT_NE(p, nullptr); EXPECT_NE(p->DockId, 0u) << name; }
@@ -157,7 +157,7 @@ namespace
                                      EXPECT_NEAR(ImGui::FindWindowByName("Properties")->DockNode->Size.x,
                                                  savedRightWidth, 2.0f);
                                  const auto n = app.scene().entities().size();
-                                 demo->restoreLayout();
+                                 editor->restoreLayout();
                                  EXPECT_EQ(app.scene().entities().size(), n);
                              }
                              if (!pass && frame == 6)
@@ -170,7 +170,7 @@ namespace
                              }
                              glfwWaitEventsTimeout(0.04);
                          },
-                         {}, {}, [demo](auto& app) { demo->layout(app); }});
+                         {}, {}, [editor](auto& app) { editor->layout(app); }});
             EXPECT_TRUE(fs::exists("incubator-editor-layout.ini"));
         }
 
@@ -189,23 +189,23 @@ namespace
         cfg.options.validation = Render::RendererValidationMode::Required;
         Editor::EditorApp session(cfg.options, std::move(io));
         session.run({[&](auto& app) {
-                         Editor::EditorScene demo;
-                         demo.initialize(app, cfg.startupScene);
-                         EXPECT_TRUE(demo.controller().scenePath() == "custom-scene.json" && app.scene().entities().size() == 2u &&
+                         Editor::EditorView editor;
+                         editor.initialize(app, cfg.startupScene);
+                         EXPECT_TRUE(editor.controller().scenePath() == "custom-scene.json" && app.scene().entities().size() == 2u &&
                                      !app.scene().entities()[0].visible && app.scene().entities()[1].model == nullptr &&
                                      app.scene().camera().position() == content.camera.position() &&
                                      app.scene().lighting() == content.lighting && app.clearColor() == content.clearColor);
                          EXPECT_FALSE(ResourceRegistry::instance().lookup(ResourceType::MODEL, DEMO_GLTF).valid() ||
                                       ResourceRegistry::instance().lookup(ResourceType::MODEL, DEMO_OBJ).valid());
-                         demo.controller().select(app.scene().entities()[0].id);
-                         EXPECT_FALSE(demo.controller().load(app, "missing-scene.json"));
-                         EXPECT_TRUE(demo.controller().scenePath() == "custom-scene.json" && demo.controller().selected().valid());
-                         ASSERT_TRUE(demo.controller().save(app, "另存场景.json"));
-                         EXPECT_EQ(demo.controller().scenePath(), "另存场景.json");
-                         EXPECT_FALSE(demo.controller().save(app, "missing-directory/scene.json"));
-                         EXPECT_EQ(demo.controller().scenePath(), "另存场景.json");
-                         ASSERT_TRUE(demo.controller().load(app, "custom-scene.json"));
-                         EXPECT_TRUE(demo.controller().scenePath() == "custom-scene.json" && !demo.controller().selected().valid());
+                         editor.controller().select(app.scene().entities()[0].id);
+                         EXPECT_FALSE(editor.controller().load(app, "missing-scene.json"));
+                         EXPECT_TRUE(editor.controller().scenePath() == "custom-scene.json" && editor.controller().selected().valid());
+                         ASSERT_TRUE(editor.controller().save(app, "另存场景.json"));
+                         EXPECT_EQ(editor.controller().scenePath(), "另存场景.json");
+                         EXPECT_FALSE(editor.controller().save(app, "missing-directory/scene.json"));
+                         EXPECT_EQ(editor.controller().scenePath(), "另存场景.json");
+                         ASSERT_TRUE(editor.controller().load(app, "custom-scene.json"));
+                         EXPECT_TRUE(editor.controller().scenePath() == "custom-scene.json" && !editor.controller().selected().valid());
                          app.requestExit();
                      },
                      {}, {}});
@@ -216,9 +216,9 @@ namespace
     {
         copyShowcaseModels();
         Editor::EditorApp session(options(false, 1920, 1080));
-        Editor::EditorScene editor;
+        Editor::EditorView editor;
         int frame = 0;
-        session.run({[&](auto& app) { editor.initialize(app); },
+        session.run({[&](auto& app) { editor.initialize(app, "assets/scenes/mixed.json"); },
                      [&](auto& app, const auto&) { if (++frame == 14) app.requestExit(); },
                      [&](auto& app) {
                          editor.ui(app);
@@ -263,7 +263,7 @@ namespace
     {
         copyShowcaseModels();
         Editor::EditorApp session(options(false, 1280, 720));
-        Editor::EditorScene editor;
+        Editor::EditorView editor;
         constexpr std::array actions{"Rotate (E)", "World (X)###gizmo-space", "Snap off###toolbar-snap",
                                      "Grid", "Selection bounds", "Shadow bounds", "Wireframe"};
         size_t action = 0;
@@ -271,7 +271,7 @@ namespace
         bool narrowed = false;
         bool activated = false;
         bool verified = false;
-        session.run({[&](auto& app) { editor.initialize(app); },
+        session.run({[&](auto& app) { editor.initialize(app, "assets/scenes/mixed.json"); },
                      [&](auto& app, const auto&) {
                          if (++frame > 55)
                          {
@@ -346,7 +346,7 @@ namespace
         for (int i = 10; i < 42; ++i)
             std::ofstream(fs::path("assets/models/avocado/gltf") / (std::to_string(i) + "-fixture.txt"));
         Editor::EditorApp session(options(false, 1280, 720));
-        Editor::EditorScene editor;
+        Editor::EditorView editor;
         std::string sourcePath;
         int step = 0;
         int frame = 0;
@@ -422,12 +422,12 @@ namespace
     {
         copyShowcaseModels();
         Editor::EditorApp session(options(false, 1280, 720));
-        Editor::EditorScene editor;
+        Editor::EditorView editor;
         constexpr std::array actions{"Assets", "Console", "Assets", "Restore default layout"};
         size_t action = 0;
         int frame = 0;
         bool dispatched = false;
-        session.run({[&](auto& app) { editor.initialize(app); },
+        session.run({[&](auto& app) { editor.initialize(app, "assets/scenes/mixed.json"); },
                      [&](auto& app, const auto&) {
                          if (++frame > 50)
                          {
@@ -576,7 +576,7 @@ namespace
         copyShowcaseModels();
         {
             Editor::EditorApp session(options(false, 1280, 800));
-            Editor::EditorScene editor;
+            Editor::EditorView editor;
             Scene::EntityId firstId, secondId;
             int step = 0, totalFrames = 0;
             bool done = false;

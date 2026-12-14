@@ -498,8 +498,8 @@ namespace
         auto texture = fileIO_->open(root / "textures/reference_rgba.png", FileIO::OpenMode::Read);
         ASSERT_NE(texture, nullptr);
         EXPECT_EQ(texture->size(), 119u);
-        auto vertex = fileIO_->open(root / "shaders/cube.vert.spv", FileIO::OpenMode::Read);
-        auto fragment = fileIO_->open(root / "shaders/cube.frag.spv", FileIO::OpenMode::Read);
+        auto vertex = fileIO_->open(root / "shaders/forward.vert.spv", FileIO::OpenMode::Read);
+        auto fragment = fileIO_->open(root / "shaders/forward.frag.spv", FileIO::OpenMode::Read);
         ASSERT_NE(vertex, nullptr);
         ASSERT_NE(fragment, nullptr);
         EXPECT_GT(vertex->size(), 0u);
@@ -724,7 +724,7 @@ namespace
 
     TEST_F(TextureLoaderTest, Ktx1FloatTextureCubemap2DAndInvalidInputHandling)
     {
-        const auto buildRoot = Utils::Utf8::toFsPath(MODEL_DEMO_ASSET_DIR);
+        const auto buildRoot = Utils::Utf8::toFsPath(TEST_APP_DIR) / "assets";
         {
             ResourceManager::instance().reset();
             ResourceManager::instance().bindAssetSource(nullptr);

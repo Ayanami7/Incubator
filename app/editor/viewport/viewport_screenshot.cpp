@@ -1,4 +1,4 @@
-#include "viewport_screenshot.h"
+#include "app/editor/viewport/viewport_screenshot.h"
 
 #include <algorithm>
 #include <array>

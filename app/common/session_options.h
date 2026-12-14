@@ -18,8 +18,8 @@ namespace Incubator::App
             return desc;
         }();
         Render::RendererValidationMode validation = Render::RendererValidationMode::Disabled;
-        std::string vertexShader = "shaders/cube.vert.spv";
-        std::string fragmentShader = "shaders/cube.frag.spv";
+        std::string vertexShader = "shaders/forward.vert.spv";
+        std::string fragmentShader = "shaders/forward.frag.spv";
         std::string displayVertexShader = "shaders/display.vert.spv";
         std::string displayFragmentShader = "shaders/display.frag.spv";
         std::string fxaaFragmentShader = "shaders/fxaa.frag.spv";

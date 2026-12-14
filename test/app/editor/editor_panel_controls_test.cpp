@@ -8,7 +8,7 @@ namespace Incubator::Test
     TEST_F(EditorPanelControlsTest, AxisResetPreservesOtherAxesAndSupportsUndoRedo)
     {
         Editor::EditorApp session(options(false, 1280, 720));
-        Editor::EditorScene editor;
+        Editor::EditorView editor;
         Scene::EntityId entity;
         int frame = 0;
         bool queued = false;
@@ -53,7 +53,7 @@ namespace Incubator::Test
     TEST_F(EditorPanelControlsTest, OutlineSearchKeepsAncestorsAndExcludesUnrelatedRows)
     {
         Editor::EditorApp session(options(false, 1280, 720));
-        Editor::EditorScene editor;
+        Editor::EditorView editor;
         Scene::EntityId parent, child, unrelated;
         int frame = 0;
         int step = 0;
@@ -125,7 +125,7 @@ namespace Incubator::Test
     {
         copyShowcaseModels();
         Editor::EditorApp session(options(false, 1280, 720));
-        Editor::EditorScene editor;
+        Editor::EditorView editor;
         int frame = 0;
         int step = 0;
         session.run({[&](auto& app) {

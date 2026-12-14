@@ -6,7 +6,7 @@ namespace Incubator::Test
 {
     TEST_F(EditorAppTest, EditorWindowIconIsLoadedFromTheSeparateResourceDirectory)
     {
-        fs::copy(previous_ / "editor_resources", sandbox_ / "editor_resources", fs::copy_options::recursive);
+        fs::copy(appDir_ / "editor_resources", sandbox_ / "editor_resources", fs::copy_options::recursive);
         auto fileIO = FileIO::createPlatformFileIO();
         Resource::AssetSource assets(*fileIO);
         EXPECT_FALSE(assets.exists("app_icon.png"));

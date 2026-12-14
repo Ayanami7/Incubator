@@ -1,6 +1,6 @@
 #pragma once
 
-#include "editor_toasts.h"
+#include "app/editor/ui/editor_toasts.h"
 
 #include <array>
 #include <cstddef>
@@ -11,7 +11,7 @@
 #include <string_view>
 #include <vector>
 
-#include "editor_selection.h"
+#include "app/editor/editing/editor_selection.h"
 #include "runtime/model/model_manager.h"
 #include "runtime/platform/fileio/fileio.h"
 #include "runtime/render/display.h"

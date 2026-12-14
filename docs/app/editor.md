@@ -1,20 +1,26 @@
 # Editor 场景编辑工具
 
-`app/editor/` 是基于 `IncubatorRuntime` 与 [IncubatorAppCommon](./common.md) 构建的正式场景编辑器，构建目标为 `Editor`（输出 `Editor.exe`）。
+`app/editor/` 是基于 `IncubatorRuntime` 与 [IncubatorAppCommon](./common.md) 构建的正式场景编辑器，构建目标为 `Incubator`（输出 `Incubator.exe`）。
+
+编辑器内部按职责组织。
+
+- `editing/` 负责编辑控制、操作历史与选择状态。
+- `ui/` 包含 `EditorView`、面板绘制、主题和共用控件。
+- `viewport/` 负责 Gizmo、选框、调试辅助线与截图。
+- `assets/` 包含资产浏览、拖放与缩略图代码。程序图标存放在 `resources/`，项目内容存放在仓库根目录的 `assets/`。
 
 ---
 
 ## 构建与启动
 
-按 [开发工作流](../../WORKFLOW.md) 完成编译后，须以构建目录 `build/` 为工作目录启动（运行目录与 `incubator-editor-layout.ini` 约定详见 [CMake 构建结构](../cmake.md#正式应用目标appeditor)）：
+按 [开发工作流](../../WORKFLOW.md) 完成编译后，程序启动时将工作目录设为可执行文件所在目录（运行目录与 `incubator-editor-layout.ini` 约定详见 [CMake 构建结构](../cmake.md#正式应用目标appeditor)）：
 
 ```powershell
-Set-Location build
-./app/editor/Editor.exe
+./build/debug/bin/Incubator.exe
 ```
 
 - **启动配置**：从 `<cwd>/incubator.json` 读取窗口尺寸、标题与初始场景（详见 [common.md](./common.md#启动配置)）；配置、初始场景或模型准备失败时干净关闭并返回退出码 `1`。
-- **内置部署场景**（位于 `<build>/assets/scenes/`，均可通过 `File → Open` 打开）：
+- **内置部署场景**（位于 `<build>/bin/assets/scenes/`，均可通过 `File → Open` 打开）：
 
 | 场景文件 | 格式版本 | 内容与演示重点 |
 |---|---|---|
@@ -42,7 +48,7 @@ Set-Location build
 - **排版自适应**：窄窗口下自动约束左右侧栏（保留至少 30% 中央宽度）与底栏比例（不超过 42% 高度）；面板拖出为独立浮窗时按当前 DPI 字号自动适配紧凑初始大小。
 - **面板恢复**：可通过关闭按钮或 `View` 菜单独立开关五个面板；执行 `View → Restore default layout` 可一键恢复全部面板与默认停靠比例（不会自动覆盖用户既有布局配置）。
 - **字体与缩放**：`Render::Integration::ImGuiRenderer` 将 Lucide 图标合并到 Noto Sans SC 界面字体。DPI 变化时重建字体图集，图标字体缺失时使用文字标签。
-- **窗口图标**：启动时从构建目录的 `editor_resources/app_icon.png` 加载图标。Assets 面板的浏览根是 `assets/`。
+- **窗口图标**：启动时从运行目录的 `editor_resources/app_icon.png` 加载图标。Assets 面板的浏览根是 `assets/`。
 
 ---
 
@@ -86,7 +92,7 @@ Set-Location build
 
 - **目录浏览与缩略图**：可通过面包屑跳到上级，从列表切换到自适应列数的网格，并按名称或资产类型筛选。悬停可查看完整虚拟路径，右键可复制路径或执行对应资产操作。每帧最多为可视区域内 1 个模型或纹理条目生成缩略图，缓存上限 64 张。
 - **拖放到场景**：把模型拖入场景图像会在鼠标射线与地面的交点创建并选中实体。射线与地面平行、交点在射线后方或距离过远时，实体放在相机正前方。把 HDRI 拖到 `Properties → Scene → Environment` 可切换场景环境。两种改动均可撤销、重做和保存。
-- **外部导入（`Import...`）**：弹出系统文件框选择外部 `.gltf`、`.glb` 或 `.obj`，调用 `Resource::importExternalModel` 将模型及依赖复制到当前目录（根目录导入至 `models/`）下的独立子目录并自动定位高亮。导入文件写入 `<cwd>/assets/`（即 `build/assets/`），清理构建目录会同步清除它们。
+- **外部导入（`Import...`）**：弹出系统文件框选择外部 `.gltf`、`.glb` 或 `.obj`，调用 `Resource::importExternalModel` 将模型及依赖复制到当前目录（根目录导入至 `models/`）下的独立子目录并自动定位高亮。导入文件写入 `<cwd>/assets/`（即 `build/<配置>/bin/assets/`），清理构建目录会同步清除它们。
 - **热重载（`Reload`）**：从磁盘重新读取对应模型及依赖贴图，通过 `ModelManager::reloadByPath` 两阶段原子替换全部已缓存变体、当前场景实体与 64 步历史快照中的模型与材质覆盖，并失效关联缩略图；存在未结算事务、活跃 CPU 持有或新模型与现有材质覆盖不兼容时拒绝替换并保持原状。
 - **显式清理（`More... → Clear unused models`）**：调用 `ModelManager::collectUnused()` 移出无外部持有的缓存模型并清空缩略图缓存。
 - **`Console` 日志面板**：与 `Assets` 共用底栏标签组，保留最近 512 条日志。级别按钮显示各组数量，可按模块名或消息内容搜索。点击消息可展开长文本，右键可复制消息。
@@ -94,7 +100,7 @@ Set-Location build
 ### 5. 文件工作流、快捷键与截图
 
 - **持久化与安全写盘**：支持 `Open...`、`Save`（`Ctrl+S`）、`Save As...` 与 `Recent Scenes`（最近 8 个路径保存至 `incubator-editor-recent.txt`）。保存先写同目录临时文件、刷盘关闭后再原子替换目标，按使用特性写出 JSON `1.1`–`1.4`。
-  > **构建副本提示**：从 `build/` 运行时，相对路径打开/保存的是部署副本；需长期入库的场景应显式保存回仓库 `assets/scenes/` 并配置部署规则。
+  > **构建副本提示**：从 `build/<配置>/bin/` 运行时，相对路径打开/保存的是部署副本；需长期入库的场景应显式保存回仓库 `assets/scenes/` 并配置部署规则。
 - **顶部工具栏**：提供新建、打开、保存、另存和导入，以及撤销、重做。新建后开启未命名文档并清空文档历史。
 - **未保存保护**：状态栏圆点表示文档存在未保存修改。此时新建、打开、清空或退出会弹出居中确认框，提供 `Save`、`Discard` 与 `Cancel`。文件对话框和确认框均可用 `Esc` 取消。
 - **命令面板**：按 `Ctrl+K` 或点击状态栏入口，按标题或类别搜索当前可执行的命令。用方向键选中，`Enter` 执行，`Esc` 关闭。
@@ -116,8 +122,8 @@ Editor 的视口相机控制由 [OrbitCamera](./common.md#轨道相机) 与 `UiI
 ## 独立场景视口与渲染架构
 
 1. **逻辑与视图完全解耦**：
-   - `EditorController`、`EditorOperations`、`EditorSelection`、`editor_log_buffer.h`、`selection_overlay.h`、`gizmo.h`、`viewport_debug_lines.h` 与 `viewport_screenshot.h` **不依赖 ImGui**，负责文档工作流、状态机、日志环形缓冲、选框投影、事务折叠、射线计算与 3D 辅助线组装，可直接由 `editor_cpu_test` 脱离窗口与 Vulkan 独立验证。
-   - `EditorApp`（`editor_app.h`）负责组合 `AppSession` 与回调接线；`Workspace`（`workspace.h`）管理停靠布局恢复与面板可见性；`AssetThumbnailCache`（`asset_thumbnail_cache.h`）管理异步缩略图 LRU 缓存；`EditorScene` 与 `EditorTheme` 作为薄 ImGui 视图层，负责面板绘制、暗灰工作室主题应用、输入采集及在 `sceneDrawList()` 上绘制选框与 Gizmo 叠加线段。
+   - `EditorController`、`EditorOperations`、`EditorSelection`、`ui/editor_log_buffer.h`、`viewport/selection_overlay.h`、`viewport/gizmo.h`、`viewport/viewport_debug_lines.h` 与 `viewport/viewport_screenshot.h` **不依赖 ImGui**，负责文档工作流、状态机、日志环形缓冲、选框投影、事务折叠、射线计算与 3D 辅助线组装，可直接由 `editor_cpu_test` 脱离窗口与 Vulkan 独立验证。
+   - `EditorApp`（`editor_app.h`）负责组合 `AppSession` 与回调接线；`Workspace`（`ui/workspace.h`）管理停靠布局恢复与面板可见性；`AssetThumbnailCache`（`assets/asset_thumbnail_cache.h`）按帧同步生成缩略图并维护 LRU 缓存；`EditorView` 与 `EditorTheme` 作为薄 ImGui 视图层，负责面板绘制、暗灰工作室主题应用、输入采集及在 `sceneDrawList()` 上绘制选框与 Gizmo 叠加线段。
 2. **渲染管线与状态划分**：
    - 场景图像尺寸跟随 `Scene` 面板剩余内容区，由 `App::viewportExtent` 换算像素尺寸，并通过 `Renderer::drawSceneTarget` 执行完整的离屏 HDR 与后处理管线（阶段流程见 [Render 模块文档](../runtime/render.md#离屏视口与多阶段管线)）。
    - 场景实体、相机、`clearColor`、`Lighting`、`DisplaySettings`（含 SSAO 参数）与 `environmentPath`（自定义 HDRI 路径）随场景持久化；选中集、脏标记、Undo 栈、吸附设置、`ShadowSettings`、辅助线开关、`Wireframe`、`Shadow bounds` 以及 `FXAA`/`IBL` 预览开关属于当前编辑会话状态。

@@ -7,6 +7,7 @@
 
 #include "app/common/lighting_controls.h"
 #include "app/common/orbit_camera.h"
+#include "app/common/startup_config.h"
 #include "demo_app.h"
 #include "runtime/model/model_manager.h"
 #include "runtime/scene/scene_file.h"
@@ -18,7 +19,7 @@ namespace Incubator::Demo
     class Showcase
     {
     public:
-        void initialize(DemoApp& app, std::string_view path = "assets/scenes/shadows.json")
+        void initialize(DemoApp& app, std::string_view path = App::DEFAULT_STARTUP_SCENE)
         {
             ImGui::GetIO().IniFilename = nullptr;
             models_ = std::make_unique<Model::ModelManager>(app.renderer());
@@ -90,7 +91,7 @@ namespace Incubator::Demo
         App::OrbitCamera orbit_;
     };
 
-    inline Callbacks makeCallbacks(std::string startupScene = "assets/scenes/shadows.json")
+    inline Callbacks makeCallbacks(std::string startupScene = App::DEFAULT_STARTUP_SCENE)
     {
         auto showcase = std::make_shared<Showcase>();
         return {

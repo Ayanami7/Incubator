@@ -1,4 +1,4 @@
-#include "editor_scene.h"
+#include "app/editor/ui/editor_view.h"
 
 #include <imgui.h>
 #include <imgui_internal.h>
@@ -9,8 +9,8 @@
 #include <fmt/format.h>
 #include <string>
 
-#include "editor_theme.h"
-#include "editor_widgets.h"
+#include "app/editor/ui/editor_theme.h"
+#include "app/editor/ui/editor_widgets.h"
 #include "runtime/core/error/error.h"
 
 namespace Incubator::Editor
@@ -30,7 +30,7 @@ namespace Incubator::Editor
         }
     }  // namespace
 
-    void EditorScene::updateSmoothedFrameStats(double deltaSeconds) noexcept
+    void EditorView::updateSmoothedFrameStats(double deltaSeconds) noexcept
     {
         if (!std::isfinite(deltaSeconds) || deltaSeconds <= 0.0 || deltaSeconds > 1.0)
             return;
@@ -50,7 +50,7 @@ namespace Incubator::Editor
         }
     }
 
-    void EditorScene::drawStatsOverlay(Editor::EditorApp& app) const
+    void EditorView::drawStatsOverlay(Editor::EditorApp& app) const
     {
         if (!showStatsOverlay_ || !viewportOpen_)
             return;
@@ -149,7 +149,7 @@ namespace Incubator::Editor
         ImGui::End();
     }
 
-    bool EditorScene::importModel(EditorApp& app)
+    bool EditorView::importModel(EditorApp& app)
     {
         if (!pickExternalModel_)
             return false;
@@ -165,7 +165,7 @@ namespace Incubator::Editor
         return false;
     }
 
-    void EditorScene::toolbar(EditorApp& app)
+    void EditorView::toolbar(EditorApp& app)
     {
         const auto flags = ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoDocking;
         const auto& style = ImGui::GetStyle();
@@ -215,7 +215,7 @@ namespace Incubator::Editor
         ImGui::PopStyleVar();
     }
 
-    void EditorScene::viewportToolbar(Editor::EditorApp& app)
+    void EditorView::viewportToolbar(Editor::EditorApp& app)
     {
         constexpr std::array modes{
             EditorWidgets::Segment{"Move", &EditorIcons::MOVE, "Translate (W)", "###viewport-translate"},
@@ -437,7 +437,7 @@ namespace Incubator::Editor
         }
     }
 
-    void EditorScene::snapStepControls()
+    void EditorView::snapStepControls()
     {
         auto settings = controller_.snapSettings();
         const auto editStep = [](const char* label, float& step, const std::array<float, 3>& presets) {

@@ -7,25 +7,25 @@
 #include <unordered_set>
 #include <vector>
 
-#include "editor_app.h"
-#include "editor_asset_browser.h"
-#include "editor_command_palette.h"
-#include "editor_controller.h"
-#include "editor_log_buffer.h"
-#include "viewport_debug_lines.h"
-#include "workspace.h"
+#include "app/editor/editor_app.h"
+#include "app/editor/assets/editor_asset_browser.h"
+#include "app/editor/ui/editor_command_palette.h"
+#include "app/editor/editing/editor_controller.h"
+#include "app/editor/ui/editor_log_buffer.h"
+#include "app/editor/viewport/viewport_debug_lines.h"
+#include "app/editor/ui/workspace.h"
 
 namespace Incubator::Editor
 {
     /// @brief 实现 Editor 中的模型场景 ImGui 视图与交互转发。
     /// @note 业务逻辑与状态机由 EditorController 持有，实体与相机数据由 Runtime Scene 持有。
-    class EditorScene
+    class EditorView
     {
     public:
         using ExternalModelPicker = std::function<std::optional<std::filesystem::path>(EditorApp&)>;
         using ScreenshotPathPicker = std::function<std::optional<std::filesystem::path>(EditorApp&)>;
         /// @brief 构造场景视图，默认使用 EditorApp 的系统文件选择框。
-        explicit EditorScene(ExternalModelPicker picker = &EditorApp::pickExternalModelFile,
+        explicit EditorView(ExternalModelPicker picker = &EditorApp::pickExternalModelFile,
                              ScreenshotPathPicker screenshotPicker = &EditorApp::pickScreenshotSavePath);
 
         EditorController& controller() noexcept
@@ -37,7 +37,7 @@ namespace Incubator::Editor
             return controller_;
         }
 
-        void initialize(Editor::EditorApp& app, std::string_view path = "assets/scenes/mixed.json");
+        void initialize(Editor::EditorApp& app, std::string_view path);
 
         void layout(Editor::EditorApp& app);
         void restoreLayout();
@@ -161,5 +161,5 @@ namespace Incubator::Editor
         const char* requestedPanelFocus_ = nullptr;
     };
 
-    Editor::Callbacks makeCallbacks(std::string startupScene = "assets/scenes/shadows.json");
+    Editor::Callbacks makeCallbacks(std::string startupScene);
 }  // namespace Incubator::Editor

@@ -1,9 +1,9 @@
 // 编译期确认控制器、操作接口与 Gizmo 头文件独立于 ImGui 与 Vulkan。
-#include "app/editor/editor_controller.h"
-#include "app/editor/editor_operations.h"
-#include "app/editor/gizmo.h"
-#include "app/editor/viewport_debug_lines.h"
-#include "app/editor/viewport_screenshot.h"
+#include "app/editor/editing/editor_controller.h"
+#include "app/editor/editing/editor_operations.h"
+#include "app/editor/viewport/gizmo.h"
+#include "app/editor/viewport/viewport_debug_lines.h"
+#include "app/editor/viewport/viewport_screenshot.h"
 #include "runtime/resource/asset_importer.h"
 
 #ifdef IMGUI_VERSION
@@ -24,7 +24,7 @@
 #include <vector>
 
 #include "app/common/viewport_input.h"
-#include "app/editor/selection_overlay.h"
+#include "app/editor/viewport/selection_overlay.h"
 #include "runtime/core/error/error.h"
 #include "runtime/core/utils/utf8.h"
 #include "runtime/platform/fileio/fileio.h"

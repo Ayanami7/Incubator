@@ -1,7 +1,7 @@
 # 编译两个应用共用的生产 Shader，不依赖应用可执行目标。
 set(INCUBATOR_SHADER_SOURCES
-    cube.vert
-    cube.frag
+    forward.vert
+    forward.frag
     shadow.vert
     shadow_mask.vert
     shadow_mask.frag
@@ -35,7 +35,7 @@ if(WIN32)
         message(FATAL_ERROR "Bundled GLSL compiler not found: ${GLSLANG_VALIDATOR}")
     endif()
 
-    set(SHADER_OUTPUT_DIR "${CMAKE_BINARY_DIR}/assets/shaders")
+    set(SHADER_OUTPUT_DIR "${INCUBATOR_RUN_DIR}/assets/shaders")
     set(SHADER_FRAME_DATA_INCLUDE "${ASSETS_DIR}/shaders/frame_data.glsl")
     set(INCUBATOR_SHADER_OUTPUTS)
 

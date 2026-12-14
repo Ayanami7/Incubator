@@ -1,4 +1,4 @@
-#include "gizmo.h"
+#include "app/editor/viewport/gizmo.h"
 
 #include <algorithm>
 #include <array>

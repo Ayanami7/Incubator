@@ -1,4 +1,4 @@
-#include "editor_scene.h"
+#include "app/editor/ui/editor_view.h"
 
 #include <array>
 #include <fmt/chrono.h>
@@ -6,8 +6,8 @@
 #include <imgui_internal.h>
 #include <spdlog/details/os.h>
 
-#include "editor_theme.h"
-#include "editor_widgets.h"
+#include "app/editor/ui/editor_theme.h"
+#include "app/editor/ui/editor_widgets.h"
 
 namespace Incubator::Editor
 {
@@ -28,7 +28,7 @@ namespace Incubator::Editor
         };
     }  // namespace
 
-    void EditorScene::consolePanel()
+    void EditorView::consolePanel()
     {
         if (!consoleOpen_)
             return;

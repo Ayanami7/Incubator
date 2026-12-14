@@ -141,8 +141,8 @@ namespace
         bool uiVerified = false;
         session.run(
             {[&](auto& app) {
-                 Editor::EditorScene editor;
-                 editor.initialize(app);
+                 Editor::EditorView editor;
+                 editor.initialize(app, "assets/scenes/mixed.json");
                  editor.controller().select(app.scene().entities()[0].id);
                  const auto retry = [&](const char* model, const char* dep, const char* reason) {
                      const auto selected = editor.controller().selected();
@@ -192,8 +192,8 @@ namespace
                      return;
                  uiVerified = true;
                  // 在同一会话 ui() 中补充验证 save/load/clear 后同帧 extractSceneFrame 与损坏文件失败保留语义。
-                 Editor::EditorScene editor;
-                 editor.initialize(app);
+                 Editor::EditorView editor;
+                 editor.initialize(app, "assets/scenes/mixed.json");
                  EditorTest::setSharedEditorScene(app, editor, false);
                  const auto original = app.scene().entities()[0].id;
                  const Scene::Transform edited({2, 1, 0}, {1, 0, 0, 0}, {-2, 0, 3});
@@ -227,7 +227,7 @@ namespace
         const auto cfg = options(false, 1280, 800);
         {
             Editor::EditorApp session(cfg);
-            Editor::EditorScene editor;
+            Editor::EditorView editor;
             int frame = 0;
             session.run({[&](auto& app) {
                              editor.initialize(app, "assets/scenes/mixed.json");
@@ -286,7 +286,7 @@ namespace
         }
         {
             Editor::EditorApp closeSession(cfg);
-            Editor::EditorScene closeEditor;
+            Editor::EditorView closeEditor;
             int closeFrame = 0;
             bool closeSaved = false;
             closeSession.run({[&](auto& app) {
@@ -320,7 +320,7 @@ namespace
         copyShowcaseModels();
         constexpr auto source = "edited-scene.json";
         constexpr auto target = "assets/scenes/shadows.json";
-        Editor::EditorScene editor;
+        Editor::EditorView editor;
         Editor::EditorApp session(options());
         bool done = false;
         session.run({[&](auto& app) {
@@ -445,7 +445,7 @@ namespace
         using Review = Render::Detail::RendererReviewAccess;
         auto state = std::make_shared<Lifetime>();
         Editor::EditorApp session(options(), std::make_unique<TrackedFileIO>(state));
-        auto editor = std::make_shared<Editor::EditorScene>();
+        auto editor = std::make_shared<Editor::EditorView>();
         int frame = 0;
         Review::ResourceCounts baseline{};
         std::weak_ptr<const Model::PreparedModel> removed;
@@ -553,7 +553,7 @@ namespace
             auto state = std::make_shared<Lifetime>();
             auto cfg = options(); cfg.vertexShader = "shaders/missing.vert.spv";
             EXPECT_THROW(Editor::EditorApp(cfg, std::make_unique<TrackedFileIO>(state)), Error::Exception);
-            closed(state); unloaded(ResourceType::SHADER, "shaders/missing.vert.spv"); unloaded(ResourceType::SHADER, "shaders/cube.frag.spv");
+            closed(state); unloaded(ResourceType::SHADER, "shaders/missing.vert.spv"); unloaded(ResourceType::SHADER, "shaders/forward.frag.spv");
         }
         {
             auto io = NativeIO::createPlatformFileIO();
@@ -597,7 +597,7 @@ namespace
 
         Editor::EditorApp session(options(false, 1280, 800));
         int pickerCalls = 0;
-        Editor::EditorScene editor([&](Editor::EditorApp&) -> std::optional<fs::path> {
+        Editor::EditorView editor([&](Editor::EditorApp&) -> std::optional<fs::path> {
             if (++pickerCalls == 1)
                 return std::nullopt;
             return modelFile;
@@ -786,7 +786,7 @@ namespace
 
         {
             Editor::EditorApp session(options(false, 1280, 800));
-            Editor::EditorScene editor([&](Editor::EditorApp&) -> std::optional<fs::path> { return externalGlb; });
+            Editor::EditorView editor([&](Editor::EditorApp&) -> std::optional<fs::path> { return externalGlb; });
             int frame = 0, step = 0;
             bool done = false;
             auto* handle = static_cast<GLFWwindow*>(session.window().getNativeHandle());

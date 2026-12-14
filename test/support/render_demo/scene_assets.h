@@ -16,8 +16,8 @@ namespace Incubator::Demo
 {
     struct SceneAssetPaths
     {
-        std::string_view vertex = "shaders/cube.vert.spv";
-        std::string_view fragment = "shaders/cube.frag.spv";
+        std::string_view vertex = "shaders/forward.vert.spv";
+        std::string_view fragment = "shaders/forward.frag.spv";
         std::string_view displayVertex = "shaders/display.vert.spv";
         std::string_view displayFragment = "shaders/display.frag.spv";
         std::string_view texture = "textures/reference_rgba.png";

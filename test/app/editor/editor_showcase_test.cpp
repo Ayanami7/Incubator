@@ -15,19 +15,19 @@ namespace
     TEST_F(EditorShowcaseTest, BuiltinPbrShowcaseOpensViaFileBrowserMatchesPbrBaselineAndExportsComparison)
     {
         // 验证构建部署产物就位，且默认启动配置仍指向阴影场景。
-        ASSERT_TRUE(fs::exists(previous_ / "assets/scenes/pbr-showcase.json"));
-        ASSERT_TRUE(fs::exists(previous_ / "incubator.json"));
+        ASSERT_TRUE(fs::exists(appDir_ / "assets/scenes/pbr-showcase.json"));
+        ASSERT_TRUE(fs::exists(appDir_ / "incubator.json"));
         {
             auto buildIo = NativeIO::createPlatformFileIO();
             const auto startupConfig =
-                App::readStartupConfig(*buildIo, Utils::Utf8::toUtf8String(previous_ / "incubator.json"));
+                App::readStartupConfig(*buildIo, Utils::Utf8::toUtf8String(appDir_ / "incubator.json"));
             EXPECT_EQ(startupConfig.startupScene, "assets/scenes/shadows.json");
         }
 
         copyShowcaseModels();
         {
             Editor::EditorApp session(options(false, 1280, 800));
-            Editor::EditorScene editor;
+            Editor::EditorView editor;
             int frame = 0;
             int step = 0;
             int settleFrames = 0;
@@ -188,7 +188,7 @@ namespace
         copyShowcaseModels();
         {
             Editor::EditorApp session(options(false, 1280, 800));
-            Editor::EditorScene editor;
+            Editor::EditorView editor;
             int step = 0;
             bool done = false;
             const fs::path pngPath = "lighting-showcase-capture.png";

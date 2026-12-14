@@ -1,4 +1,4 @@
-# 编译参数由 build/compile_commands.json 提供（MSVC cl.exe 模式）。
+# 编译参数由 build/debug/compile_commands.json 提供（MSVC cl.exe 模式）。
 # 注意：clang-cl 模式下 -Wall 等价于 -Weverything，会触发 -Wpre-c++17-compat 等大量兼容警告，因此不在此追加 GCC 风格参数。
 
 Diagnostics:

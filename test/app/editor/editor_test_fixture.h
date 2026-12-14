@@ -24,8 +24,8 @@
 #include "app/common/startup_config.h"
 #include "app/common/ui_input.h"
 #include "app/editor/editor_app.h"
-#include "app/editor/editor_scene.h"
-#include "app/editor/selection_overlay.h"
+#include "app/editor/ui/editor_view.h"
+#include "app/editor/viewport/selection_overlay.h"
 #include "runtime/core/error/error.h"
 #include "runtime/core/log/logger.h"
 #include "runtime/core/utils/utf8.h"
@@ -237,13 +237,13 @@ namespace Incubator::Test
         {
             copyMinimalObj();
             for (const char* dir : {"avocado", "utah_teapot", "ground"})
-                fs::copy(previous_ / "assets/models" / dir, sandbox_ / "assets/models" / dir,
+                fs::copy(appDir_ / "assets/models" / dir, sandbox_ / "assets/models" / dir,
                          fs::copy_options::recursive | fs::copy_options::overwrite_existing);
-            fs::copy(previous_ / "assets/ibl", sandbox_ / "assets/ibl",
+            fs::copy(appDir_ / "assets/ibl", sandbox_ / "assets/ibl",
                      fs::copy_options::recursive | fs::copy_options::overwrite_existing);
             fs::create_directories(sandbox_ / "assets/scenes");
             for (const char* file : {"mixed.json", "shadows.json", "pbr-showcase.json", "lighting-showcase.json"})
-                fs::copy_file(previous_ / "assets/scenes" / file, sandbox_ / "assets/scenes" / file,
+                fs::copy_file(appDir_ / "assets/scenes" / file, sandbox_ / "assets/scenes" / file,
                               fs::copy_options::overwrite_existing);
         }
         App::SessionOptions options(bool visible = false, int width = 640, int height = 480)
@@ -297,6 +297,7 @@ namespace Incubator::Test
                 ++n;
             return n;
         }
+        const fs::path appDir_ = Utils::Utf8::toFsPath(TEST_APP_DIR);
         fs::path previous_, sandbox_;
         std::ostringstream renderLog_;
     };

@@ -1,12 +1,12 @@
-#include "editor_scene.h"
+#include "app/editor/ui/editor_view.h"
 
 #include <algorithm>
 #include <fmt/format.h>
 #include <imgui.h>
 #include <imgui_internal.h>
 
-#include "editor_theme.h"
-#include "editor_widgets.h"
+#include "app/editor/ui/editor_theme.h"
+#include "app/editor/ui/editor_widgets.h"
 
 namespace Incubator::Editor
 {
@@ -32,7 +32,7 @@ namespace Incubator::Editor
         }
     }  // namespace
 
-    void EditorScene::drawToasts(EditorApp& app)
+    void EditorView::drawToasts(EditorApp& app)
     {
         const auto entries = toasts_.entries();
         if (entries.empty())
@@ -108,7 +108,7 @@ namespace Incubator::Editor
             toasts_.dismiss(*dismiss);
     }
 
-    void EditorScene::statusBar(EditorApp&)
+    void EditorView::statusBar(EditorApp&)
     {
         const auto flags = ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoDocking;
         const auto& style = ImGui::GetStyle();

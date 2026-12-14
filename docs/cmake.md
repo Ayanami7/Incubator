@@ -9,8 +9,10 @@
 | CMake 最低版本 | 3.22 |
 | C++ 标准 | C++20（`CMAKE_CXX_STANDARD 20`，强制开启） |
 | 链接方式 | 静态库为主（`BUILD_SHARED_LIBS OFF`） |
-| 构建输出目录 | `build/`（根 `CMakeLists.txt` 禁止源码内构建） |
+| 构建输出目录 | Ninja 单配置预设 `debug` 和 `release` 分别使用 `build/debug/` 和 `build/release/`，下文以 `<build>` 代表当前配置的构建目录 |
 | 编码环境 | 配置与构建统一使用 UTF-8 代码页（`chcp 65001`），MSVC 目标集中开启 `/utf-8` |
+
+多配置生成器将应用运行目录设为 `<构建树>/<配置>/bin/`。下文命令与测试路径以 Ninja 预设为准。
 
 > 配置、编译命令及 Ninja `/showIncludes` 代码页异常排查详见 [开发工作流](../WORKFLOW.md#2-配置与构建命令)。
 
@@ -21,7 +23,8 @@
 ```text
 Incubator/
 ├── CMakeLists.txt              # 根入口：全局标准、子目录顺序与 enable_testing()
-├── incubator.json              # 默认启动配置，构建时单向部署至 build/
+├── CMakePresets.json           # debug 与 release 的配置、构建及测试预设
+├── incubator.json              # 默认启动配置，构建时单向部署至 <build>/bin/
 ├── cmake/
 │   ├── assets.cmake            # 生产模型、场景、IBL、字体与启动配置部署规则
 │   └── shaders.cmake           # 生产 SPIR-V 1.6 Shader 编译规则
@@ -29,7 +32,7 @@ Incubator/
 ├── src/runtime/CMakeLists.txt  # 核心静态库 IncubatorRuntime（收集 6 个逻辑模块）
 ├── app/
 │   ├── common/CMakeLists.txt   # 公共会话底座 IncubatorAppCommon
-│   └── editor/CMakeLists.txt   # 编辑器支持库 IncubatorEditorSupport 与正式目标 Editor
+│   └── editor/CMakeLists.txt   # 编辑器支持库 IncubatorEditorSupport 与正式目标 Incubator
 ├── examples/demo/CMakeLists.txt# 最小展示程序 demo
 └── test/                       # 按 Runtime / Common / Editor / Demo 分组的测试目标
 ```
@@ -44,40 +47,44 @@ Incubator/
 |---|---|---|---|
 | `IncubatorRuntime` | 静态库 | `Engine` | 收集 `core`、`platform`、`resource`、`model`、`scene`、`render` 六个逻辑模块；`PUBLIC` 链接 `spdlog`、`fmt`、`glfw`、`glm`、`utf8cpp`，`PRIVATE` 链接 `imgui`、`stb_image`、`assimp`、`vulkan`（Windows）及 Assimp 附带的 RapidJSON 头路径 |
 | `IncubatorAppCommon` | 静态库 | `app/common` | 编译 `AppSession`、启动配置（`startup_config.cpp`）、轨道相机、视口输入与光照控件；`PUBLIC` 链接 `IncubatorRuntime`、`imgui`，`PRIVATE` 包含 RapidJSON |
-| `IncubatorEditorSupport` | 静态库 | `app/editor` | 编译除 `main.cpp` 外的全部编辑器实现（控制器、操作、场景面板、主题、Gizmo、缩略图缓存、截屏等），供 `Editor` 与编辑器测试共用；`PUBLIC` 链接 `IncubatorAppCommon`，`PRIVATE` 链接 `comdlg32` |
-| `Editor` | 可执行文件 | `app/editor` | 正式场景编辑工具（`app/editor/main.cpp`），链接 `IncubatorEditorSupport`，依赖 `incubator_assets` |
+| `IncubatorEditorSupport` | 静态库 | `app/editor` | 编译除 `main.cpp` 外的全部编辑器实现（控制器、操作、场景面板、主题、Gizmo、缩略图缓存、截屏等），供 `Incubator` 与编辑器测试共用；`PUBLIC` 链接 `IncubatorAppCommon`，`PRIVATE` 链接 `comdlg32` |
+| `Incubator` | 可执行文件 | `app/editor` | 正式场景编辑工具（`app/editor/main.cpp`），链接 `IncubatorEditorSupport`，依赖 `incubator_assets` 和 `editor_resources` |
 | `demo` | 可执行文件 | `examples/demo` | 最小展示应用（`examples/demo/main.cpp`、`demo_app.cpp`），链接 `IncubatorAppCommon`，依赖 `incubator_assets` |
 
 ### 正式应用目标（app/editor）
 
-`Editor` 与 `demo` 均组合 `IncubatorAppCommon` 的 `AppSession`（`Editor` 额外经由 `IncubatorEditorSupport` 复用公共编辑与面板实现），运行工作目录（cwd）均须为构建目录 `build/`：
+`Incubator` 与 `demo` 均组合 `IncubatorAppCommon` 的 `AppSession`（`Incubator` 额外经由 `IncubatorEditorSupport` 复用公共编辑与面板实现），可执行文件与运行资源统一部署至 `<build>/bin/`：
 
 ```powershell
-# 构建 Editor 后从仓库根目录进入构建目录运行
-cd build
-./app/editor/Editor.exe
+# 在已初始化的 MSVC 环境中，从仓库根目录配置并构建两个应用。
+cmake --preset debug
+cmake --build --preset debug --target Incubator demo
+
+# 启动其中一个程序。
+./build/debug/bin/Incubator.exe
+./build/debug/bin/demo.exe
 ```
 
-- `Editor` 与 `demo` 的运行工作目录（cwd）均须为构建目录 `build/`（VS 调试属性 `VS_DEBUGGER_WORKING_DIRECTORY` 与 VS Code 启动配置均已设为该目录），资产与默认配置按 `<cwd>/assets/` 和 `<cwd>/incubator.json` 解析。
-- **配置隔离**：`Editor` 的窗口停靠布局保存在 `<cwd>/incubator-editor-layout.ini`，由 ImGui 自动管理；`demo` 不读取也不持久化布局文件。
-- **编辑器资源**：`Editor` 依赖独立的 `editor_resources` 目标，将应用图标和来源说明部署到 `<cwd>/editor_resources/`。窗口和 About 对话框共用这份图标。About 的版本取自 CMake 项目版本。
+- 两个应用进入 `main` 后将工作目录切换到可执行文件所在目录（`INCUBATOR_RUN_DIR` 指定部署位置），资产与默认配置按 `<cwd>/assets/` 和 `<cwd>/incubator.json` 解析。
+- **配置隔离**：`Incubator` 的窗口停靠布局保存在 `<cwd>/incubator-editor-layout.ini`，由 ImGui 自动管理；`demo` 不读取也不持久化布局文件。
+- **编辑器资源**：`Incubator` 依赖独立的 `editor_resources` 目标，将应用图标和来源说明部署到 `<cwd>/editor_resources/`。窗口和 About 对话框共用这份图标。About 的版本取自 CMake 项目版本。
 
 ---
 
 ## 资产与 Shader 部署目标
 
-源资产均通过 `add_custom_command` + `copy_if_different` 单向增量复制到构建目录，运行时修改或保存文件不会回写仓库源文件。
+仓库 `assets/` 下列入部署清单的普通文件通过 `add_custom_command` + `copy_if_different` 单向增量复制到当前配置的运行目录，运行时修改或保存文件不会回写仓库源文件。
 
 | 目标 | 定义位置 | 输出目录 / 产物 | 说明 |
 |---|---|---|---|
-| `incubator_shaders` | `cmake/shaders.cmake` | `<build>/assets/shaders/*.spv` | 使用内置 `glslangValidator.exe` 编译主场景、实心/镂空阴影、显示 Pass、SSAO/模糊、FXAA、天空盒、IBL 预计算、Bloom、3D 调试线与轮廓描边共 22 个 Vulkan 1.3 / SPIR-V 1.6 Shader |
-| `incubator_models` | `cmake/assets.cmake` | `<build>/assets/models/` | 复制 Avocado（glTF/bin/PNG）、Utah Teapot（OBJ）与展示地面（OBJ/MTL） |
-| `incubator_scenes` | `cmake/assets.cmake` | `<build>/assets/scenes/` | 复制 `mixed.json`、`shadows.json`、`pbr-showcase.json`、`lighting-showcase.json` |
-| `incubator_ibl` | `cmake/assets.cmake` | `<build>/assets/ibl/` | 复制内置棚拍 IBL（`studio_irradiance.ktx`、`studio_prefiltered.ktx`、`studio_brdf_lut.ktx`）与来源说明 |
-| `incubator_config` | `cmake/assets.cmake` | `<build>/incubator.json` | 复制仓库根目录的默认启动配置 |
-| `runtime_ui_fonts` | `cmake/assets.cmake` | `<build>/assets/fonts/` | 复制 Noto Sans SC、Lucide 字体及各自许可 |
-| `editor_resources` | `app/editor/CMakeLists.txt` | `<build>/editor_resources/` | 部署 Editor 窗口图标与来源说明 |
-| `incubator_assets` | `cmake/assets.cmake` | 聚合目标 | 汇聚 Shader、模型、场景、IBL、启动配置与界面字体部署，供 `Editor`、`demo` 与相关集成测试统一依赖 |
+| `incubator_shaders` | `cmake/shaders.cmake` | `<build>/bin/assets/shaders/*.spv` | 使用内置 `glslangValidator.exe` 编译主场景、实心/镂空阴影、显示 Pass、SSAO/模糊、FXAA、天空盒、IBL 预计算、Bloom、3D 调试线与轮廓描边共 22 个 Vulkan 1.3 / SPIR-V 1.6 Shader |
+| `incubator_models` | `cmake/assets.cmake` | `<build>/bin/assets/models/` | 复制 Avocado（glTF/bin/PNG）、Utah Teapot（OBJ）与展示地面（OBJ/MTL） |
+| `incubator_scenes` | `cmake/assets.cmake` | `<build>/bin/assets/scenes/` | 复制 `mixed.json`、`shadows.json`、`pbr-showcase.json`、`lighting-showcase.json` |
+| `incubator_ibl` | `cmake/assets.cmake` | `<build>/bin/assets/ibl/` | 复制内置棚拍 IBL（`studio_irradiance.ktx`、`studio_prefiltered.ktx`、`studio_brdf_lut.ktx`）与来源说明 |
+| `incubator_config` | `cmake/assets.cmake` | `<build>/bin/incubator.json` | 复制仓库根目录的默认启动配置 |
+| `runtime_ui_fonts` | `cmake/assets.cmake` | `<build>/bin/assets/fonts/` | 复制 Noto Sans SC、Lucide 字体及各自许可 |
+| `editor_resources` | `app/editor/CMakeLists.txt` | `<build>/bin/editor_resources/` | 部署 Editor 窗口图标与来源说明 |
+| `incubator_assets` | `cmake/assets.cmake` | 聚合目标 | 汇聚 Shader、模型、场景、IBL、启动配置与界面字体部署，供 `Incubator`、`demo` 与相关集成测试统一依赖 |
 | `runtime_test_fixtures` | `test/runtime/CMakeLists.txt` | `<build>/test-fixtures/assets/` | 部署测试专用字体、场景、最小模型、阴影投射/接收模型、精确纹理样本及 Avocado 模型副本 |
 | `runtime_test_shaders` | `test/runtime/CMakeLists.txt` | `<build>/test-fixtures/assets/shaders/` | 将 `incubator_shaders` 编译出的全部生产 SPIR-V 复制到独立测试资产根 |
 
@@ -104,8 +111,9 @@ cd build
 | `demo_test` | `UnitTest/examples/demo` | `IncubatorAppCommon`, `vulkan` | `<build>/` | `RUN_SERIAL TRUE`, `TIMEOUT 120`, `gpu;demo` | 最小 Demo 启动、相机/光照/阴影控制与尺寸恢复 |
 
 > **测试入口与隔离要点**：
-> - TestMate 通过 `build/test/{runtime,app/editor,app/common,examples/demo}/*_test.exe` 模式发现测试程序（不匹配独立重启程序 `editor_scene_restart.exe`）。
-> - `VulkanReviewTest` 与 `ImGuiIntegrationTest` 通过编译期宏 `RUNTIME_TEST_ASSET_DIR` 切换到 `<build>/test-fixtures/assets/` 并在结束时恢复原目录；需要修改资产的集成测试均在独立临时副本目录执行，确保不污染生产部署资产或共享夹具。
+> - TestMate 通过 `build/debug/test/{runtime,app/editor,app/common,examples/demo}/*_test.exe` 模式发现测试程序，工作目录为 `build/debug/`（不匹配独立重启程序 `editor_scene_restart.exe`）。
+> - 依赖部署资产的测试通过 `TEST_APP_DIR` 定位当前配置的 `bin/`，测试临时副本和截图留在测试工作目录或 `<build>/review/`。
+> - `VulkanReviewTest` 与 `ImGuiIntegrationTest` 通过编译期宏 `RUNTIME_TEST_ASSET_DIR` 切换到 `<build>/test-fixtures/` 并在结束时恢复原目录；需要修改资产的集成测试均在独立临时副本目录执行，确保不污染生产部署资产或共享夹具。
 
 ---
 

@@ -1,4 +1,4 @@
-#include "editor_scene.h"
+#include "app/editor/ui/editor_view.h"
 
 #include <imgui.h>
 #include <imgui_internal.h>
@@ -15,9 +15,9 @@
 #include <vector>
 
 #include "app/common/lighting_controls.h"
-#include "editor_asset_drag.h"
-#include "editor_theme.h"
-#include "editor_widgets.h"
+#include "app/editor/assets/editor_asset_drag.h"
+#include "app/editor/ui/editor_theme.h"
+#include "app/editor/ui/editor_widgets.h"
 #include "runtime/model/prepared_model.h"
 
 namespace Incubator::Editor
@@ -41,7 +41,7 @@ namespace Incubator::Editor
         };
     }  // namespace
 
-    void EditorScene::properties(Editor::EditorApp& app)
+    void EditorView::properties(Editor::EditorApp& app)
     {
         controller_.syncPanelTransactionState();
         auto visiblePage = InspectorPage::None;
@@ -87,7 +87,7 @@ namespace Incubator::Editor
         }
     }
 
-    void EditorScene::objectProperties(Editor::EditorApp& app)
+    void EditorView::objectProperties(Editor::EditorApp& app)
     {
         const auto* entity = controller_.selectedEntities().size() == 1
                                  ? app.scene().find(controller_.selected()) : nullptr;
@@ -298,7 +298,7 @@ namespace Incubator::Editor
         }
     }
 
-    void EditorScene::sceneProperties(Editor::EditorApp& app)
+    void EditorView::sceneProperties(Editor::EditorApp& app)
     {
         const auto& raw = app.window().input();
         const bool windowFocused = raw.focused() && !raw.focusLost();

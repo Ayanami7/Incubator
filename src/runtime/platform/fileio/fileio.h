@@ -124,6 +124,10 @@ namespace Incubator
             return (static_cast<uint8_t>(value) & static_cast<uint8_t>(flag)) != 0;
         }
 
+        /// @brief 返回当前进程可执行文件所在的绝对目录，不改变工作目录。
+        /// @throws Error::Exception 无法取得完整路径时抛出 IO。
+        std::filesystem::path executableDirectory();
+
         /// @brief 创建平台相关的 FileIO 实例
         /// @return unique_ptr<FileIO> 指向平台特定实现的实例
         std::unique_ptr<FileIO> createPlatformFileIO();

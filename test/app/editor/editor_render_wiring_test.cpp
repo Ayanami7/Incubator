@@ -15,7 +15,7 @@ namespace
     {
         copyShowcaseModels();
         Editor::EditorApp session(options(true, 1920, 1080));
-        auto demo = std::make_shared<Editor::EditorScene>();
+        auto editor = std::make_shared<Editor::EditorView>();
         Render::SceneOutput previous;
         std::array<std::shared_ptr<const Model::PreparedModel>, 3> models;
         WindowCapture::Image on, off, changedLight;
@@ -45,7 +45,7 @@ namespace
             return image;
         };
         session.run({[&](auto& app) {
-                         demo->initialize(app, "assets/scenes/shadows.json");
+                         editor->initialize(app, "assets/scenes/shadows.json");
                          ASSERT_EQ(app.scene().entities().size(), 3u);
                          for (size_t i = 0; i < 3; ++i) models[i] = app.scene().entities()[i].model;
                          app.shadowSettings().enabled = true;
@@ -80,13 +80,13 @@ namespace
                              for (int i = 0; i < 100 && app.window().isIconified(); ++i) glfwWaitEventsTimeout(0.005);
                              ASSERT_FALSE(app.window().isIconified());
                              glfwSetWindowSize(h, 1280, 720);
-                             demo->restoreLayout();
+                             editor->restoreLayout();
                          }
                          else if (frame >= 19) { if (frame == 19) { EXPECT_TRUE(previous.valid()); capture(app); } app.requestExit(); }
                      },
                      [&](auto& app) {
                          if (frame >= 13 && frame < 16) ++uiCallsWhileMinimized;
-                         demo->ui(app);
+                         editor->ui(app);
                          if (frame == 5) app.shadowSettings().enabled = false;
                          else if (frame == 6) app.shadowSettings().enabled = true;
                          else if (frame == 7) { auto l = app.scene().lighting(); l.direction = {-1, -0.9f, -0.2f}; app.scene().setLighting(l); }
@@ -94,23 +94,23 @@ namespace
                          else if (frame == 9)
                          {
                              app.shadowSettings().depthBias = 0.002f;
-                             ASSERT_TRUE(demo->controller().save(app, "shadow-saved.json"));
+                             ASSERT_TRUE(editor->controller().save(app, "shadow-saved.json"));
                              { std::ifstream file("shadow-saved.json"); const std::string json((std::istreambuf_iterator<char>(file)), {}); EXPECT_EQ(json.find("\"shadow"), std::string::npos); }
                              app.shadowSettings().enabled = false; app.shadowSettings().depthBias = 0.003f;
-                             ASSERT_TRUE(demo->controller().load(app, "shadow-saved.json"));
-                             EXPECT_TRUE(demo->controller().scenePath() == "shadow-saved.json" && !app.shadowSettings().enabled && app.shadowSettings().depthBias == 0.003f);
+                             ASSERT_TRUE(editor->controller().load(app, "shadow-saved.json"));
+                             EXPECT_TRUE(editor->controller().scenePath() == "shadow-saved.json" && !app.shadowSettings().enabled && app.shadowSettings().depthBias == 0.003f);
                          }
                          else if (frame == 10)
                          {
-                             ASSERT_TRUE(demo->controller().load(app, "assets/scenes/mixed.json"));
+                             ASSERT_TRUE(editor->controller().load(app, "assets/scenes/mixed.json"));
                              ASSERT_EQ(app.scene().entities().size(), 2u);
                              EXPECT_TRUE(app.scene().entities()[0].model == models[0] && app.scene().entities()[1].model == models[1]);
-                             ASSERT_TRUE(demo->controller().save(app, "mixed-copy.json") && demo->controller().load(app, "mixed-copy.json"));
+                             ASSERT_TRUE(editor->controller().save(app, "mixed-copy.json") && editor->controller().load(app, "mixed-copy.json"));
                              EXPECT_FALSE(app.shadowSettings().enabled);
                          }
                          else if (frame == 11)
                          {
-                             ASSERT_TRUE(demo->controller().load(app, "assets/scenes/shadows.json"));
+                             ASSERT_TRUE(editor->controller().load(app, "assets/scenes/shadows.json"));
                              ASSERT_EQ(app.scene().entities().size(), 3u);
                              for (size_t i = 0; i < 3; ++i) EXPECT_EQ(app.scene().entities()[i].model, models[i]);
                              app.shadowSettings().enabled = true; app.shadowSettings().depthBias = previewBias;
@@ -118,9 +118,9 @@ namespace
                          previous = app.renderer().prepareSceneTarget(app.sceneExtent());
                          glfwWaitEventsTimeout(0.04);
                      },
-                     [demo](auto& app) { demo->controller().cancelInteraction(app); },
-                     [demo](auto& app, auto extent, const auto& input) { demo->input(app, extent, input); },
-                     [demo](auto& app) { demo->layout(app); }});
+                     [editor](auto& app) { editor->controller().cancelInteraction(app); },
+                     [editor](auto& app, auto extent, const auto& input) { editor->input(app, extent, input); },
+                     [editor](auto& app) { editor->layout(app); }});
         EXPECT_TRUE(shadowImages.size() == 2u && count("Created shadow target:") == 2u);
         cleanValidation();
     }
@@ -134,7 +134,7 @@ namespace
                                    std::filesystem::copy_options::overwrite_existing);
         {
             Editor::EditorApp session(options(false, 1280, 800));
-            Editor::EditorScene editor;
+            Editor::EditorView editor;
             int step = -1, frame = 0;
             bool done = false;
             WindowCapture::Image offShot{}, reinhardShot{};
@@ -340,7 +340,7 @@ namespace
         copyShowcaseModels();
         {
             Editor::EditorApp session(options(false, 1280, 800));
-            Editor::EditorScene editor;
+            Editor::EditorView editor;
             Scene::EntityId targetId{};
             Render::FrameExtent baseExtent{};
             std::vector<uint8_t> offPixels, onPixels;
@@ -511,7 +511,7 @@ namespace
         copyShowcaseModels();
         {
             Editor::EditorApp session(options(false, 1024, 768));
-            Editor::EditorScene editor;
+            Editor::EditorView editor;
             int frame = 0;
             bool enabled = false;
             bool observed = false;
@@ -559,7 +559,7 @@ namespace
         copyShowcaseModels();
         {
             Editor::EditorApp session(options(false, 1024, 768));
-            Editor::EditorScene editor;
+            Editor::EditorView editor;
             int frames = 0;
             bool done = false;
             session.run(
@@ -603,7 +603,7 @@ namespace
         copyShowcaseModels();
         {
             Editor::EditorApp session(options(false, 1280, 800));
-            Editor::EditorScene editor;
+            Editor::EditorView editor;
             int frame = 0;
             int step = 0;
             int waitCounter = 0;
@@ -699,7 +699,7 @@ namespace
         copyShowcaseModels();
         {
             Editor::EditorApp session(options(false, 1280, 800));
-            Editor::EditorScene editor;
+            Editor::EditorView editor;
             int step = 0;
             bool done = false;
             constexpr std::string_view pngName = "视口截图-🚀.png";
@@ -831,7 +831,7 @@ namespace
         copyShowcaseModels();
         {
             Editor::EditorApp session(options(false, 1280, 720));
-            Editor::EditorScene editor;
+            Editor::EditorView editor;
             int frame = 0;
             int step = 0;
             bool verified = false;

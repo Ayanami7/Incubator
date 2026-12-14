@@ -7,7 +7,7 @@
 
 ## 离线预处理产物与方法
 
-构建期不依赖外网或外部工具，以下三份 `KTX1`（`GL_RGBA16F` / `VK_FORMAT_R16G16B16A16_SFLOAT`，小端序、`glType = 0x140B`、`glFormat = 0x1908`、`glInternalFormat = 0x881A`）产物已离线预生成并随仓库部署至 `<build>/assets/ibl/`：
+构建期不依赖外网或外部工具，以下三份 `KTX1`（`GL_RGBA16F` / `VK_FORMAT_R16G16B16A16_SFLOAT`，小端序、`glType = 0x140B`、`glFormat = 0x1908`、`glInternalFormat = 0x881A`）产物已离线预生成并随仓库部署至 `<build>/bin/assets/ibl/`：
 
 | 文件 | 维度 | 尺寸 / Mip | 预处理方式 |
 |---|---|---|---|

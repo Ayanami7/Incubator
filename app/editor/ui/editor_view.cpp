@@ -1,4 +1,4 @@
-#include "editor_scene.h"
+#include "app/editor/ui/editor_view.h"
 
 #include <imgui.h>
 #include <imgui_internal.h>
@@ -16,22 +16,22 @@
 
 #include "app/common/lighting_controls.h"
 #include "app/common/viewport.h"
-#include "editor_asset_drag.h"
-#include "editor_resources.h"
-#include "editor_theme.h"
+#include "app/editor/assets/editor_asset_drag.h"
+#include "app/editor/editor_resources.h"
+#include "app/editor/ui/editor_theme.h"
 #include "runtime/core/error/error.h"
 #include "runtime/core/utils/utf8.h"
 #include "runtime/model/prepared_model.h"
 #include "runtime/scene/scene_frame.h"
-#include "viewport_screenshot.h"
+#include "app/editor/viewport/viewport_screenshot.h"
 
 namespace Incubator::Editor
 {
-    EditorScene::EditorScene(ExternalModelPicker picker, ScreenshotPathPicker screenshotPicker)
+    EditorView::EditorView(ExternalModelPicker picker, ScreenshotPathPicker screenshotPicker)
         : pickExternalModel_(std::move(picker)), pickScreenshotPath_(std::move(screenshotPicker))
     {}
 
-    void EditorScene::initialize(Editor::EditorApp& app, std::string_view path)
+    void EditorView::initialize(Editor::EditorApp& app, std::string_view path)
     {
         logBuffer_.attach();
         applyEditorWindowIcon(app.fileIO(), app.window());
@@ -50,7 +50,7 @@ namespace Incubator::Editor
         });
     }
 
-    bool EditorScene::exportScreenshot(Editor::EditorApp& app, const std::filesystem::path& path)
+    bool EditorView::exportScreenshot(Editor::EditorApp& app, const std::filesystem::path& path)
     {
         try
         {
@@ -73,7 +73,7 @@ namespace Incubator::Editor
         }
     }
 
-    bool EditorScene::requestExportScreenshot(Editor::EditorApp& app)
+    bool EditorView::requestExportScreenshot(Editor::EditorApp& app)
     {
         if (!pickScreenshotPath_)
             return false;
@@ -91,7 +91,7 @@ namespace Incubator::Editor
         }
     }
 
-    void EditorScene::layout(Editor::EditorApp& app)
+    void EditorView::layout(Editor::EditorApp& app)
     {
         menu(app);
         toolbar(app);
@@ -103,7 +103,7 @@ namespace Incubator::Editor
         controller_.syncViewportExtent(app.sceneExtent());
     }
 
-    void EditorScene::viewportAssetTarget(EditorApp& app)
+    void EditorView::viewportAssetTarget(EditorApp& app)
     {
         if (!ImGui::BeginDragDropTarget())
             return;
@@ -131,13 +131,13 @@ namespace Incubator::Editor
         ImGui::EndDragDropTarget();
     }
 
-    void EditorScene::restoreLayout()
+    void EditorView::restoreLayout()
     {
         viewportOpen_ = objectsOpen_ = propertiesOpen_ = assetsOpen_ = consoleOpen_ = true;
         workspace_.reset();
     }
 
-    void EditorScene::input(Editor::EditorApp& app, Render::FrameExtent extent, const App::UiInput& input)
+    void EditorView::input(Editor::EditorApp& app, Render::FrameExtent extent, const App::UiInput& input)
     {
         const auto& io = ImGui::GetIO();
         auto viewportInput = input;
@@ -147,7 +147,7 @@ namespace Incubator::Editor
         controller_.input(app, extent, viewportInput, io.MouseDragThreshold);
     }
 
-    void EditorScene::ui(Editor::EditorApp& app)
+    void EditorView::ui(Editor::EditorApp& app)
     {
         controller_.operations().pruneMissing(app.scene());
         objects(app);
@@ -175,7 +175,7 @@ namespace Incubator::Editor
         drawStatsOverlay(app);
     }
 
-    void EditorScene::handleShortcuts(Editor::EditorApp& app)
+    void EditorView::handleShortcuts(Editor::EditorApp& app)
     {
         const auto& raw = app.window().input();
         const ImGuiIO& io = ImGui::GetIO();
@@ -212,7 +212,7 @@ namespace Incubator::Editor
         controller_.handleShortcuts(app, state);
     }
 
-    void EditorScene::drawSelectionOverlay(Editor::EditorApp& app) const
+    void EditorView::drawSelectionOverlay(Editor::EditorApp& app) const
     {
         auto* drawList = app.sceneDrawList();
         if (!drawList)
@@ -240,7 +240,7 @@ namespace Incubator::Editor
         drawList->PopClipRect();
     }
 
-    void EditorScene::menu(Editor::EditorApp& app)
+    void EditorView::menu(Editor::EditorApp& app)
     {
         if (!ImGui::BeginMainMenuBar())
             return;
@@ -320,16 +320,16 @@ namespace Incubator::Editor
 
     Editor::Callbacks makeCallbacks(std::string startupScene)
     {
-        auto demo = std::make_shared<EditorScene>();
-        return {[demo, startupScene = std::move(startupScene)](auto& app) {
-                    demo->initialize(app, startupScene);
+        auto editor = std::make_shared<EditorView>();
+        return {[editor, startupScene = std::move(startupScene)](auto& app) {
+                    editor->initialize(app, startupScene);
                     app.shadowSettings().enabled = true;
                 },
                 {},
-                [demo](auto& app) { demo->ui(app); },
-                [demo](auto& app) { demo->controller().cancelInteraction(app); },
-                [demo](auto& app, auto extent, const auto& input) { demo->input(app, extent, input); },
-                [demo](auto& app) { demo->layout(app); },
-                [demo](auto& app) { demo->controller().requestClose(app); }};
+                [editor](auto& app) { editor->ui(app); },
+                [editor](auto& app) { editor->controller().cancelInteraction(app); },
+                [editor](auto& app, auto extent, const auto& input) { editor->input(app, extent, input); },
+                [editor](auto& app) { editor->layout(app); },
+                [editor](auto& app) { editor->controller().requestClose(app); }};
     }
 }  // namespace Incubator::Editor

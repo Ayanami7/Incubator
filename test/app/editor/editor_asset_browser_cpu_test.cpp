@@ -1,7 +1,7 @@
 #include <gtest/gtest.h>
 
-#include "app/editor/editor_asset_browser.h"
-#include "app/editor/editor_log_buffer.h"
+#include "app/editor/assets/editor_asset_browser.h"
+#include "app/editor/ui/editor_log_buffer.h"
 
 namespace Incubator::Test
 {

@@ -24,7 +24,7 @@ v -0.7 0.7 0
 f 1 2 3 4
 f 1 4 5 6
 )";
-        Editor::EditorScene editor;
+        Editor::EditorView editor;
         Editor::EditorApp session(options(false, 1440, 900));
         auto& controller = editor.controller();
         const std::array origins{glm::vec3(-1.15f, 0, 0), glm::vec3(1.15f, 0, 0)};
@@ -199,7 +199,7 @@ f 1 4 5 6
     {
         copyShowcaseModels();
         Editor::EditorApp session(options(false, 1280, 800));
-        Editor::EditorScene editor;
+        Editor::EditorView editor;
         std::array<glm::vec2, 3> points{};
         std::array<bool, 3> found{};
         Scene::EntityId first, second;
@@ -207,7 +207,7 @@ f 1 4 5 6
         int stage = 0, frames = 0;
         bool issued = false, opened = false, sceneTabEntered = false;
         session.run({[&](auto& app) {
-                         editor.initialize(app);
+                         editor.initialize(app, "assets/scenes/mixed.json");
                          EditorTest::setSharedEditorScene(app, editor, false);
                          first = app.scene().entities()[0].id;
                          second = app.scene().entities()[1].id;
@@ -379,7 +379,7 @@ f 1 4 5 6
     {
         copyShowcaseModels();
         Editor::EditorApp session(options(false, 1280, 800));
-        auto editor = std::make_shared<Editor::EditorScene>();
+        auto editor = std::make_shared<Editor::EditorView>();
         Render::SceneOutput previous;
         WindowCapture::Image unselectedScene, selectedScene;
         Render::Detail::RendererReviewAccess::ResourceCounts baseline{};
@@ -469,7 +469,7 @@ f 1 4 5 6
         copyShowcaseModels();
         auto state = std::make_shared<Lifetime>();
         Editor::EditorApp session(options(false, 1280, 800), std::make_unique<TrackedFileIO>(state));
-        Editor::EditorScene editor;
+        Editor::EditorView editor;
         std::array<glm::vec2, 2> points{};
         std::array<bool, 2> found{};
         Scene::EntityId first, second, copy, uiCopy;
@@ -765,7 +765,7 @@ f 1 4 5 6
         }
         {
             Editor::EditorApp session(options());
-            Editor::EditorScene demo;
+            Editor::EditorView editor;
             GLFWmousebuttonfun mouse = nullptr;
             GLFWcursorposfun cursor = nullptr;
             GLFWwindowfocusfun focus = nullptr;
@@ -774,22 +774,22 @@ f 1 4 5 6
             glm::quat moved{};
             int frame = -1, cancellations = 0, beforeFocusLoss = 0;
             session.run({[&](auto& app) {
-                             demo.initialize(app);
-                             EditorTest::setSharedEditorScene(app, demo, false);
-                             const auto id = demo.controller().selected();
+                             editor.initialize(app, "assets/scenes/mixed.json");
+                             EditorTest::setSharedEditorScene(app, editor, false);
+                             const auto id = editor.controller().selected();
                              const auto camPos = app.scene().camera().position();
                              App::UiInput in;
                              in.focusPressed = true;
                              in.captureKeyboard = true;
-                             demo.input(app, {800, 600}, in);
+                             editor.input(app, {800, 600}, in);
                              EXPECT_EQ(app.scene().camera().position(), camPos);
-                             demo.controller().select({});
-                             EXPECT_FALSE(demo.controller().focusSelected(app, {800, 600}));
-                             demo.controller().select(id);
+                             editor.controller().select({});
+                             EXPECT_FALSE(editor.controller().focusSelected(app, {800, 600}));
+                             editor.controller().select(id);
                              in.captureKeyboard = false;
-                             demo.input(app, {800, 600}, in);
+                             editor.input(app, {800, 600}, in);
                              EXPECT_NE(app.scene().camera().position(), camPos);
-                             demo.controller().resetCamera(app);
+                             editor.controller().resetCamera(app);
                              EXPECT_EQ(app.scene().camera().position(), glm::vec3(0, 0, 6));
                              const auto hooks = hookWindowCallbacks(static_cast<GLFWwindow*>(app.window().getNativeHandle()));
                              mouse = hooks.mouse; cursor = hooks.cursor; focus = hooks.focus;
@@ -836,8 +836,8 @@ f 1 4 5 6
                                      break;
                              }
                          },
-                         {}, [&](auto& app) { ++cancellations; demo.controller().cancelInteraction(app); },
-                         [&](auto& app, auto extent, const auto& input) { demo.input(app, extent, input); },
+                         {}, [&](auto& app) { ++cancellations; editor.controller().cancelInteraction(app); },
+                         [&](auto& app, auto extent, const auto& input) { editor.input(app, extent, input); },
                          [&](auto& app) { app.sceneViewport("Scene"); region = app.viewportRegion(); }});
             EXPECT_EQ(frame, 18);
             EXPECT_GE(beforeFocusLoss, 1);

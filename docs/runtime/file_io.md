@@ -111,11 +111,13 @@ public:
     virtual bool removeDirectory(const std::filesystem::path& path) = 0;
 };
 
+std::filesystem::path executableDirectory();
 std::unique_ptr<FileIO> createPlatformFileIO();
 ```
 
 ### 行为与错误约定
 
+- **`executableDirectory`** 返回当前可执行文件所在的绝对目录，调用本身不切换工作目录。获取路径失败时抛出 `Error::Exception(IO)`。
 - **`exists`**：仅当目标为常规文件时返回 `true`；文件/父目录不存在或目标是目录时返回 `false`；权限不足等其他查询失败抛出 `Error::Exception(IO)`（携带路径与 Win32 错误码）。
 - **`getFileSize`**：返回文件字节数；文件不存在或属性查询失败时返回 `0`（不抛异常）。
 - **`remove`**：删除指定文件，成功返回 `true`，文件不存在或删除失败返回 `false`。

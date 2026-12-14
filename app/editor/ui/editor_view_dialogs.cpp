@@ -1,4 +1,4 @@
-#include "editor_scene.h"
+#include "app/editor/ui/editor_view.h"
 
 #include <algorithm>
 #include <exception>
@@ -6,9 +6,9 @@
 #include <imgui_internal.h>
 #include <utility>
 
-#include "editor_resources.h"
-#include "editor_theme.h"
-#include "editor_widgets.h"
+#include "app/editor/editor_resources.h"
+#include "app/editor/ui/editor_theme.h"
+#include "app/editor/ui/editor_widgets.h"
 #include "runtime/core/log/logger.h"
 #include "runtime/resource/loader/texture_resource.h"
 
@@ -41,7 +41,7 @@ namespace Incubator::Editor
         }
     }  // namespace
 
-    void EditorScene::registerCommands(EditorApp& app)
+    void EditorView::registerCommands(EditorApp& app)
     {
         commands_ = {};
         const auto add = [&](const char* category, const char* title, const EditorIcons::Icon& icon, const char* shortcut,
@@ -100,7 +100,7 @@ namespace Incubator::Editor
         panel("Show Console", "Console", EditorIcons::TERMINAL, consoleOpen_);
     }
 
-    void EditorScene::commandPalette(EditorApp&)
+    void EditorView::commandPalette(EditorApp&)
     {
         constexpr auto TITLE = "Command Palette";
         auto& io = ImGui::GetIO();
@@ -186,7 +186,7 @@ namespace Incubator::Editor
             commands_.execute(*execute);
     }
 
-    EditorScene::DocumentDialog EditorScene::requestedDocumentDialog() const
+    EditorView::DocumentDialog EditorView::requestedDocumentDialog() const
     {
         if (controller_.pendingAction() != PendingAction::None && !controller_.pendingSaveAs())
             return DocumentDialog::Unsaved;
@@ -199,7 +199,7 @@ namespace Incubator::Editor
         return DocumentDialog::None;
     }
 
-    void EditorScene::documentDialogs(EditorApp& app)
+    void EditorView::documentDialogs(EditorApp& app)
     {
         const auto title = [](DocumentDialog dialog) -> const char* {
             switch (dialog)
@@ -310,7 +310,7 @@ namespace Incubator::Editor
             documentDialog_ = DocumentDialog::None;
     }
 
-    void EditorScene::aboutDialog(EditorApp& app)
+    void EditorView::aboutDialog(EditorApp& app)
     {
         constexpr auto TITLE = "About Incubator";
         if (std::exchange(aboutRequested_, false))

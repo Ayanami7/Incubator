@@ -1,10 +1,10 @@
-#include "editor_widgets.h"
+#include "app/editor/ui/editor_widgets.h"
 
 #include <algorithm>
 #include <array>
 #include <string>
 
-#include "editor_theme.h"
+#include "app/editor/ui/editor_theme.h"
 
 namespace Incubator::Editor::EditorWidgets
 {

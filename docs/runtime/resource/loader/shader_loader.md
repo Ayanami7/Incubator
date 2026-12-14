@@ -51,9 +51,9 @@ namespace Loader
 
 ### 对应的 Renderer 准备入口
 
-| 阶段 / 特性 | Renderer 准备接口 | 对应 Shader（`<build>/assets/shaders/`） |
+| 阶段 / 特性 | Renderer 准备接口 | 对应 Shader（`build/<配置>/bin/assets/shaders/`） |
 |---|---|---|
-| 主场景着色 | `prepareSceneResources` | `cube.vert.spv`、`cube.frag.spv` |
+| 主场景着色 | `prepareSceneResources` | `forward.vert.spv`、`forward.frag.spv` |
 | 阴影深度（实心 / 镂空） | `prepareShadowResources` | `shadow.vert.spv`（及可选 `shadow_mask.vert.spv`、`shadow_mask.frag.spv`） |
 | 离屏显示 Pass | `prepareDisplayResources` | `display.vert.spv`、`display.frag.spv` |
 | 抗锯齿 | `prepareFxaaResources` | `fxaa.frag.spv` |
@@ -72,9 +72,9 @@ namespace Loader
 auto& manager = Incubator::Resource::ResourceManager::instance();
 
 auto vert = manager.hold<Incubator::Resource::ShaderResource>(
-    Incubator::Resource::ResourceType::SHADER, "shaders/cube.vert.spv");
+    Incubator::Resource::ResourceType::SHADER, "shaders/forward.vert.spv");
 auto frag = manager.hold<Incubator::Resource::ShaderResource>(
-    Incubator::Resource::ResourceType::SHADER, "shaders/cube.frag.spv");
+    Incubator::Resource::ResourceType::SHADER, "shaders/forward.frag.spv");
 
 if (vert && frag)
 {

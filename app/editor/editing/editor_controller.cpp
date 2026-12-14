@@ -1,11 +1,11 @@
-#include "editor_controller.h"
+#include "app/editor/editing/editor_controller.h"
 
 #include <algorithm>
 #include <cctype>
 #include <filesystem>
 #include <utility>
 
-#include "editor_app.h"
+#include "app/editor/editor_app.h"
 #include "runtime/core/error/error.h"
 #include "runtime/core/log/logger.h"
 #include "runtime/core/utils/utf8.h"

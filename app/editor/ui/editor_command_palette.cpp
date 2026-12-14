@@ -1,4 +1,4 @@
-#include "editor_command_palette.h"
+#include "app/editor/ui/editor_command_palette.h"
 
 #include <algorithm>
 #include <optional>

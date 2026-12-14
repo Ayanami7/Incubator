@@ -82,4 +82,4 @@ ImportedModelResult importExternalModel(AssetSource& targetSource,
   - **GLB**：校验容器头与内嵌依赖后按单文件复制。
 - **目标目录命名与小写折叠**：在 `options.targetDirectory` 下为本次导入创建独立子目录 `<stem>`；若已存在同名目录或文件，则自动追加数字后缀（`<stem>_1`、`<stem>_2`……）。返回的 `targetDirectory`、`copiedVirtualPaths` 与 `virtualPath` 均经 `Path::toLowerASCII` 折叠为规范小写虚拟路径。
 - **边界校验与失败回滚**：依赖文件必须可读且位于外部模型所在目录子树内，拒绝绝对路径、盘符路径、`data:` 内嵌 URI 与目录重解析点（异常码 `IO`）。复制任意环节失败时，自动删除本次已创建的文件与目录，确保目标资产根干净。
-- **工作目录说明**：使用默认资产源（`<cwd>/assets`）的应用（如从 `build/` 启动的 Editor）会把文件导入至 `build/assets/`；清理构建目录会同步移除该目录下的导入文件。
+- **工作目录说明**：使用默认资产源（`<cwd>/assets`）的应用（如 Editor）会把文件导入至当前配置的 `build/<配置>/bin/assets/`；清理构建目录会同步移除该目录下的导入文件。

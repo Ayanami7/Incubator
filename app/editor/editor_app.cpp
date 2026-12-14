@@ -1,4 +1,4 @@
-#include "editor_app.h"
+#include "app/editor/editor_app.h"
 
 #ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
@@ -19,7 +19,8 @@
 #include <array>
 #include <utility>
 
-#include "editor_scene.h"
+#include "app/common/startup_config.h"
+#include "app/editor/ui/editor_view.h"
 #include "runtime/core/error/error.h"
 
 namespace Incubator::Editor
@@ -88,7 +89,7 @@ namespace Incubator::Editor
 
     void EditorApp::run()
     {
-        run(makeCallbacks());
+        run(makeCallbacks(App::DEFAULT_STARTUP_SCENE));
     }
 
     void EditorApp::run(Callbacks callbacks)

@@ -22,6 +22,13 @@ set(SRC_DIR "${INCUBATOR_ROOT_DIR}/src")
 set(ASSETS_DIR "${INCUBATOR_ROOT_DIR}/assets")
 set(THIRD_PARTY_DIR "${INCUBATOR_ROOT_DIR}/3rdparty")
 
+# 每个 Ninja 构建目录独立部署应用，测试和第三方目标保留各自的输出目录。
+if(CMAKE_CONFIGURATION_TYPES)
+    set(INCUBATOR_RUN_DIR "${CMAKE_BINARY_DIR}/$<CONFIG>/bin")
+else()
+    set(INCUBATOR_RUN_DIR "${CMAKE_BINARY_DIR}/bin")
+endif()
+
 add_subdirectory(3rdparty)
 
 include("${INCUBATOR_ROOT_DIR}/cmake/shaders.cmake")

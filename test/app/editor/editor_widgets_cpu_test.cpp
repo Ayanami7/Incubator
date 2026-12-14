@@ -3,8 +3,8 @@
 #include <string>
 #include <vector>
 
-#include "app/editor/editor_theme.h"
-#include "app/editor/editor_widgets.h"
+#include "app/editor/ui/editor_theme.h"
+#include "app/editor/ui/editor_widgets.h"
 
 namespace
 {

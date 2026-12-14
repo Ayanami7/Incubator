@@ -1,4 +1,4 @@
-#include "editor_theme.h"
+#include "app/editor/ui/editor_theme.h"
 
 namespace Incubator::Editor::EditorTheme
 {

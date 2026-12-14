@@ -1,4 +1,4 @@
-#include "editor_scene.h"
+#include "app/editor/ui/editor_view.h"
 
 #include <imgui.h>
 #include <imgui_internal.h>
@@ -8,13 +8,13 @@
 #include <string>
 #include <fmt/format.h>
 
-#include "editor_theme.h"
-#include "editor_widgets.h"
+#include "app/editor/ui/editor_theme.h"
+#include "app/editor/ui/editor_widgets.h"
 #include "runtime/model/prepared_model.h"
 
 namespace Incubator::Editor
 {
-    void EditorScene::clearMaterialPreviews(EditorApp& app)
+    void EditorView::clearMaterialPreviews(EditorApp& app)
     {
         for (auto& id : materialPreviews_)
         {
@@ -25,7 +25,7 @@ namespace Incubator::Editor
         previewModel_.reset();
     }
 
-    void EditorScene::drawMaterialPreviews(EditorApp& app, const Scene::Entity& entity, size_t slot)
+    void EditorView::drawMaterialPreviews(EditorApp& app, const Scene::Entity& entity, size_t slot)
     {
         const auto& desc = entity.model->materialSlots()[slot].sourceDesc;
         if (desc.shading != Render::ShadingMode::Pbr)
@@ -62,7 +62,7 @@ namespace Incubator::Editor
         }
     }
 
-    void EditorScene::materialSection(Editor::EditorApp& app, const Scene::Entity& entity,
+    void EditorView::materialSection(Editor::EditorApp& app, const Scene::Entity& entity,
                                       float labelWidth, float controlWidth)
     {
         const auto finishMaterialEdit = [&]() {

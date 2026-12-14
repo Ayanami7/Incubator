@@ -264,8 +264,8 @@ namespace Incubator::Test
         {
             auto& manager = ResourceManager::instance();
             {
-                const auto vertex = manager.hold<ShaderResource>(ResourceType::SHADER, "shaders/cube.vert.spv");
-                const auto fragment = manager.hold<ShaderResource>(ResourceType::SHADER, "shaders/cube.frag.spv");
+                const auto vertex = manager.hold<ShaderResource>(ResourceType::SHADER, "shaders/forward.vert.spv");
+                const auto fragment = manager.hold<ShaderResource>(ResourceType::SHADER, "shaders/forward.frag.spv");
                 const auto displayVertex = manager.hold<ShaderResource>(ResourceType::SHADER, "shaders/display.vert.spv");
                 const auto displayFragment =
                     manager.hold<ShaderResource>(ResourceType::SHADER, "shaders/display.frag.spv");
@@ -277,15 +277,16 @@ namespace Incubator::Test
                 renderer.prepareDisplayResources(*displayVertex.get<ShaderResource>(),
                                                  *displayFragment.get<ShaderResource>());
             }
-            released(ResourceType::SHADER, "shaders/cube.vert.spv");
-            released(ResourceType::SHADER, "shaders/cube.frag.spv");
+            released(ResourceType::SHADER, "shaders/forward.vert.spv");
+            released(ResourceType::SHADER, "shaders/forward.frag.spv");
             released(ResourceType::SHADER, "shaders/display.vert.spv");
             released(ResourceType::SHADER, "shaders/display.frag.spv");
         }
         void copyShowcaseModels()
         {
             for (const char* directory : {"utah_teapot", "avocado"})
-                fs::copy(previous_ / "assets/models" / directory, sandbox_ / "assets/models" / directory,
+                fs::copy(Utils::Utf8::toFsPath(TEST_APP_DIR) / "assets/models" / directory,
+                         sandbox_ / "assets/models" / directory,
                          fs::copy_options::recursive | fs::copy_options::overwrite_existing);
         }
         void shadowShader(Renderer& renderer)

@@ -9,7 +9,7 @@
 #include "runtime/render/frame_input.h"
 #include "runtime/scene/entity.h"
 #include "runtime/scene/transform.h"
-#include "selection_overlay.h"
+#include "app/editor/viewport/selection_overlay.h"
 
 namespace Incubator::App
 {

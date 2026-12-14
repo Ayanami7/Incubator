@@ -5,7 +5,7 @@
 
 #include <glm/vec3.hpp>
 
-#include "editor_icons.h"
+#include "app/editor/ui/editor_icons.h"
 
 namespace Incubator::Editor::EditorWidgets
 {

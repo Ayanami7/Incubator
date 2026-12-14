@@ -8,11 +8,13 @@
 
 namespace Incubator::App
 {
+    inline constexpr char DEFAULT_STARTUP_SCENE[] = "assets/scenes/shadows.json";
+
     /// @brief 应用启动参数；场景内容由独立的场景文件保存。
     struct StartupConfig
     {
         SessionOptions options;
-        std::string startupScene = "assets/scenes/shadows.json";
+        std::string startupScene = DEFAULT_STARTUP_SCENE;
 
         StartupConfig();
     };

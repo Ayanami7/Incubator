@@ -16,7 +16,7 @@ namespace
         copyShowcaseModels();
         {
             Editor::EditorApp session(options(false, 1280, 800));
-            Editor::EditorScene editor; WindowHooks hooks{}; Scene::EntityId targetId;
+            Editor::EditorView editor; WindowHooks hooks{}; Scene::EntityId targetId;
             std::string initialName; glm::vec3 initialPos{}; Render::Lighting initialLighting{}; std::array<float, 4> initialClearColor{};
             int phase = 0, totalFrames = 0; float scanY = 0.0f; double foundX = 0.0, foundY = 0.0;
             const auto zeroSubId = [](ImGuiWindow* w, const char* parent) -> ImGuiID { const int z = 0; return ImHashStr("", 0, ImHashData(&z, sizeof(z), inspectorItemId(*w, InspectorTab::Object, parent))); };
@@ -126,7 +126,7 @@ namespace
         }
         {
             Editor::EditorApp session(options(false, 1280, 800));
-            Editor::EditorScene editor;
+            Editor::EditorView editor;
             Scene::EntityId targetId;
             std::string savedName;
             int step = 0, totalFrames = 0;
@@ -193,7 +193,7 @@ namespace
     {
         copyShowcaseModels();
         Editor::EditorApp session(options(false, 1280, 800));
-        Editor::EditorScene editor;
+        Editor::EditorView editor;
         WindowHooks hooks{};
         Scene::EntityId targetId;
         glm::vec3 initialPos{};
@@ -287,7 +287,7 @@ namespace
     {
         copyShowcaseModels();
         Editor::EditorApp session(options(false, 1280, 800));
-        Editor::EditorScene editor;
+        Editor::EditorView editor;
         Scene::EntityId targetId, otherId;
         Scene::Transform initialTransform, postDragTransform;
         Scene::Camera initialCamera;
@@ -407,7 +407,7 @@ namespace
         copyShowcaseModels();
         {
             Editor::EditorApp session(options(false, 1280, 800));
-            Editor::EditorScene editor;
+            Editor::EditorView editor;
             Scene::EntityId modeledId{}, emptyEntityId{};
             int frame = 0, step = 0, rotateVertexCount = 0, translateVertexCount = 0;
             bool done = false, triggerEmptyDragThisFrame = false;
@@ -450,7 +450,7 @@ namespace
             auto* h = static_cast<GLFWwindow*>(session.window().getNativeHandle());
             session.run(
                 {[&](auto& app) {
-                     editor.initialize(app);
+                     editor.initialize(app, "assets/scenes/mixed.json");
                      EditorTest::setSharedEditorScene(app, editor, false);
                      modeledId = editor.controller().selected();
                      emptyEntityId = app.scene().createEntity({}, Scene::Transform({0.5f, 0.25f, 0}), true, "Empty");
@@ -551,7 +551,7 @@ namespace
         copyShowcaseModels();
         {
             Editor::EditorApp session(options(false, 1280, 800));
-            Editor::EditorScene editor;
+            Editor::EditorView editor;
             Scene::EntityId rootId{}, child1Id{}, child2Id{};
             glm::vec3 initialRootPos{};
             int frame = 0, step = 0;

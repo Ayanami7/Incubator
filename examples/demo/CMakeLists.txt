@@ -2,4 +2,8 @@
 add_executable(demo main.cpp demo_app.cpp demo_app.h showcase.h)
 target_link_libraries(demo PRIVATE IncubatorAppCommon)
 add_dependencies(demo incubator_assets)
-set_target_properties(demo PROPERTIES FOLDER "examples" VS_DEBUGGER_WORKING_DIRECTORY "${CMAKE_BINARY_DIR}")
+set_target_properties(demo PROPERTIES
+    FOLDER "examples"
+    RUNTIME_OUTPUT_DIRECTORY "${INCUBATOR_RUN_DIR}"
+    VS_DEBUGGER_WORKING_DIRECTORY "${INCUBATOR_RUN_DIR}"
+)

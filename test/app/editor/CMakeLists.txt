@@ -54,6 +54,7 @@ add_test(
     COMMAND "${CMAKE_COMMAND}"
         "-DEXE=$<TARGET_FILE:editor_scene_restart>"
         "-DBUILD_DIR=${CMAKE_BINARY_DIR}"
+        "-DRUN_DIR=${INCUBATOR_RUN_DIR}"
         -P "${CMAKE_CURRENT_SOURCE_DIR}/run_scene_restart.cmake"
 )
 set_tests_properties(EditorSceneRestart.PersistenceAndHierarchy PROPERTIES

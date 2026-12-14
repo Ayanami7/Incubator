@@ -199,7 +199,7 @@ namespace Incubator::Test
         }
         void copyDemoModel(std::string_view directory)
         {
-            const auto source = Utils::Utf8::toFsPath(MODEL_DEMO_ASSET_DIR) / "models" / std::string(directory);
+            const auto source = Utils::Utf8::toFsPath(TEST_APP_DIR) / "assets/models" / std::string(directory);
             const auto destination = temporary_ / "assets/models" / std::string(directory);
             fs::copy(source, destination, fs::copy_options::recursive | fs::copy_options::overwrite_existing);
         }

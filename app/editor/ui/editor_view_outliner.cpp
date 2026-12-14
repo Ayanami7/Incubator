@@ -1,4 +1,4 @@
-#include "editor_scene.h"
+#include "app/editor/ui/editor_view.h"
 
 #include <imgui.h>
 #include <imgui_internal.h>
@@ -9,13 +9,13 @@
 #include <unordered_map>
 #include <vector>
 
-#include "editor_theme.h"
-#include "editor_widgets.h"
+#include "app/editor/ui/editor_theme.h"
+#include "app/editor/ui/editor_widgets.h"
 #include "runtime/model/prepared_model.h"
 
 namespace Incubator::Editor
 {
-    void EditorScene::objects(Editor::EditorApp& app)
+    void EditorView::objects(Editor::EditorApp& app)
     {
         if (!objectsOpen_)
             return;
@@ -288,7 +288,7 @@ namespace Incubator::Editor
         ImGui::End();
     }
 
-    bool EditorScene::selectionSummary(Editor::EditorApp& app)
+    bool EditorView::selectionSummary(Editor::EditorApp& app)
     {
         const auto count = controller_.selectedEntities().size();
         if (count < 2)

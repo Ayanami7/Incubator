@@ -4,8 +4,8 @@
 
 #include "app/common/startup_config.h"
 #include "app/common/validation_mode.h"
-#include "editor_app.h"
-#include "editor_scene.h"
+#include "app/editor/editor_app.h"
+#include "app/editor/ui/editor_view.h"
 #include "runtime/core/log/logger.h"
 #include "runtime/core/utils/utf8.h"
 
@@ -16,6 +16,7 @@ int main()
     auto log = Log::Registry::get("editor");
     try
     {
+        std::filesystem::current_path(FileIO::executableDirectory());
         log.info("Editor working directory: {}", Utils::Utf8::toUtf8String(std::filesystem::current_path()));
         auto fileIO = FileIO::createPlatformFileIO();
         auto config = App::readStartupConfig(*fileIO);

@@ -384,20 +384,16 @@ namespace
         }
 
         auto io = Fio::createPlatformFileIO();
+        const auto scenes = Utils::Utf8::toFsPath(TEST_APP_DIR) / "assets/scenes";
         for (const char* name : {"mixed.json", "shadows.json"})
         {
-            const auto path = std::filesystem::path(SCENE_FIXTURE_DIR).parent_path().parent_path().parent_path() /
-                              "assets/scenes" / name;
-            if (std::filesystem::exists(path))
-            {
-                const auto loaded = Scene::readScene(*io, Utils::Utf8::toUtf8String(path));
-                EXPECT_EQ(loaded.display, (Render::DisplaySettings{Render::ToneMappingMode::Reinhard, 0.0f}));
-            }
+            const auto path = scenes / name;
+            ASSERT_TRUE(std::filesystem::exists(path)) << path;
+            const auto loaded = Scene::readScene(*io, Utils::Utf8::toUtf8String(path));
+            EXPECT_EQ(loaded.display, (Render::DisplaySettings{Render::ToneMappingMode::Reinhard, 0.0f}));
         }
         {
-            const auto showcasePath =
-                std::filesystem::path(SCENE_FIXTURE_DIR).parent_path().parent_path().parent_path() /
-                "assets/scenes/pbr-showcase.json";
+            const auto showcasePath = scenes / "pbr-showcase.json";
             ASSERT_TRUE(std::filesystem::exists(showcasePath));
             const auto showcase = Scene::readScene(*io, Utils::Utf8::toUtf8String(showcasePath));
             ASSERT_EQ(showcase.entities.size(), 3u);

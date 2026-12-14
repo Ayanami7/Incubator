@@ -1,11 +1,11 @@
-#include "editor_controller.h"
+#include "app/editor/editing/editor_controller.h"
 
 #include <algorithm>
 #include <cmath>
 #include <glm/common.hpp>
 #include <utility>
 
-#include "editor_app.h"
+#include "app/editor/editor_app.h"
 #include "runtime/model/prepared_model.h"
 #include "runtime/scene/scene.h"
 

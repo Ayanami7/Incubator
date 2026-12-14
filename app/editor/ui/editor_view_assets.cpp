@@ -1,4 +1,4 @@
-#include "editor_scene.h"
+#include "app/editor/ui/editor_view.h"
 
 #include <imgui.h>
 #include <imgui_internal.h>
@@ -9,9 +9,9 @@
 #include <utility>
 #include <vector>
 
-#include "editor_asset_drag.h"
-#include "editor_theme.h"
-#include "editor_widgets.h"
+#include "app/editor/assets/editor_asset_drag.h"
+#include "app/editor/ui/editor_theme.h"
+#include "app/editor/ui/editor_widgets.h"
 
 namespace Incubator::Editor
 {
@@ -63,7 +63,7 @@ namespace Incubator::Editor
         }
     }  // namespace
 
-    void EditorScene::assets(Editor::EditorApp& app)
+    void EditorView::assets(Editor::EditorApp& app)
     {
         if (!assetsOpen_)
             return;

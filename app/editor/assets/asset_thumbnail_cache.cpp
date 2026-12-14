@@ -1,4 +1,4 @@
-#include "asset_thumbnail_cache.h"
+#include "app/editor/assets/asset_thumbnail_cache.h"
 
 #include <algorithm>
 #include <glm/gtc/quaternion.hpp>

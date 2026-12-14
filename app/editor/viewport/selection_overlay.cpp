@@ -1,4 +1,4 @@
-#include "selection_overlay.h"
+#include "app/editor/viewport/selection_overlay.h"
 
 #include <algorithm>
 #include <array>

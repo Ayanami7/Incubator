@@ -457,6 +457,24 @@ namespace Incubator
 
         }  // namespace Detail
 
+        std::filesystem::path executableDirectory()
+        {
+            std::wstring path(MAX_PATH, L'\0');
+            for (;;)
+            {
+                const DWORD length = GetModuleFileNameW(nullptr, path.data(), static_cast<DWORD>(path.size()));
+                if (length == 0)
+                    throw Error::Exception(Error::Code::IO,
+                                           Detail::formatWin32Error(GetLastError(), "GetModuleFileNameW failed"));
+                if (length < path.size())
+                {
+                    path.resize(length);
+                    return std::filesystem::path(path).parent_path();
+                }
+                path.resize(path.size() * 2);
+            }
+        }
+
         std::unique_ptr<FileIO> createPlatformFileIO()
         {
             return std::make_unique<Detail::Win32FileIO>();

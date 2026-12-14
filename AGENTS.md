@@ -24,7 +24,7 @@ Incubator/
 ├── examples/
 │   └── demo/           # 引擎能力展示程序
 ├── app/
-│   ├── editor/         # 场景编辑工具，目标 Editor
+│   ├── editor/         # 场景编辑工具，目标 Incubator
 │   └── common/         # 两个应用共用的会话、输入、相机与启动配置
 ├── test/               # 单元测试、集成测试与精确 fixture
 ├── docs/               # 构建、模块接口与使用说明
@@ -32,18 +32,20 @@ Incubator/
 ├── ARCHITECTURE.md     # 当前架构、职责边界与所有权
 ├── WORKFLOW.md         # 构建、测试与提交规范
 ├── incubator.json      # 默认应用启动配置，构建时部署到运行目录
+├── CMakePresets.json   # Ninja 配置、构建与测试预设
 ├── CMakeLists.txt      # 构建入口
 └── README.md           # 项目说明
 ```
 
-正式目录为 `app/editor/`，独立目标为 `Editor`，不创建 `apps/`。Editor 提供工作区停靠布局、外部资产导入与热重载、场景层级与 PBR 材质编辑、视口 Gizmo 交互、Undo/Redo 与场景持久化；当前范围以[任务索引](./.agents/specs/tasks/README.md)为准，构建约定见 [CMake 结构](./docs/cmake.md#正式应用目标appeditor)。候选方向不是实施承诺。
+正式目录为 `app/editor/`，构建目标为 `Incubator`，输出 `Incubator.exe`。内部模块沿用 `Editor` 命名，不创建 `apps/`。Editor 提供工作区停靠布局、外部资产导入与热重载、场景层级与 PBR 材质编辑、视口 Gizmo 交互、Undo/Redo 与场景持久化；当前范围以[任务索引](./.agents/specs/tasks/README.md)为准，构建约定见 [CMake 结构](./docs/cmake.md#正式应用目标appeditor)。候选方向不是实施承诺。
 
 ## 工作约定
 
 - 无明确要求时，不读写 `archived/` 目录下的文件。
-- 构建与测试命令遵循 [WORKFLOW.md](./WORKFLOW.md)，配置和构建统一使用 UTF-8 代码页。
+- 构建与测试命令遵循 [WORKFLOW.md](./WORKFLOW.md)，使用 [CMakePresets.json](./CMakePresets.json) 中的小写预设 `debug` 或 `release`，配置和构建统一使用 UTF-8 代码页。
 - 测试入口分工遵循 [WORKFLOW.md](./WORKFLOW.md#3-运行测试)：编辑器使用 TestMate 快速反馈，正式复核与阶段验收使用 CTest，原有任务验收条件继续有效；CTest 默认串行，cwd、串行约束与超时以 CMake 注册属性为准。
-- Editor 和 Demo 的运行 cwd 必须为对应的构建目录（`build/`），布局与资产部署约定见 [CMake 结构](./docs/cmake.md#正式应用目标appeditor)。
+- 仓库根目录的 `assets/` 保存源资产，`app/editor/assets/` 存放资产浏览与预览代码。构建只单向部署，需入库的场景和依赖应保存到源资产目录并登记部署规则。
+- Editor 和 Demo 启动时将 cwd 设为可执行文件所在目录（`build/debug/bin/` 或 `build/release/bin/`），布局与资产部署约定见 [CMake 结构](./docs/cmake.md#正式应用目标appeditor)。
 - `.agents/` 下的文件一律不允许跟踪进入 Git。没有明确要求时，不修改 `README.md`。
 - 遵循**不要过度设计和防御性编程**：以实际需求和现有职责为依据，复用现有实现，保留必要校验，不提前引入通用框架或额外机制。
 - 日志遵循[调用约定](./docs/runtime/log.md#调用约定)：记录有诊断价值的事件，错误在承担处理责任的边界记录，带上必要上下文；稳定帧和高频操作不刷日志，不以日志数量作为覆盖指标。
@@ -71,7 +73,7 @@ Incubator/
 1. 阅读本文件、[开发工作流](./WORKFLOW.md)和[代码风格](./.agents/rules/code_style.md)，明确本机开发约束。
 2. 阅读 [ARCHITECTURE.md](./ARCHITECTURE.md)，了解当前分层与所有权；涉及构建时查阅 [CMake 结构](./docs/cmake.md)。
 3. 阅读[当前任务](./.agents/specs/tasks/README.md)，确定本次工作的范围和验收要求；讨论后续方向时查阅 [TO_DO.md](./.agents/specs/TO_DO.md)。
-4. 阅读 [Editor 使用说明](./docs/app/editor.md)、[main.cpp](./app/editor/main.cpp)和 [EditorApp](./app/editor/editor_app.h)，串起编辑会话、工作区、帧提取与关闭；最小展示见 [Demo 使用说明](./docs/examples/demo.md)。
+4. 阅读 [Editor 使用说明](./docs/app/editor.md)、[main.cpp](./app/editor/main.cpp)、[EditorApp](./app/editor/editor_app.h)、[EditorController](./app/editor/editing/editor_controller.h) 和 [EditorView](./app/editor/ui/editor_view.h)，串起编辑会话、工作区、帧提取与关闭；最小展示见 [Demo 使用说明](./docs/examples/demo.md)。
 5. 根据任务查阅 [Resource](./docs/runtime/resource/resource.md)、[Model](./docs/runtime/model.md)、[Scene](./docs/runtime/scene.md)和 [Render](./docs/runtime/render.md)，对照对应公开头文件确认资源持有、实体状态及帧数据借用期。
 6. 补读受影响的实现与测试，复用已有入口和 fixture，按修改范围执行必要验证。
 

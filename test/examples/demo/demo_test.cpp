@@ -9,6 +9,7 @@
 
 #include "examples/demo/showcase.h"
 #include "runtime/core/log/logger.h"
+#include "runtime/core/utils/utf8.h"
 #include "runtime/resource/resource_manager.h"
 #include "runtime/resource/resource_registry.h"
 
@@ -27,7 +28,8 @@ namespace
                 previous_ / "review/demo-showcase" / ::testing::UnitTest::GetInstance()->current_test_info()->name();
             fs::remove_all(sandbox);
             fs::create_directories(sandbox);
-            fs::copy(previous_ / "assets", sandbox / "assets", fs::copy_options::recursive);
+            fs::copy(Utils::Utf8::toFsPath(TEST_APP_DIR) / "assets", sandbox / "assets",
+                     fs::copy_options::recursive);
             fs::current_path(sandbox);
             auto& manager = Resource::ResourceManager::instance();
             manager.reset();

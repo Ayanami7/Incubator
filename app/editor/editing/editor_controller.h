@@ -11,14 +11,14 @@
 
 #include "app/common/orbit_camera.h"
 #include "app/common/viewport_input.h"
-#include "editor_operations.h"
-#include "gizmo.h"
+#include "app/editor/editing/editor_operations.h"
+#include "app/editor/viewport/gizmo.h"
 #include "runtime/platform/input/input_state.h"
 #include "runtime/render/frame_input.h"
 #include "runtime/resource/asset_source.h"
 #include "runtime/scene/entity.h"
 #include "runtime/scene/transform.h"
-#include "selection_overlay.h"
+#include "app/editor/viewport/selection_overlay.h"
 
 namespace Incubator::FileIO
 {
@@ -109,7 +109,7 @@ namespace Incubator::Editor
     {
     public:
         /// @brief 初始化控制器关联的渲染器并在指定场景路径非空时加载初始场景。
-        void initialize(EditorApp& app, std::string_view path = "assets/scenes/mixed.json");
+        void initialize(EditorApp& app, std::string_view path);
 
         /// @brief 仅绑定渲染器（用于无窗口/测试场景下初始化底层操作）。
         void initialize(Render::Renderer& renderer);

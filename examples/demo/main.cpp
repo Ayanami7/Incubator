@@ -16,6 +16,7 @@ int main()
     auto log = Log::Registry::get("demo");
     try
     {
+        std::filesystem::current_path(FileIO::executableDirectory());
         log.info("Demo working directory: {}", Utils::Utf8::toUtf8String(std::filesystem::current_path()));
         auto fileIO = FileIO::createPlatformFileIO();
         auto config = App::readStartupConfig(*fileIO);

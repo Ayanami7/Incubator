@@ -1,7 +1,7 @@
 #include <gtest/gtest.h>
 
-#include "app/editor/editor_command_palette.h"
-#include "app/editor/editor_toasts.h"
+#include "app/editor/ui/editor_command_palette.h"
+#include "app/editor/ui/editor_toasts.h"
 
 namespace Incubator::Test
 {

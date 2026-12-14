@@ -66,7 +66,7 @@
 
 ## 启动配置
 
-`StartupConfig`（`#include "app/common/startup_config.h"`）默认从当前工作目录读取 `incubator.json`（由 CMake `incubator_config` 目标从仓库根目录单向部署至 `<build>/incubator.json`）：
+`StartupConfig`（`#include "app/common/startup_config.h"`）默认从当前工作目录读取 `incubator.json`（由 CMake `incubator_config` 目标从仓库根目录单向部署至 `build/<配置>/bin/incubator.json`）：
 
 ```json
 {
@@ -79,7 +79,7 @@
 |---|---|
 | **缺省回退** | 文件不存在或字段省略时采用默认值（`1920×1080`、`"Incubator Engine"`、`"assets/scenes/shadows.json"`）；未知字段忽略 |
 | **校验要求** | `width` / `height` 须为正的 32 位整数；`title` 与 `startupScene` 须为非空且不含 NUL 的合法 UTF-8 字符串；解析或读取失败抛出 `IO` / `CONFIG` 并终止启动 |
-| **路径基准** | 配置文件路径与 `startupScene` 均相对于当前工作目录解析 |
+| **路径基准** | Editor 和 Demo 在入口将工作目录设为可执行文件所在目录。配置读取函数自身不改变工作目录，配置文件和 `startupScene` 的相对路径以工作目录为准 |
 
 ---
 

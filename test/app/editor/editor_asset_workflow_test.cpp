@@ -1,6 +1,6 @@
 #include "editor_test_fixture.h"
 
-#include "app/editor/editor_asset_drag.h"
+#include "app/editor/assets/editor_asset_drag.h"
 #include "support/hdr_fixture.h"
 
 namespace Incubator::Test
@@ -81,7 +81,7 @@ namespace Incubator::Test
         fs::copy_file(fixtures / "models/embedded_textures.glb", "assets/drop/model.glb");
         fs::copy_file(fixtures / "textures/reference_rgba.png", "assets/drop/albedo.png");
         Editor::EditorApp session(options(false, 1600, 1000));
-        Editor::EditorScene editor;
+        Editor::EditorView editor;
         AssetMouseDrag drag(static_cast<GLFWwindow*>(session.window().getNativeHandle()));
         int frame = 0;
         int step = 0;
@@ -166,12 +166,12 @@ namespace Incubator::Test
     {
         constexpr auto path = "drop/tint.hdr";
         fs::create_directories("assets/drop");
-        fs::copy(previous_ / "assets/ibl", "assets/ibl", fs::copy_options::recursive);
+        fs::copy(appDir_ / "assets/ibl", "assets/ibl", fs::copy_options::recursive);
         const auto bytes = makeHdrFixture({192, 0, 0, 128}, {192, 0, 0, 128});
         std::ofstream("assets/drop/tint.hdr", std::ios::binary)
             .write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
         Editor::EditorApp session(options(false, 1600, 1000));
-        Editor::EditorScene editor;
+        Editor::EditorView editor;
         AssetMouseDrag drag(static_cast<GLFWwindow*>(session.window().getNativeHandle()));
         int frame = 0;
         int step = 0;

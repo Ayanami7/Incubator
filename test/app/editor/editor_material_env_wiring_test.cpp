@@ -1,6 +1,6 @@
 #include "editor_test_fixture.h"
 
-#include "app/editor/viewport_screenshot.h"
+#include "app/editor/viewport/viewport_screenshot.h"
 #include "support/hdr_fixture.h"
 
 namespace
@@ -23,7 +23,7 @@ namespace
         constexpr const char* broken = "models/avocado/gltf/y-broken.obj";
         constexpr const char* wide = "models/avocado/gltf/avocado_preview.png";
         std::ofstream("assets/models/avocado/gltf/y-broken.obj") << "invalid geometry";
-        Editor::EditorScene editor;
+        Editor::EditorView editor;
         Editor::EditorApp session(options(false, 1024, 768));
         using enum Editor::AssetThumbnailState;
         int frame = 0;
@@ -95,7 +95,7 @@ namespace
         copyShowcaseModels();
         {
             Editor::EditorApp session(options(false, 1280, 800));
-            Editor::EditorScene editor;
+            Editor::EditorView editor;
             Scene::EntityId avocadoId{}, teapotId{}, unlitId{};
             int frame = 0, step = 0;
             bool done = false;
@@ -104,7 +104,7 @@ namespace
 
             session.run(
                 {[&](auto& app) {
-                     editor.initialize(app);
+                     editor.initialize(app, "assets/scenes/mixed.json");
                      EditorTest::setSharedEditorScene(app, editor, false);
                      avocadoId = editor.controller().selected();
                      // 添加 Utah Teapot 并排展示。
@@ -279,7 +279,7 @@ namespace
         Log::Registry::addSink(sink);
         {
             Editor::EditorApp session(options(false, 1024, 768));
-            Editor::EditorScene editor;
+            Editor::EditorView editor;
             std::vector<uint8_t> studio;
             std::vector<uint8_t> warm;
             Render::FrameExtent studioExtent{};
@@ -432,7 +432,7 @@ namespace
 
         {
             Editor::EditorApp session(options(false, 1024, 768));
-            Editor::EditorScene editor;
+            Editor::EditorView editor;
             Render::CapturedViewportImage filled;
             int frame = 0;
             session.run(
@@ -522,7 +522,7 @@ namespace
         copyShowcaseModels();
         {
             Editor::EditorApp session(options(false, 1280, 800));
-            Editor::EditorScene editor;
+            Editor::EditorView editor;
             Render::FrameExtent baseExtent{};
             std::vector<uint8_t> offPixels, onPixels, offAgainPixels;
             int frame = 0, step = 0, waitFrames = 0;
@@ -630,7 +630,7 @@ namespace
         copyShowcaseModels();
         {
             Editor::EditorApp session(options(false, 1280, 800));
-            Editor::EditorScene editor;
+            Editor::EditorView editor;
             Scene::EntityId cutId{}, peelId{};
             Render::FrameExtent extent{};
             std::vector<uint8_t> initialPixels, overriddenPixels, savedPixels, reopenedPixels, resetPixels;

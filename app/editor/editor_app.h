@@ -6,7 +6,7 @@
 #include <vector>
 
 #include "app/common/app_session.h"
-#include "asset_thumbnail_cache.h"
+#include "app/editor/assets/asset_thumbnail_cache.h"
 
 namespace Incubator::Editor
 {

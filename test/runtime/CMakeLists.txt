@@ -75,7 +75,7 @@ add_custom_target(runtime_test_fixtures DEPENDS ${RUNTIME_TEST_FIXTURE_OUTPUTS})
 
 set(RUNTIME_TEST_SHADER_OUTPUTS)
 foreach(SHADER_FILE IN LISTS INCUBATOR_SHADER_SPIRV_FILES)
-    set(SHADER_SOURCE "${CMAKE_BINARY_DIR}/assets/shaders/${SHADER_FILE}")
+    set(SHADER_SOURCE "${INCUBATOR_RUN_DIR}/assets/shaders/${SHADER_FILE}")
     set(SHADER_OUTPUT "${RUNTIME_TEST_ASSET_DIR}/shaders/${SHADER_FILE}")
     add_custom_command(
         OUTPUT "${SHADER_OUTPUT}"
@@ -131,7 +131,6 @@ target_include_directories(runtime_asset_cpu_test PRIVATE ${CMAKE_SOURCE_DIR}/sr
 target_include_directories(runtime_asset_cpu_test SYSTEM PRIVATE "${THIRD_PARTY_DIR}/assimp/contrib/rapidjson/include")
 target_compile_definitions(runtime_asset_cpu_test PRIVATE
     MODEL_BUILD_ASSET_DIR="${RUNTIME_TEST_ASSET_DIR}"
-    MODEL_DEMO_ASSET_DIR="${CMAKE_BINARY_DIR}/assets"
     TEXTURE_TEST_FIXTURE_DIR="${CMAKE_CURRENT_SOURCE_DIR}/fixtures/textures"
     TEXTURE_REFERENCE_FILE="${RUNTIME_TEST_ASSET_DIR}/textures/reference_rgba.png"
     TEXTURE_BUILD_ASSET_DIR="${RUNTIME_TEST_ASSET_DIR}"

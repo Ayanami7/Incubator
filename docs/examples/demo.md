@@ -6,11 +6,10 @@
 
 ## 构建与运行
 
-按 [开发工作流](../../WORKFLOW.md) 编译 `all` 或单独构建 `demo` 后，从构建目录运行：
+按 [开发工作流](../../WORKFLOW.md) 编译 `all` 或单独构建 `demo` 后，可从仓库根目录启动，程序自动将工作目录切换到可执行文件所在目录：
 
 ```powershell
-Set-Location build
-./examples/demo/demo.exe
+./build/debug/bin/demo.exe
 ```
 
 - 启动时从工作目录 `<cwd>/incubator.json` 读取窗口配置与 `startupScene`（默认 `assets/scenes/shadows.json`，详见 [common.md](../app/common.md#启动配置)）。

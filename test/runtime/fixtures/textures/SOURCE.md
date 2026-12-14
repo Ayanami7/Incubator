@@ -30,7 +30,7 @@ https://creativecommons.org/publicdomain/zero/1.0/
 
 `generate_fixtures.py` 生成 reference 样本及 PNG 解码输入，`generate_direction.py` 生成 direction 样本；
 两者都只使用 Python 3 标准库，并只写入本目录。运行构建不会执行生成器。CMake 将这两张样本和最小模型
-部署到独立的 `<build>/test-fixtures/assets/`，不会部署到 Demo 的 `<build>/assets/`。
+部署到独立的 `<build>/test-fixtures/assets/`，不会部署到 Demo 的 `<build>/bin/assets/`。
 
 ## PNG 解码器输入
 
