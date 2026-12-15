@@ -454,7 +454,7 @@ namespace
         session.run(
             {[&](auto& app) {
                  editor->initialize(app, "assets/scenes/shadows.json");
-                 app.shadowSettings().enabled = true;
+                 EXPECT_TRUE(app.shadowSettings().enabled);
                  baseline = Review::resourceCounts(app.renderer());
              },
              [&](auto& app, const auto&) { if (++frame >= 5) app.requestExit(); },
@@ -482,7 +482,7 @@ namespace
                      EXPECT_FALSE(removed.expired());
                      EXPECT_TRUE(mesh.valid());
                      EXPECT_GT(Review::resourceCounts(app.renderer()).meshes, baseline.meshes);
-                     const auto snap = Scene::extractSceneFrame(app.scene(), {384, 256}, true, app.shadowSettings());
+                     const auto snap = Scene::extractSceneFrame(app.scene(), {384, 256}, true, app.scene().shadows());
                      ASSERT_TRUE(snap && !snap->shadowDraws.empty());
                      const auto opens = state->opens, uploads = count("Uploaded mesh:");
                      ASSERT_TRUE(editor->controller().undo(app));
@@ -572,7 +572,16 @@ namespace
             const fs::path shadowSrc = "assets/shaders/shadow.vert.spv", shadowBak = "assets/shaders/shadow.vert.spv.bak";
             fs::rename(shadowSrc, shadowBak);
             Editor::EditorApp session(options(), userConfigDir());
-            EXPECT_THROW(session.run({[](auto& app) { app.shadowSettings().enabled = true; }, {}, {}, {}, {}, [](auto& app) { app.sceneViewport("Scene"); }}),
+            EXPECT_THROW(session.run({[](auto& app) {
+                                          auto s = app.scene().shadows();
+                                          s.enabled = true;
+                                          app.scene().setShadows(s);
+                                      },
+                                      {},
+                                      {},
+                                      {},
+                                      {},
+                                      [](auto& app) { app.sceneViewport("Scene"); }}),
                          Error::Exception);
             EXPECT_TRUE(!session.isOpen() && ResourceManager::instance().loadersEmpty());
             fs::rename(shadowBak, shadowSrc);

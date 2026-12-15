@@ -48,7 +48,7 @@ namespace
                          editor->initialize(app, "assets/scenes/shadows.json");
                          ASSERT_EQ(app.scene().entities().size(), 3u);
                          for (size_t i = 0; i < 3; ++i) models[i] = app.scene().entities()[i].model;
-                         app.shadowSettings().enabled = true;
+                         EXPECT_TRUE(app.shadowSettings().enabled);
                          previewBias = app.shadowSettings().depthBias;
                      },
                      [&](auto& app, const auto&) {
@@ -87,18 +87,32 @@ namespace
                      [&](auto& app) {
                          if (frame >= 13 && frame < 16) ++uiCallsWhileMinimized;
                          editor->ui(app);
-                         if (frame == 5) app.shadowSettings().enabled = false;
-                         else if (frame == 6) app.shadowSettings().enabled = true;
+                         if (frame == 5)
+                         {
+                             auto s = app.scene().shadows();
+                             s.enabled = false;
+                             app.scene().setShadows(s);
+                         }
+                         else if (frame == 6)
+                         {
+                             auto s = app.scene().shadows();
+                             s.enabled = true;
+                             app.scene().setShadows(s);
+                         }
                          else if (frame == 7) { auto l = app.scene().lighting(); l.direction = {-1, -0.9f, -0.2f}; app.scene().setLighting(l); }
                          else if (frame == 8) { auto pose = app.scene().entities()[0].transform; pose.setPosition(pose.position() + glm::vec3(0.4f, 0, 0.3f)); app.scene().setTransform(app.scene().entities()[0].id, pose); }
                          else if (frame == 9)
                          {
-                             app.shadowSettings().depthBias = 0.002f;
+                             auto savedShadows = app.scene().shadows();
+                             savedShadows.enabled = false;
+                             savedShadows.depthBias = 0.002f;
+                             ASSERT_TRUE(editor->controller().setShadows(app, savedShadows));
                              ASSERT_TRUE(editor->controller().save(app, "shadow-saved.json"));
-                             { std::ifstream file("shadow-saved.json"); const std::string json((std::istreambuf_iterator<char>(file)), {}); EXPECT_EQ(json.find("\"shadow"), std::string::npos); }
-                             app.shadowSettings().enabled = false; app.shadowSettings().depthBias = 0.003f;
+                             { std::ifstream file("shadow-saved.json"); const std::string json((std::istreambuf_iterator<char>(file)), {}); EXPECT_NE(json.find("\"minorVersion\": 5"), std::string::npos); EXPECT_NE(json.find("\"shadows\""), std::string::npos); }
+                             ASSERT_TRUE(editor->controller().load(app, "assets/scenes/mixed.json"));
+                             EXPECT_TRUE(app.shadowSettings().enabled && app.shadowSettings().depthBias == 0.003f);
                              ASSERT_TRUE(editor->controller().load(app, "shadow-saved.json"));
-                             EXPECT_TRUE(editor->controller().scenePath() == "shadow-saved.json" && !app.shadowSettings().enabled && app.shadowSettings().depthBias == 0.003f);
+                             EXPECT_TRUE(editor->controller().scenePath() == "shadow-saved.json" && !app.shadowSettings().enabled && app.shadowSettings().depthBias == 0.002f);
                          }
                          else if (frame == 10)
                          {
@@ -106,14 +120,15 @@ namespace
                              ASSERT_EQ(app.scene().entities().size(), 2u);
                              EXPECT_TRUE(app.scene().entities()[0].model == models[0] && app.scene().entities()[1].model == models[1]);
                              ASSERT_TRUE(editor->controller().save(app, "mixed-copy.json") && editor->controller().load(app, "mixed-copy.json"));
-                             EXPECT_FALSE(app.shadowSettings().enabled);
+                             EXPECT_TRUE(app.shadowSettings().enabled);
                          }
                          else if (frame == 11)
                          {
                              ASSERT_TRUE(editor->controller().load(app, "assets/scenes/shadows.json"));
                              ASSERT_EQ(app.scene().entities().size(), 3u);
                              for (size_t i = 0; i < 3; ++i) EXPECT_EQ(app.scene().entities()[i].model, models[i]);
-                             app.shadowSettings().enabled = true; app.shadowSettings().depthBias = previewBias;
+                             EXPECT_TRUE(app.shadowSettings().enabled);
+                             EXPECT_FLOAT_EQ(app.shadowSettings().depthBias, previewBias);
                          }
                          previous = app.renderer().prepareSceneTarget(app.sceneExtent());
                          glfwWaitEventsTimeout(0.04);
@@ -192,7 +207,7 @@ namespace
                                           glm::angleAxis(-glm::half_pi<float>(), glm::vec3(1, 0, 0)),
                                           {1.5f, 1.5f, 1.0f})));
                      editor.controller().select(app, avocadoId);
-                     app.shadowSettings().enabled = true;
+                     EXPECT_TRUE(app.shadowSettings().enabled);
                      app.scene().setLighting({{-0.4f, -0.8f, -0.6f}, {1.0f, 0.98f, 0.92f}, 3.5f, 0.1f});
                      app.scene().setDisplay({Render::ToneMappingMode::Reinhard, 0.0f});
                      hooks = hookWindowCallbacks(handle);
@@ -420,7 +435,7 @@ namespace
                                  EXPECT_EQ(onPixels[size_t(4 * baseExtent.width + 4) * 4u + c],
                                            offPixels[size_t(4 * baseExtent.width + 4) * 4u + c]);
 
-                             // 验证拾取仍沿用原图像区域，且切换未产生脏状态、撤销记录或场景文件字段。
+                             // 验证拾取仍沿用原图像区域，且切换 FXAA 记入脏状态与撤销历史并可随 1.5 场景保存。
                              const auto region = app.viewportRegion();
                              bool picked = false;
                              for (int y = 1; y < 20 && !picked; ++y)
@@ -429,12 +444,13 @@ namespace
                                          hit && hit->id == targetId)
                                          picked = true;
                              EXPECT_TRUE(picked && region.size.x > 0 && region.size.y > 0);
-                             EXPECT_FALSE(editor.controller().isDirty());
-                             EXPECT_FALSE(editor.controller().canUndo());
-                             ASSERT_TRUE(editor.controller().save(app, "fxaa-clean.json"));
-                             std::ifstream savedFile("fxaa-clean.json");
+                             EXPECT_TRUE(editor.controller().isDirty());
+                             EXPECT_TRUE(editor.controller().canUndo());
+                             ASSERT_TRUE(editor.controller().save(app, "fxaa-saved.json"));
+                             std::ifstream savedFile("fxaa-saved.json");
                              const std::string json((std::istreambuf_iterator<char>(savedFile)), {});
-                             EXPECT_EQ(json.find("fxaa"), std::string::npos);
+                             EXPECT_NE(json.find("\"minorVersion\": 5"), std::string::npos);
+                             EXPECT_NE(json.find("\"fxaaEnabled\": true"), std::string::npos);
 
                              glfwSetWindowSize(handle, 960, 560);
                              ++step;
@@ -469,8 +485,11 @@ namespace
                              break;
                          case 5:
                              EXPECT_FALSE(app.sceneOutput().fxaaEnabled());
+                             EXPECT_TRUE(editor.controller().isDirty());
+                             EXPECT_TRUE(editor.controller().canUndo());
+                             ASSERT_TRUE(editor.controller().undo(app));
+                             EXPECT_TRUE(app.fxaaEnabled());
                              EXPECT_FALSE(editor.controller().isDirty());
-                             EXPECT_FALSE(editor.controller().canUndo());
                              done = true;
                              app.requestExit();
                              break;
@@ -572,7 +591,10 @@ namespace
                      spot.castShadow = true;
                      lighting.localLights = {spot};
                      app.scene().setLighting(lighting);
-                     app.shadowSettings().spotShadowResolution = 256u;
+                     auto shadows = app.scene().shadows();
+                     shadows.enabled = false;
+                     shadows.spotShadowResolution = 256u;
+                     app.scene().setShadows(shadows);
                  },
                  [&](auto& app, const auto&) {
                      EXPECT_FALSE(app.shadowSettings().enabled);
@@ -614,7 +636,10 @@ namespace
 
             session.run(
                 {[&](auto& app) {
-                     editor.initialize(app, "assets/scenes/mixed.json");
+                     auto noShadowDesc = Scene::readScene(app.fileIO(), "assets/scenes/mixed.json");
+                     noShadowDesc.shadows.enabled = false;
+                     Scene::writeScene(app.fileIO(), "mixed-no-shadow.json", noShadowDesc);
+                     editor.initialize(app, "mixed-no-shadow.json");
                      EXPECT_FALSE(app.shadowSettings().enabled);
                      EXPECT_FALSE(app.viewportStats().hasCompletedSample);
                  },
@@ -677,6 +702,12 @@ namespace
                              {
                                  EXPECT_EQ(stats.sceneDrawCount, expectedSceneDraws);
                                  EXPECT_EQ(stats.shadowDrawCallCount, 0u);
+                                 EXPECT_TRUE(editor.controller().isDirty());
+                                 EXPECT_TRUE(editor.controller().canUndo());
+                                 ASSERT_TRUE(editor.controller().undo(app));
+                                 EXPECT_TRUE(app.shadowSettings().enabled);
+                                 ASSERT_TRUE(editor.controller().undo(app));
+                                 EXPECT_FALSE(app.shadowSettings().enabled);
                                  EXPECT_FALSE(editor.controller().isDirty());
                                  done = true;
                                  app.requestExit();
@@ -735,12 +766,6 @@ namespace
                              EXPECT_NE(inspectorItemId(*propsWin, InspectorTab::Scene, "##local-light-add-spot"), 0u);
 
                              EXPECT_FALSE(editor.controller().isDirty());
-                             app.shadowSettings().enabled = true;
-                             app.shadowSettings().cascadeCount = 3u;
-                             app.shadowSettings().cascadeBlendRatio = 0.25f;
-                             app.shadowSettings().resolution = 2048u;
-                             app.shadowSettings().fitToBounds = true;
-                             app.shadowSettings().normalBias = 0.02f;
                              editor.debugOptions().showGrid = true;
                              editor.debugOptions().showSelectionBounds = true;
                              editor.debugOptions().showLightGizmos = true;
@@ -749,6 +774,15 @@ namespace
                              app.wireframeEnabled() = true;
                              EXPECT_FALSE(editor.controller().isDirty());
                              EXPECT_FALSE(editor.controller().canUndo());
+
+                             auto cascadeShadows = app.scene().shadows();
+                             cascadeShadows.enabled = true;
+                             cascadeShadows.cascadeCount = 3u;
+                             cascadeShadows.cascadeBlendRatio = 0.25f;
+                             cascadeShadows.resolution = 2048u;
+                             cascadeShadows.fitToBounds = true;
+                             cascadeShadows.normalBias = 0.02f;
+                             ASSERT_TRUE(editor.controller().setShadows(app, cascadeShadows));
 
                              const auto dbgLines =
                                  Editor::buildViewportDebugLines(app.scene(), editor.controller().selected(), editor.debugOptions());

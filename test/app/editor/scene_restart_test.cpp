@@ -170,15 +170,75 @@ int main(int argc, char** argv)
         options.window.width = 1280;
         options.window.height = 800;
         options.validation = Incubator::Render::RendererValidationMode::Required;
+        const bool v15CrossMode =
+            (mode == "studio-v15-write" || mode == "studio-v15-edit" || mode == "studio-v15-verify");
+        if (v15CrossMode)
+        {
+            const auto engineRoot = std::filesystem::absolute("engine-assets").lexically_normal();
+            const auto studioRoot = std::filesystem::absolute(Incubator::Utils::Utf8::toFsPath(argv[2])).lexically_normal();
+            options.window.visible = true;
+            options.engineAssetRoot = Incubator::Utils::Utf8::toUtf8String(engineRoot);
+            options.projectAssetRoot = Incubator::Utils::Utf8::toUtf8String(studioRoot / "assets");
+        }
+        auto makeV15SetA = [] {
+            Incubator::Render::ShadowSettings s;
+            s.enabled = true;
+            s.resolution = 2048;
+            s.cascadeCount = 3;
+            s.cascadeSplitLambda = 0.72f;
+            s.cascadeBlendRatio = 0.25f;
+            s.maxDistance = 42.0f;
+            s.fitToBounds = true;
+            s.depthBias = 0.0045f;
+            s.normalBias = 0.025f;
+            s.spotShadowResolution = 1024;
+            s.spotShadowDepthBias = 0.003f;
+            s.spotShadowNormalBias = 0.04f;
+            return s;
+        };
+        auto makeV15SetB = [] {
+            Incubator::Render::ShadowSettings s;
+            s.enabled = false;
+            s.resolution = 1024;
+            s.cascadeCount = 2;
+            s.cascadeSplitLambda = 0.60f;
+            s.cascadeBlendRatio = 0.10f;
+            s.maxDistance = 28.0f;
+            s.fitToBounds = false;
+            s.depthBias = 0.006f;
+            s.normalBias = 0.015f;
+            s.spotShadowResolution = 2048;
+            s.spotShadowDepthBias = 0.004f;
+            s.spotShadowNormalBias = 0.03f;
+            return s;
+        };
         Incubator::Editor::EditorApp app(options, std::filesystem::current_path() / "user-config");
         Incubator::Editor::EditorView editor;
         Incubator::Scene::EntityId tea{};
         int frame = 0;
+        int v15Stage = 0;
+        int v15Wait = 0;
         bool writeDone = false;
 
         app.run({[&](auto& session) {
-                     editor.initialize(session, (mode == "read" || mode == "read-hierarchy") ? argv[2]
-                                                                                           : "assets/scenes/mixed.json");
+                     if (v15CrossMode)
+                     {
+                         Incubator::Editor::EditorLaunchConfig launch;
+                         const auto engineRoot = std::filesystem::absolute("engine-assets").lexically_normal();
+                         const auto studioRoot =
+                             std::filesystem::absolute(Incubator::Utils::Utf8::toFsPath(argv[2])).lexically_normal();
+                         launch.startupScene =
+                             Incubator::Utils::Utf8::toUtf8String(studioRoot / "scenes/studio.json");
+                         launch.projectRoot = studioRoot;
+                         launch.defaultStudioRoot = studioRoot;
+                         launch.studioTemplateRoot = engineRoot / "templates/studio";
+                         editor.initialize(session, launch);
+                     }
+                     else
+                     {
+                         editor.initialize(session, (mode == "read" || mode == "read-hierarchy") ? argv[2]
+                                                                                               : "assets/scenes/mixed.json");
+                     }
                      if (mode == "write")
                      {
                          Incubator::EditorTest::setSharedEditorScene(session, editor, false);
@@ -347,6 +407,34 @@ int main(int argc, char** argv)
                          }
                          session.requestExit();
                      }
+                     else if (mode == "studio-v15-write")
+                     {
+                         if (editor.controller().isDirty() || editor.controller().canUndo())
+                         {
+                             std::cerr << "studio-v15-write expected clean initial document\n";
+                             result = 1;
+                         }
+                     }
+                     else if (mode == "studio-v15-edit")
+                     {
+                         if (!(session.shadowSettings() == makeV15SetA()) || !session.iblEnabled() ||
+                             !session.fxaaEnabled() || editor.controller().isDirty() ||
+                             editor.controller().canUndo())
+                         {
+                             std::cerr << "studio-v15-edit did not restore Set A on startup\n";
+                             result = 1;
+                         }
+                     }
+                     else if (mode == "studio-v15-verify")
+                     {
+                         if (!(session.shadowSettings() == makeV15SetB()) || !session.iblEnabled() ||
+                             session.fxaaEnabled() || editor.controller().isDirty() ||
+                             editor.controller().canUndo())
+                         {
+                             std::cerr << "studio-v15-verify did not restore Set B on startup\n";
+                             result = 1;
+                         }
+                     }
                      else
                      {
                          result = 2;
@@ -354,6 +442,127 @@ int main(int argc, char** argv)
                      }
                  },
                  [&](auto& session, const auto&) {
+                     if (v15CrossMode && !writeDone)
+                     {
+                         ++frame;
+                         const auto stats = session.viewportStats();
+                         const auto extent = session.sceneOutput().extent();
+                         if (!stats.hasCompletedSample || extent.width == 0 || extent.height == 0)
+                         {
+                             if (frame > 200)
+                             {
+                                 std::cerr << mode << " timed out waiting for viewport sample\n";
+                                 result = 1;
+                                 session.requestExit();
+                             }
+                             return;
+                         }
+                         std::filesystem::create_directories("screenshots");
+                         if (mode == "studio-v15-write")
+                         {
+                             if (v15Stage == 0)
+                             {
+                                 if (!editor.controller().setShadows(session, makeV15SetA()) ||
+                                     !editor.controller().setIblEnabled(session, true) ||
+                                     !editor.controller().setFxaaEnabled(session, true))
+                                 {
+                                     std::cerr << "Failed to apply Set A in studio-v15-write\n";
+                                     result = 1;
+                                     session.requestExit();
+                                     return;
+                                 }
+                                 v15Wait = 0;
+                                 v15Stage = 1;
+                             }
+                             else if (++v15Wait >= 4)
+                             {
+                                 if (!session.sceneOutput().fxaaEnabled() || stats.shadowDrawCount == 0)
+                                 {
+                                     std::cerr << "Set A GPU state inactive in studio-v15-write\n";
+                                     result = 1;
+                                 }
+                                 if (!editor.exportScreenshot(session, "screenshots/cross-debug-write.png"))
+                                 {
+                                     std::cerr << "Failed to export cross-debug-write.png\n";
+                                     result = 1;
+                                 }
+                                 if (!editor.controller().save(session) || editor.controller().isDirty())
+                                 {
+                                     std::cerr << "Failed to save studio.json in studio-v15-write: "
+                                               << editor.controller().message() << "\n";
+                                     result = 1;
+                                 }
+                                 writeDone = true;
+                                 session.requestExit();
+                             }
+                         }
+                         else if (mode == "studio-v15-edit")
+                         {
+                             if (v15Stage == 0)
+                             {
+                                 if (frame > 6 || !session.sceneOutput().fxaaEnabled() || stats.shadowDrawCount == 0)
+                                 {
+                                     std::cerr << "Set A did not take effect on first render in studio-v15-edit\n";
+                                     result = 1;
+                                 }
+                                 if (!editor.exportScreenshot(session, "screenshots/cross-release-loaded.png"))
+                                 {
+                                     std::cerr << "Failed to export cross-release-loaded.png\n";
+                                     result = 1;
+                                 }
+                                 if (!editor.controller().setShadows(session, makeV15SetB()) ||
+                                     !editor.controller().setIblEnabled(session, true) ||
+                                     !editor.controller().setFxaaEnabled(session, false))
+                                 {
+                                     std::cerr << "Failed to apply Set B in studio-v15-edit\n";
+                                     result = 1;
+                                     session.requestExit();
+                                     return;
+                                 }
+                                 v15Wait = 0;
+                                 v15Stage = 1;
+                             }
+                             else if (++v15Wait >= 4)
+                             {
+                                 if (session.sceneOutput().fxaaEnabled() || stats.shadowDrawCount != 0)
+                                 {
+                                     std::cerr << "Set B GPU state mismatch in studio-v15-edit\n";
+                                     result = 1;
+                                 }
+                                 if (!editor.exportScreenshot(session, "screenshots/cross-release-edited.png"))
+                                 {
+                                     std::cerr << "Failed to export cross-release-edited.png\n";
+                                     result = 1;
+                                 }
+                                 if (!editor.controller().save(session) || editor.controller().isDirty())
+                                 {
+                                     std::cerr << "Failed to save studio.json in studio-v15-edit: "
+                                               << editor.controller().message() << "\n";
+                                     result = 1;
+                                 }
+                                 writeDone = true;
+                                 session.requestExit();
+                             }
+                         }
+                         else
+                         {
+                             if (frame > 6 || session.sceneOutput().fxaaEnabled() || stats.shadowDrawCount != 0 ||
+                                 !(session.shadowSettings() == makeV15SetB()) || !session.iblEnabled() ||
+                                 session.fxaaEnabled())
+                             {
+                                 std::cerr << "Set B verification failed on first render in studio-v15-verify\n";
+                                 result = 1;
+                             }
+                             if (!editor.exportScreenshot(session, "screenshots/cross-debug-verify.png"))
+                             {
+                                 std::cerr << "Failed to export cross-debug-verify.png\n";
+                                 result = 1;
+                             }
+                             writeDone = true;
+                             session.requestExit();
+                         }
+                         return;
+                     }
                      if (mode != "write" || writeDone)
                          return;
                      ++frame;
@@ -534,7 +743,7 @@ int main(int argc, char** argv)
                  [&](auto& session) { editor.layout(session); },
                  [&](auto& session) { editor.controller().requestClose(session); }});
 
-        if ((mode == "write" || mode == "write-hierarchy") && !writeDone)
+        if ((mode == "write" || mode == "write-hierarchy" || v15CrossMode) && !writeDone)
         {
             std::cerr << "Write pass did not complete\n";
             result = 1;

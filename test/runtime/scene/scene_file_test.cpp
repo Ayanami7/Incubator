@@ -58,6 +58,9 @@ namespace
         EXPECT_FLOAT_EQ(a.camera.perspective().farPlane, b.camera.perspective().farPlane);
         EXPECT_EQ(a.lighting, b.lighting);
         EXPECT_EQ(a.display, b.display);
+        EXPECT_EQ(a.shadows, b.shadows);
+        EXPECT_EQ(a.iblEnabled, b.iblEnabled);
+        EXPECT_EQ(a.fxaaEnabled, b.fxaaEnabled);
         EXPECT_EQ(a.clearColor, b.clearColor);
     }
     TEST(SceneFileTest, RoundTripAndAllOptions)
@@ -103,7 +106,7 @@ namespace
         };
         check(replace("\"version\": 1", "\"version\": 2"), "version");
         check(replace("\"version\": 1", "\"version\": 1.0"), "version");
-        check(replace("\"minorVersion\": 1", "\"minorVersion\": 5"), "minorVersion");
+        check(replace("\"minorVersion\": 1", "\"minorVersion\": 6"), "minorVersion");
         check(replace("\"minorVersion\": 1", "\"minorVersion\": -1"), "minorVersion");
         check(replace("\"minorVersion\": 1", "\"minorVersion\": 1.0"), "minorVersion");
         check(replace("\"visible\": false", "\"visible\": 0"), "visible");
@@ -391,6 +394,9 @@ namespace
             ASSERT_TRUE(std::filesystem::exists(path)) << path;
             const auto loaded = Scene::readScene(*io, Utils::Utf8::toUtf8String(path));
             EXPECT_EQ(loaded.display, (Render::DisplaySettings{Render::ToneMappingMode::Reinhard, 0.0f}));
+            EXPECT_EQ(loaded.shadows, Scene::defaultSceneShadows());
+            EXPECT_FALSE(loaded.iblEnabled);
+            EXPECT_FALSE(loaded.fxaaEnabled);
         }
         {
             const auto showcasePath = scenes / "pbr-showcase.json";
@@ -556,6 +562,9 @@ namespace
         const auto decoded10 = Scene::decodeScene(legacy10);
         ASSERT_EQ(decoded10.entities.size(), 1u);
         EXPECT_TRUE(decoded10.entities[0].materialOverrides.empty());
+        EXPECT_EQ(decoded10.shadows, Scene::defaultSceneShadows());
+        EXPECT_FALSE(decoded10.iblEnabled);
+        EXPECT_FALSE(decoded10.fxaaEnabled);
 
         // 非法材质覆盖字段拒绝验证：重复槽位、非法枚举、超界值与无模型实体的覆盖。
         const auto expectInvalid = [&](std::string text, std::string_view expected) {
@@ -737,5 +746,184 @@ namespace
         auto tooManyLights = d;
         tooManyLights.lighting.localLights.assign(Render::MAX_LOCAL_LIGHTS + 1u, point);
         EXPECT_THROW((void)Scene::encodeScene(tooManyLights), Error::Exception);
+    }
+
+    TEST(SceneFileTest, SceneVersion15RenderSettingsCompatibilityRoundTripAndValidation)
+    {
+        const auto hasMinor = [](const std::string& json, int minor) {
+            return json.find("\"minorVersion\": " + std::to_string(minor)) != std::string::npos;
+        };
+
+        // 1. 读入 1.0–1.4 旧版文件不修改磁盘内容，并还原旧应用实际生效值（开启阴影且 depthBias = 0.003）。
+        auto io = Fio::createPlatformFileIO();
+        const auto fixturesDir = Utils::Utf8::toFsPath(RUNTIME_TEST_ASSET_DIR) / "scenes";
+        for (const char* legacyFile : {"mixed.json", "shadows.json", "pbr-showcase.json", "lighting-showcase.json"})
+        {
+            const auto path = fixturesDir / legacyFile;
+            ASSERT_TRUE(std::filesystem::exists(path)) << path;
+            const auto timeBefore = std::filesystem::last_write_time(path);
+            const auto loaded = Scene::readScene(*io, Utils::Utf8::toUtf8String(path));
+            EXPECT_EQ(loaded.shadows, Scene::defaultSceneShadows()) << legacyFile;
+            EXPECT_FALSE(loaded.iblEnabled) << legacyFile;
+            EXPECT_FALSE(loaded.fxaaEnabled) << legacyFile;
+            EXPECT_EQ(std::filesystem::last_write_time(path), timeBefore) << legacyFile;
+        }
+
+        // 2. 缺省渲染参数维持最小版本（1.1），不强升 1.5。
+        auto base = sample();
+        const std::string baseJson = Scene::encodeScene(base);
+        EXPECT_TRUE(hasMinor(baseJson, 1));
+        EXPECT_EQ(baseJson.find("\"shadows\""), std::string::npos);
+        EXPECT_EQ(baseJson.find("iblEnabled"), std::string::npos);
+        EXPECT_EQ(baseJson.find("fxaaEnabled"), std::string::npos);
+
+        // 3. 显式关闭阴影及使用结构体默认偏移均触发写出 1.5 并支持捕获/重建往返相等。
+        auto disabledShadow = base;
+        disabledShadow.shadows = Render::ShadowSettings{};  // enabled=false, depthBias=0.001
+        const std::string disabledJson = Scene::encodeScene(disabledShadow);
+        EXPECT_TRUE(hasMinor(disabledJson, 5));
+        const auto decodedDisabled = Scene::decodeScene(disabledJson);
+        compare(disabledShadow, decodedDisabled);
+        auto disabledLogical = decodedDisabled;
+        disabledLogical.entities[0].model.reset();
+        const auto rebuiltLogical = Scene::rebuildScene(disabledLogical, {});
+        compare(disabledLogical, Scene::captureScene(*rebuiltLogical.scene, rebuiltLogical.clearColor));
+
+        // 4. 覆盖全量 ShadowSettings 参数、IBL 与 FXAA 开关并检查不保存派生矩阵字段。
+        auto full = disabledLogical;
+        full.iblEnabled = true;
+        full.fxaaEnabled = true;
+        full.shadows.enabled = true;
+        full.shadows.center = {1.5f, -0.5f, 2.25f};
+        full.shadows.halfExtent = {14.0f, 10.5f};
+        full.shadows.nearPlane = 0.25f;
+        full.shadows.farPlane = 42.0f;
+        full.shadows.depthBias = 0.0045f;
+        full.shadows.resolution = 2048u;
+        full.shadows.normalBias = 0.025f;
+        full.shadows.fitToBounds = true;
+        full.shadows.cascadeCount = 3u;
+        full.shadows.cascadeSplitLambda = 0.72f;
+        full.shadows.maxDistance = 85.0f;
+        full.shadows.cascadeBlendRatio = 0.25f;
+        full.shadows.spotShadowResolution = 1024u;
+        full.shadows.spotShadowDepthBias = 0.0035f;
+        full.shadows.spotShadowNormalBias = 0.05f;
+        full.display.ssaoEnabled = true;
+        full.environmentPath = "environments/studio.hdr";
+        Render::LocalLight spot;
+        spot.type = Render::LocalLightType::Spot;
+        spot.castShadow = true;
+        full.lighting.localLights = {spot};
+
+        const std::string fullJson = Scene::encodeScene(full);
+        EXPECT_TRUE(hasMinor(fullJson, 5));
+        EXPECT_EQ(fullJson.find("viewProjection"), std::string::npos);
+        EXPECT_EQ(fullJson.find("cascadeViewProjections"), std::string::npos);
+        EXPECT_EQ(fullJson.find("cascadeSplits"), std::string::npos);
+        const auto decodedFull = Scene::decodeScene(fullJson);
+        compare(full, decodedFull);
+        const auto rebuiltFull = Scene::rebuildScene(decodedFull, {});
+        compare(full, Scene::captureScene(*rebuiltFull.scene, rebuiltFull.clearColor));
+
+        // 5. 无效分辨率、类型错误、不支持版本校验及失败不覆盖既有文档验证。
+        const auto rejectDecode = [&](std::string text, std::string_view expectedContext) {
+            try
+            {
+                (void)Scene::decodeScene(text);
+                FAIL() << "accepted invalid 1.5 JSON (" << expectedContext << ")";
+            }
+            catch (const Error::Exception& e)
+            {
+                EXPECT_EQ(e.code(), Error::Code::IO);
+                EXPECT_NE(e.message().find(expectedContext), std::string::npos) << e.message();
+            }
+        };
+        auto replaceFirst = [&](std::string text, std::string_view from, std::string_view to) {
+            const auto at = text.find(from);
+            EXPECT_NE(at, std::string::npos) << from;
+            if (at != std::string::npos)
+                text.replace(at, from.size(), to);
+            return text;
+        };
+        auto replaceObjectBlock = [&](std::string text, std::string_view prefix, std::string_view replacement) {
+            const auto start = text.find(prefix);
+            EXPECT_NE(start, std::string::npos) << prefix;
+            if (start == std::string::npos)
+                return text;
+            const auto openBrace = text.find('{', start);
+            EXPECT_NE(openBrace, std::string::npos) << prefix;
+            if (openBrace == std::string::npos)
+                return text;
+            int depth = 0;
+            size_t end = openBrace;
+            for (; end < text.size(); ++end)
+            {
+                if (text[end] == '{')
+                    ++depth;
+                else if (text[end] == '}' && --depth == 0)
+                    break;
+            }
+            EXPECT_EQ(depth, 0) << prefix;
+            if (depth == 0)
+                text.replace(start, end - start + 1, replacement);
+            return text;
+        };
+        auto replaceFieldValue = [&](std::string text, std::string_view key, std::string_view newValue) {
+            const auto keyPos = text.find(key);
+            EXPECT_NE(keyPos, std::string::npos) << key;
+            if (keyPos == std::string::npos)
+                return text;
+            const auto colon = text.find(':', keyPos + key.size());
+            EXPECT_NE(colon, std::string::npos) << key;
+            if (colon == std::string::npos)
+                return text;
+            size_t valStart = colon + 1;
+            while (valStart < text.size() && (text[valStart] == ' ' || text[valStart] == '\t'))
+                ++valStart;
+            const size_t valEnd = text.find_first_of(",\r\n}", valStart);
+            EXPECT_NE(valEnd, std::string::npos) << key;
+            if (valEnd != std::string::npos)
+                text.replace(valStart, valEnd - valStart, newValue);
+            return text;
+        };
+
+        rejectDecode(replaceFirst(fullJson, "\"minorVersion\": 5", "\"minorVersion\": 6"), "minorVersion");
+        rejectDecode(replaceFirst(fullJson, "\"minorVersion\": 5", "\"minorVersion\": 99"), "minorVersion");
+        rejectDecode(replaceFirst(fullJson, "\"iblEnabled\": true", "\"iblEnabled\": 1"), "display.iblEnabled");
+        rejectDecode(replaceFirst(fullJson, "\"fxaaEnabled\": true", "\"fxaaEnabled\": \"true\""), "display.fxaaEnabled");
+        rejectDecode(replaceObjectBlock(fullJson, "\"shadows\": {", "\"shadows\": []"), "shadows");
+        rejectDecode(replaceFirst(fullJson, "\"resolution\": 2048", "\"resolution\": 1000"), "shadows");
+        rejectDecode(replaceFirst(fullJson, "\"resolution\": 2048", "\"resolution\": 256"), "shadows");
+        rejectDecode(replaceFirst(fullJson, "\"resolution\": 2048", "\"resolution\": 8192"), "shadows");
+        rejectDecode(replaceFirst(fullJson, "\"resolution\": 2048", "\"resolution\": 1024.5"), "shadows.resolution");
+        rejectDecode(replaceFirst(fullJson, "\"resolution\": 2048", "\"resolution\": -1024"), "shadows.resolution");
+        rejectDecode(replaceFirst(fullJson, "\"resolution\": 2048", "\"resolution\": \"2048\""), "shadows.resolution");
+        rejectDecode(replaceFirst(fullJson, "\"spotShadowResolution\": 1024", "\"spotShadowResolution\": 128"),
+                     "shadows");
+        rejectDecode(replaceFirst(fullJson, "\"spotShadowResolution\": 1024", "\"spotShadowResolution\": 4096"),
+                     "shadows");
+        rejectDecode(replaceFirst(fullJson, "\"spotShadowResolution\": 1024", "\"spotShadowResolution\": 512.5"),
+                     "shadows.spotShadowResolution");
+        rejectDecode(replaceFirst(fullJson, "\"cascadeCount\": 3", "\"cascadeCount\": 5"), "shadows");
+        rejectDecode(replaceFirst(fullJson, "\"cascadeCount\": 3", "\"cascadeCount\": 0"), "shadows");
+        rejectDecode(replaceFirst(fullJson, "\"farPlane\": 42.0", "\"farPlane\": 0.1"), "shadows");
+        rejectDecode(replaceFieldValue(fullJson, "\"depthBias\"", "-0.001"), "shadows");
+        rejectDecode(replaceFirst(fullJson, "\"cascadeBlendRatio\": 0.25", "\"cascadeBlendRatio\": 0.6"), "shadows");
+        rejectDecode(replaceFirst(fullJson, "\"halfExtent\": [\n            14.0,\n            10.5\n        ]", "\"halfExtent\": [0.0, 5.0]"),
+                     "shadows");
+
+        // 写出失败时不得覆盖磁盘上已有合法文件。
+        const auto reviewDir = std::filesystem::current_path() / "review/scene-file-v15";
+        std::filesystem::create_directories(reviewDir);
+        const auto targetFile = reviewDir / "protected.json";
+        const auto targetUtf8 = Utils::Utf8::toUtf8String(targetFile);
+        Scene::writeScene(*io, targetUtf8, full);
+        const std::string savedBefore = Scene::encodeScene(Scene::readScene(*io, targetUtf8));
+        auto invalidDesc = full;
+        invalidDesc.shadows.resolution = 1000u;
+        EXPECT_THROW(Scene::writeScene(*io, targetUtf8, invalidDesc), Error::Exception);
+        const std::string savedAfter = Scene::encodeScene(Scene::readScene(*io, targetUtf8));
+        EXPECT_EQ(savedAfter, savedBefore);
     }
 }  // namespace

@@ -179,7 +179,7 @@ namespace
                 EXPECT_THROW(models.resolve(Model::ModelReference("models/only_engine.obj")), Error::Exception);
             }
 
-            sessionA.iblEnabled() = true;
+            sessionA.scene().setIblEnabled(true);
             sessionA.scene().setEnvironmentPath("");
             App::SessionCallbacks<App::AppSession> callbacks;
             int frames = 0;
@@ -226,7 +226,7 @@ namespace
                 EXPECT_THROW(models.resolve(Model::ModelReference("models/only_engine.obj")), Error::Exception);
             }
 
-            sessionB.iblEnabled() = true;
+            sessionB.scene().setIblEnabled(true);
             sessionB.scene().setEnvironmentPath("");
             App::SessionCallbacks<App::AppSession> callbacks;
             int frames = 0;

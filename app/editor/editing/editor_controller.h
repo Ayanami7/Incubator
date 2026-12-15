@@ -65,6 +65,7 @@ namespace Incubator::Editor
         Entity,
         Material,
         Lighting,
+        Shadows,
         Display,
         Background
     };
@@ -481,6 +482,15 @@ namespace Incubator::Editor
         /// @brief 先结算 Gizmo 与面板事务，再更新场景显示（色调映射与曝光）设置并记一步历史。
         bool setDisplay(Scene::Scene& scene, std::array<float, 4>& clearColor, Render::DisplaySettings display);
         bool setDisplay(EditorApp& app, Render::DisplaySettings display);
+        /// @brief 先结算 Gizmo 与面板事务，再更新场景阴影设置并记一步历史。
+        bool setShadows(Scene::Scene& scene, std::array<float, 4>& clearColor, Render::ShadowSettings shadows);
+        bool setShadows(EditorApp& app, Render::ShadowSettings shadows);
+        /// @brief 先结算 Gizmo 与面板事务，再更新场景 PBR IBL 开关并记一步历史。
+        bool setIblEnabled(Scene::Scene& scene, std::array<float, 4>& clearColor, bool enabled);
+        bool setIblEnabled(EditorApp& app, bool enabled);
+        /// @brief 先结算 Gizmo 与面板事务，再更新场景 FXAA 开关并记一步历史。
+        bool setFxaaEnabled(Scene::Scene& scene, std::array<float, 4>& clearColor, bool enabled);
+        bool setFxaaEnabled(EditorApp& app, bool enabled);
         bool setEnvironmentPath(Scene::Scene& scene, std::array<float, 4>& clearColor, std::string_view path);
         bool setEnvironmentPath(EditorApp& app, std::string_view path);
 

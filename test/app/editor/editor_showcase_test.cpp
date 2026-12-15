@@ -45,7 +45,7 @@ namespace
             session.run(
                 {[&](auto& app) {
                      editor.initialize(app, "assets/scenes/shadows.json");
-                     app.shadowSettings().enabled = true;
+                     EXPECT_TRUE(app.shadowSettings().enabled);
                  },
                  [&](auto& app, const auto&) {
                      if (++frame > 240)
@@ -198,12 +198,14 @@ namespace
             session.run(
                 {[&](auto& app) {
                      editor.initialize(app, "assets/scenes/lighting-showcase.json");
-                     app.shadowSettings().enabled = true;
-                     app.shadowSettings().cascadeCount = 3u;
-                     app.shadowSettings().resolution = 2048u;
-                     app.shadowSettings().fitToBounds = true;
-                     app.shadowSettings().normalBias = 0.02f;
-                     app.iblEnabled() = true;
+                     auto cascadeShadows = app.scene().shadows();
+                     cascadeShadows.enabled = true;
+                     cascadeShadows.cascadeCount = 3u;
+                     cascadeShadows.resolution = 2048u;
+                     cascadeShadows.fitToBounds = true;
+                     cascadeShadows.normalBias = 0.02f;
+                     app.scene().setShadows(cascadeShadows);
+                     app.scene().setIblEnabled(true);
                      ASSERT_EQ(app.scene().entities().size(), 4u);
                      EXPECT_EQ(app.scene().lighting().localLights.size(), 2u);
                      EXPECT_EQ(app.scene().display().toneMapping, Render::ToneMappingMode::AcesFilmic);

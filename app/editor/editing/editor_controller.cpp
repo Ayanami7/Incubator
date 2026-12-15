@@ -991,6 +991,43 @@ namespace Incubator::Editor
         return setDisplay(app.scene(), app.clearColor(), display);
     }
 
+    bool EditorController::setShadows(Scene::Scene& scene, std::array<float, 4>& clearColor,
+                                      Render::ShadowSettings shadows)
+    {
+        cancelGizmoDrag(scene, clearColor);
+        commitPanelTransactions(scene, clearColor);
+        return operations_.setShadows(scene, clearColor, shadows);
+    }
+
+    bool EditorController::setShadows(EditorApp& app, Render::ShadowSettings shadows)
+    {
+        return setShadows(app.scene(), app.clearColor(), shadows);
+    }
+
+    bool EditorController::setIblEnabled(Scene::Scene& scene, std::array<float, 4>& clearColor, bool enabled)
+    {
+        cancelGizmoDrag(scene, clearColor);
+        commitPanelTransactions(scene, clearColor);
+        return operations_.setIblEnabled(scene, clearColor, enabled);
+    }
+
+    bool EditorController::setIblEnabled(EditorApp& app, bool enabled)
+    {
+        return setIblEnabled(app.scene(), app.clearColor(), enabled);
+    }
+
+    bool EditorController::setFxaaEnabled(Scene::Scene& scene, std::array<float, 4>& clearColor, bool enabled)
+    {
+        cancelGizmoDrag(scene, clearColor);
+        commitPanelTransactions(scene, clearColor);
+        return operations_.setFxaaEnabled(scene, clearColor, enabled);
+    }
+
+    bool EditorController::setFxaaEnabled(EditorApp& app, bool enabled)
+    {
+        return setFxaaEnabled(app.scene(), app.clearColor(), enabled);
+    }
+
     bool EditorController::setEnvironmentPath(Scene::Scene& scene, std::array<float, 4>& clearColor,
                                               std::string_view path)
     {

@@ -9,8 +9,10 @@
 #include "runtime/model/model_reference.h"
 #include "runtime/render/display.h"
 #include "runtime/render/lighting.h"
+#include "runtime/render/shadow.h"
 #include "runtime/scene/camera.h"
 #include "runtime/scene/entity.h"
+#include "runtime/scene/scene.h"
 #include "runtime/scene/transform.h"
 
 namespace Incubator::Scene
@@ -45,10 +47,13 @@ namespace Incubator::Scene
         Camera camera;
         Render::Lighting lighting;
         Render::DisplaySettings display;
+        Render::ShadowSettings shadows = defaultSceneShadows();
+        bool iblEnabled = false;
+        bool fxaaEnabled = false;
         std::array<float, 4> clearColor{0.12f, 0.16f, 0.22f, 1.0f};
         std::string environmentPath;
 
-        /// @brief 检查环境路径、光照、显示设置、背景、实体名称与材质覆盖及父级层级合法性。
+        /// @brief 检查环境路径、光照、显示设置、阴影、背景、实体名称与材质覆盖及父级层级合法性。
         bool valid() const noexcept;
     };
 

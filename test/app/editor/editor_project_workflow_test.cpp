@@ -68,7 +68,7 @@ namespace Incubator::Test
                              initCfg.startupScene = launch.scenePath;
                              initCfg.projectRoot = Utils::Utf8::toFsPath(launch.projectRoot);
                              editor.initialize(app, initCfg);
-                             app.shadowSettings().enabled = true;
+                             EXPECT_TRUE(app.shadowSettings().enabled);
                          },
                          [&](auto& app, const auto&) {
                              if (++frame > 40)
@@ -84,7 +84,7 @@ namespace Incubator::Test
                                  ASSERT_TRUE(imported.has_value());
                                  ASSERT_TRUE(editor.controller().addModel(app, *imported));
                                  ASSERT_TRUE(editor.controller().setEnvironmentPath(app, "env/studio_custom.hdr"));
-                                 app.iblEnabled() = true;
+                                 ASSERT_TRUE(editor.controller().setIblEnabled(app, true));
                                  ASSERT_TRUE(editor.controller().save(app));
                                  savedSceneRel = editor.controller().displayScenePath(editor.controller().scenePath());
                              }
@@ -134,7 +134,7 @@ namespace Incubator::Test
                              initCfg.startupScene = reopenLaunch.scenePath;
                              initCfg.projectRoot = Utils::Utf8::toFsPath(reopenLaunch.projectRoot);
                              editor.initialize(app, initCfg);
-                             app.iblEnabled() = true;
+                             EXPECT_TRUE(app.iblEnabled());
                          },
                          [&](auto& app, const auto&) {
                              if (++frame > 30)

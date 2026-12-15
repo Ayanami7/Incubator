@@ -8,11 +8,21 @@
 
 #include "runtime/render/display.h"
 #include "runtime/render/lighting.h"
+#include "runtime/render/shadow.h"
 #include "runtime/scene/camera.h"
 #include "runtime/scene/entity.h"
 
 namespace Incubator::Scene
 {
+    /// @brief 生成与 1.0–1.4 旧应用启动状态一致的场景默认阴影设置（开启方向光阴影，depthBias = 0.003）。
+    inline constexpr Render::ShadowSettings defaultSceneShadows() noexcept
+    {
+        Render::ShadowSettings settings{};
+        settings.enabled = true;
+        settings.depthBias = 0.003f;
+        return settings;
+    }
+
     /// @brief 规范化相对资产虚拟路径，空串表示内置棚拍环境，路径非法时抛 CONFIG。
     std::string normalizeEnvironmentPath(std::string_view path);
     /// @brief 由线段查询得到的实体 ID 和 [0, 1] 命中参数；值不持有实体。
@@ -86,7 +96,7 @@ namespace Incubator::Scene
         std::optional<glm::mat4> worldMatrix(EntityId id) const;
         /// @brief 删除实体；实体不存在或拥有直接子级时返回 false。
         bool destroyEntity(EntityId id);
-        /// @brief 清除实体和模型持有，保留相机、光照、显示设置与环境路径。
+        /// @brief 清除实体和模型持有，保留相机、光照、显示设置、阴影、环境路径与渲染开关。
         void clear();
 
         /// @brief 按创建顺序返回场景中的有效实体。
@@ -119,6 +129,34 @@ namespace Incubator::Scene
         /// @brief 设置环境资产路径，按虚拟资源键规范化并拒绝绝对路径及越根路径。
         void setEnvironmentPath(std::string_view path);
 
+        /// @brief 只读借用当前全局阴影设置。
+        const Render::ShadowSettings& shadows() const noexcept
+        {
+            return shadows_;
+        }
+        /// @brief 整体替换全局阴影设置；参数非法时抛出 CONFIG 并保持原值。
+        void setShadows(Render::ShadowSettings shadows);
+
+        /// @brief 是否启用场景 PBR IBL 环境光照。
+        bool iblEnabled() const noexcept
+        {
+            return iblEnabled_;
+        }
+        void setIblEnabled(bool enabled) noexcept
+        {
+            iblEnabled_ = enabled;
+        }
+
+        /// @brief 是否启用离屏视口 FXAA 抗锯齿。
+        bool fxaaEnabled() const noexcept
+        {
+            return fxaaEnabled_;
+        }
+        void setFxaaEnabled(bool enabled) noexcept
+        {
+            fxaaEnabled_ = enabled;
+        }
+
     private:
         Entity* findMutable(EntityId id);
         std::vector<Entity> entities_;
@@ -126,6 +164,9 @@ namespace Incubator::Scene
         Camera camera_;
         Render::Lighting lighting_{};
         Render::DisplaySettings display_{};
+        Render::ShadowSettings shadows_ = defaultSceneShadows();
+        bool iblEnabled_ = false;
+        bool fxaaEnabled_ = false;
         std::string environmentPath_;
     };
 }  // namespace Incubator::Scene

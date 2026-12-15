@@ -46,7 +46,7 @@ namespace Incubator::Test
                              initCfg.startupScene = target.scenePath;
                              initCfg.projectRoot = studioRoot;
                              editor.initialize(app, initCfg);
-                             app.iblEnabled() = true;
+                             app.scene().setIblEnabled(true);
                          },
                          [&](auto& app, const auto&) {
                              if (++frame == 3)
@@ -99,6 +99,7 @@ namespace Incubator::Test
                              if (++frame == 3)
                              {
                                  EXPECT_EQ(app.scene().entities().size(), 3u);
+                                 EXPECT_TRUE(app.iblEnabled());
                                  verified = true;
                                  app.requestExit();
                              }

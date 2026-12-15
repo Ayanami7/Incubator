@@ -50,7 +50,6 @@ namespace Incubator::App
           fileIO_(std::move(fileIO)),
           clearColor_(options.clearColor)
     {
-        shadowSettings_.depthBias = 0.003f;
         auto& manager = Resource::ResourceManager::instance();
         // 注册任何路由或启用路由清理前，先检查完整路由表。
         if (!manager.loadersEmpty() || manager.assetSource())
@@ -172,34 +171,22 @@ namespace Incubator::App
         return clearColor_;
     }
 
-    Render::ShadowSettings& AppSession::shadowSettings()
+    const Render::ShadowSettings& AppSession::shadowSettings() const
     {
         requireOpen();
-        return shadowSettings_;
-    }
-
-    bool& AppSession::fxaaEnabled()
-    {
-        requireOpen();
-        return fxaaEnabled_;
+        return scene_->shadows();
     }
 
     bool AppSession::fxaaEnabled() const
     {
         requireOpen();
-        return fxaaEnabled_;
-    }
-
-    bool& AppSession::iblEnabled()
-    {
-        requireOpen();
-        return iblEnabled_;
+        return scene_->fxaaEnabled();
     }
 
     bool AppSession::iblEnabled() const
     {
         requireOpen();
-        return iblEnabled_;
+        return scene_->iblEnabled();
     }
 
     bool& AppSession::wireframeEnabled()
@@ -392,9 +379,10 @@ namespace Incubator::App
         sceneExtent_ = App::viewportExtent(size.x, size.y, w > 0 ? double(fw) / w : 0, h > 0 ? double(fh) / h : 0);
         if (sceneExtent_.width && sceneExtent_.height)
         {
-            if (fxaaEnabled_)
+            const bool fxaaEnabled = scene_ && scene_->fxaaEnabled();
+            if (fxaaEnabled)
                 ensureFxaaResources();
-            sceneOutput_ = renderer_->prepareSceneTarget(sceneExtent_, fxaaEnabled_);
+            sceneOutput_ = renderer_->prepareSceneTarget(sceneExtent_, fxaaEnabled);
             const auto origin = ImGui::GetCursorScreenPos();
             ImGui::Image(static_cast<ImTextureID>(renderer_->sceneImage(sceneOutput_)), size);
             const bool hovered = ImGui::IsItemHovered();
@@ -477,8 +465,7 @@ namespace Incubator::App
                 }
                 const auto selected = (callbacks.layout && selectedEntitiesProvider_) ? selectedEntitiesProvider_()
                                                                                      : std::span<const Scene::EntityId>{};
-                const auto frame = Scene::extractSceneFrame(*scene_, renderExtent, true, shadowSettings_, iblEnabled_,
-                                                            selected);
+                const auto frame = Scene::extractSceneFrame(*scene_, renderExtent, true, selected);
                 renderer_->imgui().endFrame();
                 if (frame)
                     ensureFrameResources(*frame, static_cast<bool>(callbacks.layout));
@@ -504,7 +491,12 @@ namespace Incubator::App
                 {
                     auto frameInput = frame->input();
                     frameInput.wireframe = wireframeEnabled_;
-                    renderer_->drawFrame(frameInput, clearColor_, record);
+                {
+                    // 直接渲染到交换链时不支持离屏阴影Pass，关闭本次帧输入的阴影字段以免越界提交。
+                    auto directInput = frameInput;
+                    directInput.shadow.reset();
+                    renderer_->drawFrame(directInput, clearColor_, record);
+                }
                 }
             }
             callbacks = {};

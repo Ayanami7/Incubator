@@ -54,4 +54,8 @@ namespace Incubator::Scene
     std::optional<SceneFrame> extractSceneFrame(const Scene& scene, Render::FrameExtent extent, bool frustumCulling,
                                                 const Render::ShadowSettings& shadows, bool iblEnabled,
                                                 std::span<const EntityId> selectedEntities);
+
+    /// @brief 使用场景自带的阴影与 IBL 设置提取渲染帧，避免应用层重复保存状态副本。
+    std::optional<SceneFrame> extractSceneFrame(const Scene& scene, Render::FrameExtent extent, bool frustumCulling,
+                                                std::span<const EntityId> selectedEntities);
 }  // namespace Incubator::Scene

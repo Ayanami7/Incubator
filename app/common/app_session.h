@@ -96,18 +96,13 @@ namespace Incubator::App
         /// @param scene 新场景。
         void setScene(std::unique_ptr<Scene::Scene> scene);
         std::array<float, 4>& clearColor();
-        /// @brief 编辑本会话的阴影预览设置；不参与场景或启动配置的保存加载。
-        /// @note 首次在独立视口启用时按需准备深度 Shader。
-        Render::ShadowSettings& shadowSettings();
-        /// @brief 编辑本会话的 FXAA 预览开关；默认关闭，不参与场景或启动配置的保存加载。
-        /// @note 首次在独立视口启用时按需准备片元 Shader；UI 阶段改动从下一有效视口帧生效。
-        bool& fxaaEnabled();
+        /// @brief 读取当前场景的阴影设置。
+        const Render::ShadowSettings& shadowSettings() const;
+        /// @brief 读取当前场景的 FXAA 抗锯齿开关。
         bool fxaaEnabled() const;
         /// @brief 访问当前会话的主场景线框预览开关。
         bool& wireframeEnabled();
-        /// @brief 编辑本会话的 IBL 预览开关；默认关闭，不参与场景或启动配置的保存加载。
-        /// @note 首次启用时按场景 environmentPath 加载自定义 HDRI 并预计算（缺省或失败时回退内置棚拍 IBL）。
-        bool& iblEnabled();
+        /// @brief 读取当前场景的 PBR IBL 环境光照开关。
         bool iblEnabled() const;
         /// @brief 注册离屏视口 3D 调试辅助线每帧生成器（在 UI 更新与帧提取后调用；为空时零开销）。
         void setDebugLineBuilder(
@@ -210,10 +205,7 @@ namespace Incubator::App
         std::optional<std::string> requestedEnvironmentPath_;
         std::unique_ptr<Scene::Scene> scene_;
         std::array<float, 4> clearColor_;
-        Render::ShadowSettings shadowSettings_{};
-        bool fxaaEnabled_ = false;
         bool wireframeEnabled_ = false;
-        bool iblEnabled_ = false;
         PreparedResources prepared_{};
         std::function<void(const Scene::SceneFrame&, std::vector<Render::DebugLine>&)> debugLineBuilder_;
         std::function<void()> gpuCleanup_;

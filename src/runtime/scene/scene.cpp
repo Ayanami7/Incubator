@@ -458,4 +458,10 @@ namespace Incubator::Scene
                                    "Scene display requires valid tone mapping mode and finite exposureEv in [-8, 8]");
         display_ = display;
     }
+
+    void Scene::setShadows(Render::ShadowSettings shadows)
+    {
+        Render::validateShadowSettings(shadows);
+        shadows_ = shadows;
+    }
 }  // namespace Incubator::Scene

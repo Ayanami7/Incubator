@@ -104,8 +104,10 @@ namespace
             auto light = session.scene().lighting();
             light.intensity = 0.75f;
             session.scene().setLighting(light);
-            session.shadowSettings().enabled = uiFrames % 2;
-            session.shadowSettings().depthBias = 0.002f;
+            auto shadows = session.scene().shadows();
+            shadows.enabled = (uiFrames % 2) != 0;
+            shadows.depthBias = 0.002f;
+            session.scene().setShadows(shadows);
             if (uiFrames == 3)
             {
                 auto* controls = ImGui::FindWindowByName("Demo controls");

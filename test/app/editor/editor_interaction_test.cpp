@@ -404,7 +404,7 @@ f 1 4 5 6
                  // 本用例专测 ImGui 二维选中叠加层不改写离屏场景图，显式关闭 3D 选中包围盒线框与选中轮廓描边。
                  editor->debugOptions().showSelectionBounds = false;
                  editor->debugOptions().showSelectionOutline = false;
-                 app.shadowSettings().enabled = true;
+                 EXPECT_TRUE(app.shadowSettings().enabled);
                  ASSERT_GE(app.scene().entities().size(), 2u);
                  target = app.scene().entities()[0].id;
                  baseline = Render::Detail::RendererReviewAccess::resourceCounts(app.renderer());
@@ -740,7 +740,7 @@ f 1 4 5 6
                              const auto model = Model::prepareModel(app.renderer(), GLTF);
                              app.scene().createEntity(model);
                              app.scene().setCamera(Scene::Camera({0, 0, 3}));
-                             app.shadowSettings().enabled = true;
+                             EXPECT_TRUE(app.shadowSettings().enabled);
                          },
                          [&](auto& app, const auto&) {
                              if (++frame >= 8) app.requestExit();

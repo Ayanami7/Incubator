@@ -586,7 +586,7 @@ namespace
             session.run(
                 {[&](auto& app) {
                      editor.initialize(app, "assets/scenes/mixed.json");
-                     app.shadowSettings().enabled = true;
+                     EXPECT_TRUE(app.shadowSettings().enabled);
                      ASSERT_GE(app.scene().entities().size(), 2u);
                      firstId = app.scene().entities()[0].id;
                      secondId = app.scene().entities()[1].id;

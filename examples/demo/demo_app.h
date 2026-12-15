@@ -70,9 +70,8 @@ namespace Incubator::Demo
         {
             return session_.clearColor();
         }
-        /// @brief 编辑本会话的阴影预览设置；不参与场景或启动配置的保存加载。
-        /// @note 默认关闭，Demo 接收偏移预设为 0.003；启用时仅支持独立视口，首次有效帧按需准备深度 Shader。
-        Render::ShadowSettings& shadowSettings()
+        /// @brief 读取当前场景的阴影设置。
+        const Render::ShadowSettings& shadowSettings() const
         {
             return session_.shadowSettings();
         }

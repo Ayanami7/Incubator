@@ -31,6 +31,12 @@ namespace Incubator::Scene
     }
 
     std::optional<SceneFrame> extractSceneFrame(const Scene& scene, Render::FrameExtent extent, bool frustumCulling,
+                                                std::span<const EntityId> selectedEntities)
+    {
+        return extractSceneFrame(scene, extent, frustumCulling, scene.shadows(), scene.iblEnabled(), selectedEntities);
+    }
+
+    std::optional<SceneFrame> extractSceneFrame(const Scene& scene, Render::FrameExtent extent, bool frustumCulling,
                                                 const Render::ShadowSettings& shadows, bool iblEnabled,
                                                 std::span<const EntityId> selectedEntities)
     {

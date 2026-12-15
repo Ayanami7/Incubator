@@ -456,12 +456,13 @@ namespace
                      display.bloomThreshold = 0.5f;
                      display.toneMapping = Render::ToneMappingMode::AcesFilmic;
                      ASSERT_TRUE(editor.controller().setDisplay(app, display));
-                     app.iblEnabled() = true;
-                     app.fxaaEnabled() = true;
-                     auto& shadows = app.shadowSettings();
+                     app.scene().setIblEnabled(true);
+                     app.scene().setFxaaEnabled(true);
+                     auto shadows = app.scene().shadows();
                      shadows.enabled = true;
                      shadows.cascadeCount = 3u;
                      shadows.cascadeBlendRatio = 0.25f;
+                     app.scene().setShadows(shadows);
                  },
                  [&](auto& app, const auto&) {
                      // 等待停靠布局及两个帧槽稳定，每次切换后让两个帧槽都提交新状态。
@@ -533,7 +534,7 @@ namespace
             session.run(
                 {[&](auto& app) {
                      editor.initialize(app, "assets/scenes/pbr-showcase.json");
-                     app.shadowSettings().enabled = true;
+                     EXPECT_TRUE(app.shadowSettings().enabled);
                      EXPECT_FALSE(app.iblEnabled());
                      EXPECT_FALSE(ResourceRegistry::instance()
                                       .lookup(ResourceType::ENGINE_TEXTURE, "ibl/studio_irradiance.ktx")
@@ -590,10 +591,10 @@ namespace
                                  });
                              ASSERT_EQ(onPixels.size(), offPixels.size());
                              EXPECT_NE(onPixels, offPixels);
-                             EXPECT_FALSE(editor.controller().isDirty());
-                             EXPECT_FALSE(editor.controller().canUndo());
+                             EXPECT_TRUE(editor.controller().isDirty());
+                             EXPECT_TRUE(editor.controller().canUndo());
 
-                             // 关闭开关后须恢复关闭时的 PBR 像素基线且不产生脏状态或 Undo。
+                             // 关闭开关后记录第二步撤销，并支持连续 Undo 恢复关闭与干净文档。
                              ImGui::SetScrollY(propsWin, propsWin->ScrollMax.y);
                              ImGui::ActivateItemByID(inspectorItemId(*propsWin, InspectorTab::Scene, "##ibl"));
                              waitFrames = 0;
@@ -609,8 +610,14 @@ namespace
                                          device, image, 0, {baseExtent.width, baseExtent.height});
                                  });
                              EXPECT_EQ(offAgainPixels, offPixels);
+                             EXPECT_TRUE(editor.controller().isDirty());
+                             EXPECT_TRUE(editor.controller().canUndo());
+                             // 撤销至打开前，恢复未修改干净基线，并保留 Undo/Redo 语义。
+                             ASSERT_TRUE(editor.controller().undo(app));
+                             EXPECT_TRUE(app.iblEnabled());
+                             ASSERT_TRUE(editor.controller().undo(app));
+                             EXPECT_FALSE(app.iblEnabled());
                              EXPECT_FALSE(editor.controller().isDirty());
-                             EXPECT_FALSE(editor.controller().canUndo());
                              done = true;
                              app.requestExit();
                              break;
@@ -644,8 +651,7 @@ namespace
             session.run(
                 {[&](auto& app) {
                      editor.initialize(app, "assets/scenes/pbr-showcase.json");
-                     app.shadowSettings().enabled = true;
-                     app.iblEnabled() = true;
+                     EXPECT_TRUE(app.shadowSettings().enabled);
                      ASSERT_GE(app.scene().entities().size(), 2u);
                      cutId = app.scene().entities()[0].id;
                      peelId = app.scene().entities()[1].id;

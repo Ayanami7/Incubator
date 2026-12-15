@@ -180,7 +180,7 @@ namespace Incubator::Test
         session.run({[&](auto& app) {
                          editor.initialize(app, "");
                          ASSERT_TRUE(editor.controller().browseDirectory("drop"));
-                         app.iblEnabled() = true;
+                         app.scene().setIblEnabled(true);
                          auto display = app.scene().display();
                          display.skyboxEnabled = true;
                          display.toneMapping = Render::ToneMappingMode::Off;

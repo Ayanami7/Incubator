@@ -363,7 +363,6 @@ namespace Incubator::Editor
         auto editor = std::make_shared<EditorView>();
         return {[editor, launch = std::move(launch)](auto& app) {
                     editor->initialize(app, launch);
-                    app.shadowSettings().enabled = true;
                 },
                 {},
                 [editor](auto& app) { editor->ui(app); },

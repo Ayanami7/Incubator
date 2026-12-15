@@ -555,4 +555,68 @@ namespace
         EXPECT_FALSE(operations.isDirty());
         EXPECT_FALSE(operations.canUndo());
     }
+
+    TEST(EditorOperationsCpuTest, ShadowsIblFxaaTrackHistoryTransactionsDirtyStateAndValidation)
+    {
+        Editor::EditorOperations operations;
+        Scene::Scene scene;
+        std::array<float, 4> clearColor{0.12f, 0.16f, 0.22f, 1.0f};
+        EXPECT_FALSE(operations.isDirty());
+
+        // 连续滑块事务将多步阴影参数调整合并为单条撤销记录。
+        operations.beginTransaction(scene, clearColor);
+        for (const float bias : {0.004f, 0.005f, 0.0065f})
+        {
+            auto s = scene.shadows();
+            s.depthBias = bias;
+            EXPECT_TRUE(operations.setShadows(scene, clearColor, s));
+        }
+        EXPECT_TRUE(operations.commitTransaction(scene, clearColor));
+        EXPECT_TRUE(operations.isDirty());
+        EXPECT_TRUE(operations.canUndo());
+        EXPECT_FLOAT_EQ(scene.shadows().depthBias, 0.0065f);
+
+        // 非法阴影设置必须被拒绝且不破坏已有参数、事务与历史栈。
+        auto invalid = scene.shadows();
+        invalid.resolution = 1000u;
+        EXPECT_THROW(operations.setShadows(scene, clearColor, invalid), Error::Exception);
+        EXPECT_FLOAT_EQ(scene.shadows().depthBias, 0.0065f);
+
+        // 依次变更阴影关闭、IBL 开启与 FXAA 开启并验证 Undo/Redo 精确还原。
+        auto disabled = scene.shadows();
+        disabled.enabled = false;
+        disabled.spotShadowResolution = 256u;
+        EXPECT_TRUE(operations.setShadows(scene, clearColor, disabled));
+        EXPECT_TRUE(operations.setIblEnabled(scene, clearColor, true));
+        EXPECT_TRUE(operations.setFxaaEnabled(scene, clearColor, true));
+        EXPECT_FALSE(scene.shadows().enabled);
+        EXPECT_EQ(scene.shadows().spotShadowResolution, 256u);
+        EXPECT_TRUE(scene.iblEnabled());
+        EXPECT_TRUE(scene.fxaaEnabled());
+
+        EXPECT_TRUE(operations.undo(scene, clearColor));
+        EXPECT_FALSE(scene.fxaaEnabled());
+        EXPECT_TRUE(operations.undo(scene, clearColor));
+        EXPECT_FALSE(scene.iblEnabled());
+        EXPECT_TRUE(operations.undo(scene, clearColor));
+        EXPECT_TRUE(scene.shadows().enabled);
+        EXPECT_FLOAT_EQ(scene.shadows().depthBias, 0.0065f);
+        EXPECT_TRUE(operations.undo(scene, clearColor));
+        EXPECT_EQ(scene.shadows(), Scene::defaultSceneShadows());
+        EXPECT_FALSE(operations.isDirty());
+        EXPECT_FALSE(operations.canUndo());
+
+        for (int i = 0; i < 4; ++i)
+            EXPECT_TRUE(operations.redo(scene, clearColor));
+        EXPECT_FALSE(scene.shadows().enabled);
+        EXPECT_TRUE(scene.iblEnabled());
+        EXPECT_TRUE(scene.fxaaEnabled());
+
+        // newDocument 按场景默认值复位阴影、IBL 与 FXAA，并保持干净状态。
+        operations.newDocument(scene, clearColor);
+        EXPECT_EQ(scene.shadows(), Scene::defaultSceneShadows());
+        EXPECT_FALSE(scene.iblEnabled());
+        EXPECT_FALSE(scene.fxaaEnabled());
+        EXPECT_FALSE(operations.isDirty());
+    }
 }  // namespace

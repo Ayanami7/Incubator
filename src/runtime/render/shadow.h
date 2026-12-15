@@ -20,7 +20,7 @@ namespace Incubator::Render
     /// @brief 单帧聚光灯阴影层数上限。
     inline constexpr uint32_t MAX_SPOT_SHADOWS = 4u;
 
-    /// @brief 消费者提供的单方向光阴影预览设置，不参与场景持久化。
+    /// @brief 场景级阴影设置，由场景保存并在帧提取时传入。
     struct ShadowSettings
     {
         bool enabled = false;
@@ -39,7 +39,17 @@ namespace Incubator::Render
         uint32_t spotShadowResolution = 512u;  ///< 每盏聚光灯的阴影分辨率（2 的幂次：256..2048）。
         float spotShadowDepthBias = 0.001f;    ///< 聚光灯接收深度偏移，独立于方向光。
         float spotShadowNormalBias = 0.02f;    ///< 聚光灯几何法线接收偏移，独立于方向光。
+
+        /// @brief 判断方向光与聚光灯全部阴影参数是否处于合法范围。
+        bool valid() const noexcept;
+        bool operator==(const ShadowSettings&) const = default;
     };
+
+    /// @brief 检查阴影参数合法性，合法返回 nullptr，否则返回静态错误说明。
+    const char* invalidShadowSettingsReason(const ShadowSettings& settings) noexcept;
+
+    /// @brief 校验阴影参数，非法时抛出 CONFIG。
+    void validateShadowSettings(const ShadowSettings& settings);
 
     /// @brief 本帧独立光源投影与接收偏移的值快照；存在时表示启用阴影。
     struct ShadowFrame

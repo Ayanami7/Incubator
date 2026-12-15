@@ -27,6 +27,7 @@ add_executable(editor_test
     editor_resources_test.cpp
     editor_material_env_wiring_test.cpp
     editor_project_workflow_test.cpp
+    editor_render_settings_persistence_test.cpp
     editor_user_data_test.cpp
     editor_studio_test.cpp
 )

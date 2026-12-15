@@ -319,39 +319,62 @@ namespace Incubator::Editor
         if (!backgroundActive && controller_.activePanelTransaction() == PanelTransactionKind::Background)
             controller_.commitPanelTransactions(app);
 
-        auto& shadows = app.shadowSettings();
-        if (EditorWidgets::sectionHeader("Shadows", &EditorIcons::SUN))
+        const bool shadowsOpen = EditorWidgets::sectionHeader("Shadows", &EditorIcons::SUN);
+        if (shadowsOpen)
         {
+            auto shadows = app.scene().shadows();
+            bool shadowSliderChanged = false;
+            bool shadowSliderActive = false;
+            bool discreteShadowEdit = false;
+
             rows.label("Shadows");
-            ImGui::Checkbox("##shadows", &shadows.enabled);
-            if (ImGui::IsItemHovered())
-                ImGui::SetTooltip("Preview shadow settings (not saved in scene files).");
+            if (ImGui::Checkbox("##shadows", &shadows.enabled))
+                discreteShadowEdit = true;
             rows.label("Depth bias");
             ImGui::SetNextItemWidth(rows.controlWidth);
-            ImGui::SliderFloat("##shadowBias", &shadows.depthBias, 0, 0.01f, "%.4f", ImGuiSliderFlags_AlwaysClamp);
+            shadowSliderChanged |= ImGui::SliderFloat("##shadowBias", &shadows.depthBias, 0, 0.01f, "%.4f",
+                                                      ImGuiSliderFlags_AlwaysClamp);
+            shadowSliderActive |= ImGui::IsItemActive() && windowFocused;
             rows.label("3-cascade CSM");
             bool csmEnabled = shadows.cascadeCount > 1u;
             if (ImGui::Checkbox("##shadow-csm", &csmEnabled))
+            {
                 shadows.cascadeCount = csmEnabled ? 3u : 1u;
+                discreteShadowEdit = true;
+            }
             if (csmEnabled)
             {
                 rows.label("Cascade Blend");
                 ImGui::SetNextItemWidth(rows.controlWidth);
-                ImGui::SliderFloat("##shadow-cascade-blend", &shadows.cascadeBlendRatio, 0.0f, 0.5f, "%.2f",
-                                   ImGuiSliderFlags_AlwaysClamp);
+                shadowSliderChanged |= ImGui::SliderFloat("##shadow-cascade-blend", &shadows.cascadeBlendRatio,
+                                                          0.0f, 0.5f, "%.2f", ImGuiSliderFlags_AlwaysClamp);
+                shadowSliderActive |= ImGui::IsItemActive() && windowFocused;
             }
             rows.label("Shadow size");
             ImGui::SetNextItemWidth(rows.controlWidth);
             int resIdx = shadows.resolution >= 2048u ? 1 : 0;
             if (ImGui::Combo("##shadow-res", &resIdx, "1024\0" "2048\0"))
+            {
                 shadows.resolution = resIdx == 1 ? 2048u : 1024u;
+                discreteShadowEdit = true;
+            }
             rows.label("Fit scene bounds");
-            ImGui::Checkbox("##shadow-fit", &shadows.fitToBounds);
+            if (ImGui::Checkbox("##shadow-fit", &shadows.fitToBounds))
+                discreteShadowEdit = true;
             rows.label("Normal bias");
             ImGui::SetNextItemWidth(rows.controlWidth);
-            ImGui::SliderFloat("##shadow-normal-bias", &shadows.normalBias, 0.0f, 0.1f, "%.4f",
-                               ImGuiSliderFlags_AlwaysClamp);
-            ImGui::TextDisabled("Shadow preview settings are not saved in scene files.");
+            shadowSliderChanged |= ImGui::SliderFloat("##shadow-normal-bias", &shadows.normalBias, 0.0f, 0.1f, "%.4f",
+                                                      ImGuiSliderFlags_AlwaysClamp);
+            shadowSliderActive |= ImGui::IsItemActive() && windowFocused;
+
+            if (shadowSliderActive && controller_.activePanelTransaction() != PanelTransactionKind::Shadows)
+                controller_.beginPanelTransaction(app, PanelTransactionKind::Shadows);
+            if (shadowSliderChanged)
+                operations.setShadows(app.scene(), app.clearColor(), shadows);
+            if (!shadowSliderActive && controller_.activePanelTransaction() == PanelTransactionKind::Shadows)
+                controller_.commitPanelTransactions(app);
+            if (discreteShadowEdit)
+                controller_.setShadows(app, shadows);
         }
 
         const bool lightingOpen = EditorWidgets::sectionHeader("Lighting", &EditorIcons::SUN);
@@ -469,16 +492,20 @@ namespace Incubator::Editor
                     return light.type == Render::LocalLightType::Spot;
                 }))
             {
+                auto spotShadows = app.scene().shadows();
                 rows.label("Spot shadow size");
                 ImGui::SetNextItemWidth(rows.controlWidth);
-                const auto spotSize = std::to_string(shadows.spotShadowResolution);
+                const auto spotSize = std::to_string(spotShadows.spotShadowResolution);
                 if (ImGui::BeginCombo("##spot-shadow-resolution", spotSize.c_str()))
                 {
                     for (uint32_t size : {256u, 512u, 1024u, 2048u})
                     {
                         const auto label = std::to_string(size);
-                        if (ImGui::Selectable(label.c_str(), size == shadows.spotShadowResolution))
-                            shadows.spotShadowResolution = size;
+                        if (ImGui::Selectable(label.c_str(), size == spotShadows.spotShadowResolution))
+                        {
+                            spotShadows.spotShadowResolution = size;
+                            controller_.setShadows(app, spotShadows);
+                        }
                     }
                     ImGui::EndCombo();
                 }
@@ -536,7 +563,9 @@ namespace Incubator::Editor
                 ImGui::EndDisabled();
 
             rows.label("FXAA");
-            ImGui::Checkbox("##fxaa", &app.fxaaEnabled());
+            bool fxaa = app.scene().fxaaEnabled();
+            if (ImGui::Checkbox("##fxaa", &fxaa))
+                controller_.setFxaaEnabled(app, fxaa);
             rows.label("SSAO");
             if (ImGui::Checkbox("##display-ssao-enabled", &display.ssaoEnabled))
                 controller_.setDisplay(app, display);
@@ -570,7 +599,9 @@ namespace Incubator::Editor
         {
             ImGui::BeginGroup();
             rows.label("IBL");
-            ImGui::Checkbox("##ibl", &app.iblEnabled());
+            bool ibl = app.scene().iblEnabled();
+            if (ImGui::Checkbox("##ibl", &ibl))
+                controller_.setIblEnabled(app, ibl);
             const auto& environment = app.scene().environmentPath();
             EditorWidgets::badgePill(environment.empty() ? "Studio environment" : "Custom HDRI",
                                      EditorTheme::infoColor());
@@ -605,6 +636,8 @@ namespace Incubator::Editor
             }
         }
 
+        if (controller_.activePanelTransaction() == PanelTransactionKind::Shadows && !shadowsOpen)
+            controller_.commitPanelTransactions(app);
         if (controller_.activePanelTransaction() == PanelTransactionKind::Lighting && !lightingOpen)
             controller_.commitPanelTransactions(app);
         if (controller_.activePanelTransaction() == PanelTransactionKind::Display && !displayOpen)

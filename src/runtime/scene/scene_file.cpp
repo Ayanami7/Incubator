@@ -55,6 +55,11 @@ namespace Incubator::Scene
                 result[i] = number(v[static_cast<rapidjson::SizeType>(i)], where + "[" + std::to_string(i) + "]");
             return result;
         }
+        glm::vec2 vec2(const Value& v, const std::string& where)
+        {
+            const auto a = array<2>(v, where);
+            return {a[0], a[1]};
+        }
         glm::vec3 vec3(const Value& v, const std::string& where)
         {
             const auto a = array<3>(v, where);
@@ -70,6 +75,15 @@ namespace Incubator::Scene
             if (!v.IsString())
                 fail(where, "expected string");
             return {v.GetString(), v.GetStringLength()};
+        }
+        uint32_t uintField(const Value& v, const std::string& where)
+        {
+            if (!v.IsUint64() && (!v.IsInt64() || v.GetInt64() < 0))
+                fail(where, "expected non-negative integer");
+            const uint64_t val = v.GetUint64();
+            if (val > std::numeric_limits<uint32_t>::max())
+                fail(where, "integer out of range");
+            return static_cast<uint32_t>(val);
         }
         bool boolean(const Value& v, const std::string& where)
         {
@@ -160,6 +174,8 @@ namespace Incubator::Scene
 
     std::string encodeScene(const SceneDescription& d)
     {
+        if (const char* shadowErr = Render::invalidShadowSettingsReason(d.shadows))
+            throw Error::Exception(Error::Code::CONFIG, shadowErr);
         if (!d.valid())
             throw Error::Exception(Error::Code::CONFIG, "Invalid scene lighting, clearColor or entity name");
         for (const auto& entity : d.entities)
@@ -191,7 +207,10 @@ namespace Incubator::Scene
                                     d.display.ssaoBias != defaultDisplay.ssaoBias ||
                                     d.display.ssaoIntensity != defaultDisplay.ssaoIntensity ||
                                     std::ranges::any_of(d.lighting.localLights, &Render::LocalLight::castShadow);
-        const int minorVersion = hasV14Features ? 4 : (hasV13Features ? 3 : (hasMaterialOverrides ? 2 : 1));
+        const bool hasV15Features =
+            d.iblEnabled || d.fxaaEnabled || !(d.shadows == defaultSceneShadows());
+        const int minorVersion =
+            hasV15Features ? 5 : (hasV14Features ? 4 : (hasV13Features ? 3 : (hasMaterialOverrides ? 2 : 1)));
         rapidjson::StringBuffer buffer;
         Writer w(buffer);
         w.StartObject();
@@ -377,7 +396,55 @@ namespace Incubator::Scene
             key(w, "ssaoIntensity");
             w.Double(d.display.ssaoIntensity);
         }
+        if (minorVersion >= 5)
+        {
+            key(w, "iblEnabled");
+            w.Bool(d.iblEnabled);
+            key(w, "fxaaEnabled");
+            w.Bool(d.fxaaEnabled);
+        }
         w.EndObject();
+        if (minorVersion >= 5)
+        {
+            key(w, "shadows");
+            w.StartObject();
+            key(w, "enabled");
+            w.Bool(d.shadows.enabled);
+            key(w, "center");
+            vec(w, d.shadows.center);
+            key(w, "halfExtent");
+            w.StartArray();
+            w.Double(d.shadows.halfExtent.x);
+            w.Double(d.shadows.halfExtent.y);
+            w.EndArray();
+            key(w, "nearPlane");
+            w.Double(d.shadows.nearPlane);
+            key(w, "farPlane");
+            w.Double(d.shadows.farPlane);
+            key(w, "depthBias");
+            w.Double(d.shadows.depthBias);
+            key(w, "resolution");
+            w.Uint(d.shadows.resolution);
+            key(w, "normalBias");
+            w.Double(d.shadows.normalBias);
+            key(w, "fitToBounds");
+            w.Bool(d.shadows.fitToBounds);
+            key(w, "cascadeCount");
+            w.Uint(d.shadows.cascadeCount);
+            key(w, "cascadeSplitLambda");
+            w.Double(d.shadows.cascadeSplitLambda);
+            key(w, "maxDistance");
+            w.Double(d.shadows.maxDistance);
+            key(w, "cascadeBlendRatio");
+            w.Double(d.shadows.cascadeBlendRatio);
+            key(w, "spotShadowResolution");
+            w.Uint(d.shadows.spotShadowResolution);
+            key(w, "spotShadowDepthBias");
+            w.Double(d.shadows.spotShadowDepthBias);
+            key(w, "spotShadowNormalBias");
+            w.Double(d.shadows.spotShadowNormalBias);
+            w.EndObject();
+        }
         key(w, "clearColor");
         w.StartArray();
         for (float c : d.clearColor)
@@ -404,8 +471,8 @@ namespace Incubator::Scene
         int minorVersion = 0;
         if (const auto minorIt = doc.FindMember("minorVersion"); minorIt != doc.MemberEnd())
         {
-            if (!minorIt->value.IsInt() || minorIt->value.GetInt() < 0 || minorIt->value.GetInt() > 4)
-                fail("minorVersion", "expected integer in [0, 4]");
+            if (!minorIt->value.IsInt() || minorIt->value.GetInt() < 0 || minorIt->value.GetInt() > 5)
+                fail("minorVersion", "expected integer in [0, 5]");
             minorVersion = minorIt->value.GetInt();
         }
         const auto& entities = member(doc, "entities", "root");
@@ -588,6 +655,53 @@ namespace Incubator::Scene
                 result.display.ssaoBias = number(bias->value, "display.ssaoBias");
             if (const auto intensity = disp.FindMember("ssaoIntensity"); intensity != disp.MemberEnd())
                 result.display.ssaoIntensity = number(intensity->value, "display.ssaoIntensity");
+        }
+        if (minorVersion >= 5)
+        {
+            if (const auto ibl = disp.FindMember("iblEnabled"); ibl != disp.MemberEnd())
+                result.iblEnabled = boolean(ibl->value, "display.iblEnabled");
+            if (const auto fxaa = disp.FindMember("fxaaEnabled"); fxaa != disp.MemberEnd())
+                result.fxaaEnabled = boolean(fxaa->value, "display.fxaaEnabled");
+            if (const auto shadowsIt = doc.FindMember("shadows"); shadowsIt != doc.MemberEnd())
+            {
+                const auto& sh = shadowsIt->value;
+                if (!sh.IsObject())
+                    fail("shadows", "expected object");
+                if (const auto it = sh.FindMember("enabled"); it != sh.MemberEnd())
+                    result.shadows.enabled = boolean(it->value, "shadows.enabled");
+                if (const auto it = sh.FindMember("center"); it != sh.MemberEnd())
+                    result.shadows.center = vec3(it->value, "shadows.center");
+                if (const auto it = sh.FindMember("halfExtent"); it != sh.MemberEnd())
+                    result.shadows.halfExtent = vec2(it->value, "shadows.halfExtent");
+                if (const auto it = sh.FindMember("nearPlane"); it != sh.MemberEnd())
+                    result.shadows.nearPlane = number(it->value, "shadows.nearPlane");
+                if (const auto it = sh.FindMember("farPlane"); it != sh.MemberEnd())
+                    result.shadows.farPlane = number(it->value, "shadows.farPlane");
+                if (const auto it = sh.FindMember("depthBias"); it != sh.MemberEnd())
+                    result.shadows.depthBias = number(it->value, "shadows.depthBias");
+                if (const auto it = sh.FindMember("resolution"); it != sh.MemberEnd())
+                    result.shadows.resolution = uintField(it->value, "shadows.resolution");
+                if (const auto it = sh.FindMember("normalBias"); it != sh.MemberEnd())
+                    result.shadows.normalBias = number(it->value, "shadows.normalBias");
+                if (const auto it = sh.FindMember("fitToBounds"); it != sh.MemberEnd())
+                    result.shadows.fitToBounds = boolean(it->value, "shadows.fitToBounds");
+                if (const auto it = sh.FindMember("cascadeCount"); it != sh.MemberEnd())
+                    result.shadows.cascadeCount = uintField(it->value, "shadows.cascadeCount");
+                if (const auto it = sh.FindMember("cascadeSplitLambda"); it != sh.MemberEnd())
+                    result.shadows.cascadeSplitLambda = number(it->value, "shadows.cascadeSplitLambda");
+                if (const auto it = sh.FindMember("maxDistance"); it != sh.MemberEnd())
+                    result.shadows.maxDistance = number(it->value, "shadows.maxDistance");
+                if (const auto it = sh.FindMember("cascadeBlendRatio"); it != sh.MemberEnd())
+                    result.shadows.cascadeBlendRatio = number(it->value, "shadows.cascadeBlendRatio");
+                if (const auto it = sh.FindMember("spotShadowResolution"); it != sh.MemberEnd())
+                    result.shadows.spotShadowResolution = uintField(it->value, "shadows.spotShadowResolution");
+                if (const auto it = sh.FindMember("spotShadowDepthBias"); it != sh.MemberEnd())
+                    result.shadows.spotShadowDepthBias = number(it->value, "shadows.spotShadowDepthBias");
+                if (const auto it = sh.FindMember("spotShadowNormalBias"); it != sh.MemberEnd())
+                    result.shadows.spotShadowNormalBias = number(it->value, "shadows.spotShadowNormalBias");
+                if (const char* err = Render::invalidShadowSettingsReason(result.shadows))
+                    fail("shadows", err);
+            }
         }
         result.display.exposureEv = number(member(disp, "exposureEv", "display"), "display.exposureEv");
         if (!std::isfinite(result.display.exposureEv) ||

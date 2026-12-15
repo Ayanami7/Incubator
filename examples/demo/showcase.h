@@ -37,7 +37,6 @@ namespace Incubator::Demo
             initialCamera_ = built.scene->camera();
             app.setScene(std::move(built.scene));
             app.clearColor() = built.clearColor;
-            app.shadowSettings().enabled = true;
             orbit_.synchronize(initialCamera_);
         }
 
@@ -83,13 +82,16 @@ namespace Incubator::Demo
                     ImGui::SetTooltip("Right drag: orbit. Middle drag: pan. Wheel: zoom.");
                 if (ImGui::CollapsingHeader("Lighting"))
                     App::lightingControls(app.scene());
-                ImGui::Checkbox("Shadows", &app.shadowSettings().enabled);
+                auto shadows = app.scene().shadows();
+                bool shadowChanged = ImGui::Checkbox("Shadows", &shadows.enabled);
                 if (ImGui::CollapsingHeader("Shadow bias"))
                 {
                     ImGui::TextWrapped("Receiver depth bias");
                     ImGui::SetNextItemWidth(-1);
-                    ImGui::SliderFloat("##depthBias", &app.shadowSettings().depthBias, 0, 0.01f, "%.4f");
+                    shadowChanged |= ImGui::SliderFloat("##depthBias", &shadows.depthBias, 0, 0.01f, "%.4f");
                 }
+                if (shadowChanged)
+                    app.scene().setShadows(shadows);
             }
             ImGui::End();
         }

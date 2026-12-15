@@ -555,4 +555,39 @@ namespace
         EXPECT_THROW(scene.setLighting(tooMany), Error::Exception);
         EXPECT_EQ(scene.lighting(), customLighting);
     }
+
+    TEST(SceneFrameCpuTest, ExtractSceneFrameOverloadReadsSceneShadowsAndIblEnabled)
+    {
+        Scene::Scene scene;
+        Render::ShadowSettings customShadows;
+        customShadows.enabled = true;
+        customShadows.resolution = 2048u;
+        customShadows.depthBias = 0.004f;
+        customShadows.normalBias = 0.025f;
+        customShadows.spotShadowResolution = 1024u;
+        customShadows.spotShadowDepthBias = 0.003f;
+        customShadows.spotShadowNormalBias = 0.05f;
+        scene.setShadows(customShadows);
+        scene.setIblEnabled(true);
+        const auto id = scene.createEntity();
+
+        const auto enabledFrame = Scene::extractSceneFrame(scene, {320, 240}, true, std::span(&id, 1));
+        ASSERT_TRUE(enabledFrame);
+        ASSERT_TRUE(enabledFrame->shadow.has_value());
+        EXPECT_TRUE(enabledFrame->iblEnabled);
+        EXPECT_EQ(enabledFrame->shadow->resolution, 2048u);
+        EXPECT_FLOAT_EQ(enabledFrame->shadow->depthBias, 0.004f);
+        EXPECT_FLOAT_EQ(enabledFrame->shadow->normalBias, 0.025f);
+        EXPECT_EQ(enabledFrame->spotShadowResolution, 1024u);
+        EXPECT_FLOAT_EQ(enabledFrame->spotShadowDepthBias, 0.003f);
+        EXPECT_FLOAT_EQ(enabledFrame->spotShadowNormalBias, 0.05f);
+
+        customShadows.enabled = false;
+        scene.setShadows(customShadows);
+        scene.setIblEnabled(false);
+        const auto disabledFrame = Scene::extractSceneFrame(scene, {320, 240}, true);
+        ASSERT_TRUE(disabledFrame);
+        EXPECT_FALSE(disabledFrame->shadow.has_value());
+        EXPECT_FALSE(disabledFrame->iblEnabled);
+    }
 }  // namespace

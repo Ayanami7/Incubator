@@ -43,12 +43,15 @@ namespace Incubator::Editor
 
         bool sameSnapshotState(const std::vector<Scene::Entity>& beforeEntities, const Render::Lighting& beforeLighting,
                                const Render::DisplaySettings& beforeDisplay,
-                               std::string_view beforeEnvironmentPath,
+                               const Render::ShadowSettings& beforeShadows, bool beforeIblEnabled,
+                               bool beforeFxaaEnabled, std::string_view beforeEnvironmentPath,
                                const std::array<float, 4>& beforeClearColor, const Scene::Scene& scene,
                                const std::array<float, 4>& clearColor)
         {
             if (!(beforeLighting == scene.lighting()) || !(beforeDisplay == scene.display()) ||
-                beforeEnvironmentPath != scene.environmentPath() || beforeClearColor != clearColor)
+                !(beforeShadows == scene.shadows()) || beforeIblEnabled != scene.iblEnabled() ||
+                beforeFxaaEnabled != scene.fxaaEnabled() || beforeEnvironmentPath != scene.environmentPath() ||
+                beforeClearColor != clearColor)
                 return false;
             const auto entities = scene.entities();
             if (beforeEntities.size() != entities.size())
@@ -67,8 +70,16 @@ namespace Incubator::Editor
                                                                         uint64_t revision) const
     {
         const auto entities = scene.entities();
-        return {std::vector<Scene::Entity>(entities.begin(), entities.end()), scene.lighting(), scene.display(),
-                scene.environmentPath(), clearColor, selection_, revision};
+        return {std::vector<Scene::Entity>(entities.begin(), entities.end()),
+                scene.lighting(),
+                scene.display(),
+                scene.shadows(),
+                scene.iblEnabled(),
+                scene.fxaaEnabled(),
+                scene.environmentPath(),
+                clearColor,
+                selection_,
+                revision};
     }
 
     void EditorOperations::pushUndoSnapshot(HistorySnapshot before)
@@ -92,6 +103,9 @@ namespace Incubator::Editor
         scene.restoreEntities(snapshot.entities);
         scene.setLighting(snapshot.lighting);
         scene.setDisplay(snapshot.display);
+        scene.setShadows(snapshot.shadows);
+        scene.setIblEnabled(snapshot.iblEnabled);
+        scene.setFxaaEnabled(snapshot.fxaaEnabled);
         scene.setEnvironmentPath(snapshot.environmentPath);
         clearColor = snapshot.clearColor;
         selection.pruneMissing(scene);
@@ -112,8 +126,8 @@ namespace Incubator::Editor
             return false;
         auto before = std::move(*transaction_);
         transaction_.reset();
-        if (sameSnapshotState(before.entities, before.lighting, before.display, before.environmentPath,
-                              before.clearColor, scene, clearColor))
+        if (sameSnapshotState(before.entities, before.lighting, before.display, before.shadows, before.iblEnabled,
+                              before.fxaaEnabled, before.environmentPath, before.clearColor, scene, clearColor))
             return false;
         pushUndoSnapshot(std::move(before));
         return true;
@@ -494,6 +508,9 @@ namespace Incubator::Editor
         scene.clear();
         scene.setLighting(defaults.lighting);
         scene.setDisplay(defaults.display);
+        scene.setShadows(defaults.shadows);
+        scene.setIblEnabled(defaults.iblEnabled);
+        scene.setFxaaEnabled(defaults.fxaaEnabled);
         scene.setEnvironmentPath({});
         clearColor = defaults.clearColor;
         resetDocumentHistory({});
@@ -539,6 +556,52 @@ namespace Incubator::Editor
         }
         auto before = captureSnapshot(scene, clearColor, currentRevision_);
         scene.setDisplay(display);
+        pushUndoSnapshot(std::move(before));
+        return true;
+    }
+
+    bool EditorOperations::setShadows(Scene::Scene& scene, const std::array<float, 4>& clearColor,
+                                      Render::ShadowSettings shadows)
+    {
+        if (scene.shadows() == shadows)
+            return true;
+        if (transaction_)
+        {
+            scene.setShadows(shadows);
+            return true;
+        }
+        auto before = captureSnapshot(scene, clearColor, currentRevision_);
+        scene.setShadows(shadows);
+        pushUndoSnapshot(std::move(before));
+        return true;
+    }
+
+    bool EditorOperations::setIblEnabled(Scene::Scene& scene, const std::array<float, 4>& clearColor, bool enabled)
+    {
+        if (scene.iblEnabled() == enabled)
+            return true;
+        if (transaction_)
+        {
+            scene.setIblEnabled(enabled);
+            return true;
+        }
+        auto before = captureSnapshot(scene, clearColor, currentRevision_);
+        scene.setIblEnabled(enabled);
+        pushUndoSnapshot(std::move(before));
+        return true;
+    }
+
+    bool EditorOperations::setFxaaEnabled(Scene::Scene& scene, const std::array<float, 4>& clearColor, bool enabled)
+    {
+        if (scene.fxaaEnabled() == enabled)
+            return true;
+        if (transaction_)
+        {
+            scene.setFxaaEnabled(enabled);
+            return true;
+        }
+        auto before = captureSnapshot(scene, clearColor, currentRevision_);
+        scene.setFxaaEnabled(enabled);
         pushUndoSnapshot(std::move(before));
         return true;
     }

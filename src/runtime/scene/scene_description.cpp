@@ -77,7 +77,7 @@ namespace Incubator::Scene
             }
             return true;
         };
-        return lighting.valid() && display.valid() && std::ranges::all_of(entities, validEntity) &&
+        return lighting.valid() && display.valid() && shadows.valid() && std::ranges::all_of(entities, validEntity) &&
                std::ranges::all_of(clearColor,
                                    [](float value) { return std::isfinite(value) && value >= 0.0f && value <= 1.0f; }) &&
                !findInvalidParentHierarchy(entities).has_value();
@@ -89,6 +89,9 @@ namespace Incubator::Scene
         result.camera = scene.camera();
         result.lighting = scene.lighting();
         result.display = scene.display();
+        result.shadows = scene.shadows();
+        result.iblEnabled = scene.iblEnabled();
+        result.fxaaEnabled = scene.fxaaEnabled();
         result.environmentPath = scene.environmentPath();
         result.clearColor = clearColor;
         if (!result.valid())

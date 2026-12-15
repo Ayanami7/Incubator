@@ -670,4 +670,58 @@ namespace
         for (const auto id : created)
             EXPECT_EQ(scene.find(id), nullptr);
     }
+
+    TEST(SceneTest, RenderSettingsValidationPreservesPreviousValuesAndSurvivesClear)
+    {
+        using namespace Incubator;
+        Scene scene;
+        EXPECT_EQ(scene.shadows(), Incubator::Scene::defaultSceneShadows());
+        EXPECT_FALSE(scene.iblEnabled());
+        EXPECT_FALSE(scene.fxaaEnabled());
+
+        Render::ShadowSettings custom;
+        custom.enabled = false;
+        custom.center = {1.0f, 2.0f, 3.0f};
+        custom.halfExtent = {12.0f, 8.0f};
+        custom.nearPlane = 0.2f;
+        custom.farPlane = 45.0f;
+        custom.depthBias = 0.002f;
+        custom.resolution = 2048u;
+        custom.normalBias = 0.015f;
+        custom.fitToBounds = true;
+        custom.cascadeCount = 3u;
+        custom.cascadeSplitLambda = 0.75f;
+        custom.maxDistance = 90.0f;
+        custom.cascadeBlendRatio = 0.2f;
+        custom.spotShadowResolution = 1024u;
+        custom.spotShadowDepthBias = 0.003f;
+        custom.spotShadowNormalBias = 0.04f;
+        scene.setShadows(custom);
+        scene.setIblEnabled(true);
+        scene.setFxaaEnabled(true);
+        EXPECT_EQ(scene.shadows(), custom);
+        EXPECT_TRUE(scene.iblEnabled());
+        EXPECT_TRUE(scene.fxaaEnabled());
+
+        for (const auto& invalid : {
+                 [] { Render::ShadowSettings s; s.resolution = 1000u; return s; }(),
+                 [] { Render::ShadowSettings s; s.resolution = 256u; return s; }(),
+                 [] { Render::ShadowSettings s; s.spotShadowResolution = 4096u; return s; }(),
+                 [] { Render::ShadowSettings s; s.cascadeCount = 5u; return s; }(),
+                 [] { Render::ShadowSettings s; s.nearPlane = 10.0f; s.farPlane = 5.0f; return s; }(),
+                 [] { Render::ShadowSettings s; s.depthBias = -0.001f; return s; }(),
+                 [] { Render::ShadowSettings s; s.spotShadowNormalBias = -0.01f; return s; }(),
+             })
+        {
+            EXPECT_FALSE(invalid.valid());
+            EXPECT_THROW(scene.setShadows(invalid), Error::Exception);
+            EXPECT_EQ(scene.shadows(), custom);
+        }
+
+        scene.createEntity({}, Transform{}, true, "Prop");
+        scene.clear();
+        EXPECT_EQ(scene.shadows(), custom);
+        EXPECT_TRUE(scene.iblEnabled());
+        EXPECT_TRUE(scene.fxaaEnabled());
+    }
 }  // namespace

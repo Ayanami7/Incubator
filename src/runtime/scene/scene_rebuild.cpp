@@ -40,6 +40,9 @@ namespace Incubator::Scene
         scene->setCamera(description.camera);
         scene->setLighting(description.lighting);
         scene->setDisplay(description.display);
+        scene->setShadows(description.shadows);
+        scene->setIblEnabled(description.iblEnabled);
+        scene->setFxaaEnabled(description.fxaaEnabled);
         scene->setEnvironmentPath(description.environmentPath);
         std::vector<EntityId> createdIds;
         createdIds.reserve(description.entities.size());

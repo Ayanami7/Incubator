@@ -20,35 +20,10 @@ namespace Incubator::Render
 
         glm::dvec3 validateAndNormalizeLightDirection(const ShadowSettings& settings, const glm::vec3& direction)
         {
+            validateShadowSettings(settings);
             for (int axis = 0; axis < 3; ++axis)
-                if (!std::isfinite(settings.center[axis]) || !std::isfinite(direction[axis]))
+                if (!std::isfinite(direction[axis]))
                     throw Error::Exception(Error::Code::CONFIG, "Shadow center and light direction must be finite");
-            for (int axis = 0; axis < 2; ++axis)
-                if (!std::isfinite(settings.halfExtent[axis]) || settings.halfExtent[axis] <= 0.0f)
-                    throw Error::Exception(Error::Code::CONFIG, "Shadow half extents must be finite and positive");
-            if (!std::isfinite(settings.nearPlane) || !std::isfinite(settings.farPlane) || settings.nearPlane <= 0.0f ||
-                settings.farPlane <= settings.nearPlane)
-                throw Error::Exception(Error::Code::CONFIG, "Shadow depth range requires finite 0 < near < far");
-            if (!std::isfinite(settings.depthBias) || settings.depthBias < 0.0f)
-                throw Error::Exception(Error::Code::CONFIG,
-                                       "Shadow receiver depth bias must be finite and nonnegative");
-            if (!std::isfinite(settings.normalBias) || settings.normalBias < 0.0f)
-                throw Error::Exception(Error::Code::CONFIG,
-                                       "Shadow receiver normal bias must be finite and nonnegative");
-            if (!std::has_single_bit(settings.resolution) || settings.resolution < 512u || settings.resolution > 4096u)
-                throw Error::Exception(Error::Code::CONFIG,
-                                       "Shadow resolution must be a power of two in [512, 4096]");
-            if (settings.cascadeCount == 0u || settings.cascadeCount > MAX_SHADOW_CASCADES)
-                throw Error::Exception(Error::Code::CONFIG,
-                                       "Shadow cascadeCount must be in [1, MAX_SHADOW_CASCADES]");
-            if (!std::isfinite(settings.cascadeSplitLambda) || settings.cascadeSplitLambda < 0.0f ||
-                settings.cascadeSplitLambda > 1.0f)
-                throw Error::Exception(Error::Code::CONFIG,
-                                       "Shadow cascadeSplitLambda must be finite in [0, 1]");
-            if (!std::isfinite(settings.maxDistance) || settings.maxDistance <= 0.0f)
-                throw Error::Exception(Error::Code::CONFIG, "Shadow maxDistance must be finite and positive");
-            if (!(settings.cascadeBlendRatio >= 0.0f && settings.cascadeBlendRatio <= 0.5f))
-                throw Error::Exception(Error::Code::CONFIG, "Shadow cascadeBlendRatio must be finite in [0, 0.5]");
 
             const double length = std::hypot(double(direction.x), double(direction.y), double(direction.z));
             if (length == 0.0)
@@ -297,6 +272,57 @@ namespace Incubator::Render
         }
         frame.viewProjection = frame.cascadeViewProjections[0];
         return frame;
+    }
+
+    const char* invalidShadowSettingsReason(const ShadowSettings& settings) noexcept
+    {
+        for (int axis = 0; axis < 3; ++axis)
+        {
+            if (!std::isfinite(settings.center[axis]))
+                return "Shadow center and light direction must be finite";
+        }
+        for (int axis = 0; axis < 2; ++axis)
+        {
+            if (!std::isfinite(settings.halfExtent[axis]) || settings.halfExtent[axis] <= 0.0f)
+                return "Shadow half extents must be finite and positive";
+        }
+        if (!std::isfinite(settings.nearPlane) || !std::isfinite(settings.farPlane) || settings.nearPlane <= 0.0f ||
+            settings.farPlane <= settings.nearPlane)
+            return "Shadow depth range requires finite 0 < near < far";
+        if (!std::isfinite(settings.depthBias) || settings.depthBias < 0.0f)
+            return "Shadow receiver depth bias must be finite and nonnegative";
+        if (!std::isfinite(settings.normalBias) || settings.normalBias < 0.0f)
+            return "Shadow receiver normal bias must be finite and nonnegative";
+        if (!std::has_single_bit(settings.resolution) || settings.resolution < 512u || settings.resolution > 4096u)
+            return "Shadow resolution must be a power of two in [512, 4096]";
+        if (settings.cascadeCount == 0u || settings.cascadeCount > MAX_SHADOW_CASCADES)
+            return "Shadow cascadeCount must be in [1, MAX_SHADOW_CASCADES]";
+        if (!std::isfinite(settings.cascadeSplitLambda) || settings.cascadeSplitLambda < 0.0f ||
+            settings.cascadeSplitLambda > 1.0f)
+            return "Shadow cascadeSplitLambda must be finite in [0, 1]";
+        if (!std::isfinite(settings.maxDistance) || settings.maxDistance <= 0.0f)
+            return "Shadow maxDistance must be finite and positive";
+        if (!(settings.cascadeBlendRatio >= 0.0f && settings.cascadeBlendRatio <= 0.5f))
+            return "Shadow cascadeBlendRatio must be finite in [0, 0.5]";
+        if (!std::has_single_bit(settings.spotShadowResolution) || settings.spotShadowResolution < 256u ||
+            settings.spotShadowResolution > 2048u)
+            return "Spot shadow resolution must be a power of two in [256, 2048]";
+        if (!std::isfinite(settings.spotShadowDepthBias) || settings.spotShadowDepthBias < 0.0f)
+            return "Spot shadow depth bias must be finite and nonnegative";
+        if (!std::isfinite(settings.spotShadowNormalBias) || settings.spotShadowNormalBias < 0.0f)
+            return "Spot shadow normal bias must be finite and nonnegative";
+        return nullptr;
+    }
+
+    void validateShadowSettings(const ShadowSettings& settings)
+    {
+        if (const char* reason = invalidShadowSettingsReason(settings))
+            throw Error::Exception(Error::Code::CONFIG, reason);
+    }
+
+    bool ShadowSettings::valid() const noexcept
+    {
+        return invalidShadowSettingsReason(*this) == nullptr;
     }
 
     bool isSpotShadowCaster(const LocalLight& light) noexcept
