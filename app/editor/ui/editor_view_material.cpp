@@ -192,6 +192,7 @@ namespace Incubator::Editor
                     currentOverride ? currentOverride->roughness : slot.sourceDesc.roughness,
                     currentOverride ? currentOverride->metallicMode : slot.sourceDesc.metallicMode,
                     currentOverride ? currentOverride->metallic : slot.sourceDesc.metallic,
+                    currentOverride ? currentOverride->doubleSided : std::nullopt,
                 };
 
                 ImGui::SeparatorText("Base color");
@@ -227,6 +228,11 @@ namespace Incubator::Editor
                     ImGui::SliderFloat("##mat-metallic", &edited.metallic, 0.0f, 1.0f, "%.3f", ImGuiSliderFlags_AlwaysClamp);
                 const bool metallicActive = ImGui::IsItemActive() && windowFocused;
 
+                ImGui::SeparatorText("Surface");
+                rowLabel("Double-sided");
+                bool doubleSided = edited.doubleSided.value_or(slot.sourceDesc.doubleSided);
+                const bool doubleSidedChanged = ImGui::Checkbox("##mat-double-sided", &doubleSided);
+
                 const bool matWidgetActive = colorActive || roughnessActive || metallicActive;
                 if (matWidgetActive && controller_.activePanelTransaction() != PanelTransactionKind::Material)
                     controller_.beginPanelTransaction(app, PanelTransactionKind::Material);
@@ -237,12 +243,14 @@ namespace Incubator::Editor
                 if (!matWidgetActive && controller_.activePanelTransaction() == PanelTransactionKind::Material)
                     controller_.commitPanelTransactions(app);
 
-                if (roughnessModeChanged || metallicModeChanged)
+                if (roughnessModeChanged || metallicModeChanged || doubleSidedChanged)
                 {
                     edited.roughnessMode = roughnessModeIdx == 1 ? Render::MaterialParameterMode::FixedValue
                                                                  : Render::MaterialParameterMode::TextureFactor;
                     edited.metallicMode = metallicModeIdx == 1 ? Render::MaterialParameterMode::FixedValue
                                                                : Render::MaterialParameterMode::TextureFactor;
+                    if (doubleSidedChanged)
+                        edited.doubleSided = doubleSided;
                     controller_.setMaterialOverride(app, edited);
                 }
 

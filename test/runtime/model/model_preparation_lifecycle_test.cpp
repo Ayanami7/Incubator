@@ -442,6 +442,15 @@ namespace
             EXPECT_EQ(desc.roughnessMode, MaterialParameterMode::FixedValue);
             EXPECT_EQ(desc.metallicMode, MaterialParameterMode::TextureFactor);
 
+            // 显式传入 doubleSided 时覆盖源槽位设置，其余继承属性保持不变。
+            const auto singleSided = Model::prepareMaterialOverride(
+                renderer, *model, slot.sourceMaterialIndex, {0.75f, 0.5f, 0.25f}, MaterialParameterMode::FixedValue,
+                0.25f, MaterialParameterMode::TextureFactor, 0.75f, false);
+            const auto singleSidedDesc = Detail::RendererReviewAccess::materialDescription(singleSided->material);
+            EXPECT_FALSE(singleSidedDesc.doubleSided);
+            EXPECT_EQ(singleSidedDesc.alphaMode, Render::AlphaMode::Mask);
+            EXPECT_FLOAT_EQ(singleSidedDesc.alphaCutoff, 0.625f);
+
             auto bad = desc;
             bad.alphaMode = static_cast<Render::AlphaMode>(99);
             EXPECT_THROW(renderer.createMaterial(bad), Error::Exception);

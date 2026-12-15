@@ -131,7 +131,8 @@
           "roughnessMode": "fixed",
           "roughness": 0.94,
           "metallicMode": "fixed",
-          "metallic": 0.0
+          "metallic": 0.0,
+          "doubleSided": true
         }
       ]
     }

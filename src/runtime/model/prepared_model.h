@@ -55,7 +55,8 @@ namespace Incubator
         std::shared_ptr<const PreparedMaterialOverride> prepareMaterialOverride(
             Render::Renderer& renderer, const PreparedModel& model, uint32_t sourceMaterialIndex,
             const std::array<float, 3>& color, Render::MaterialParameterMode roughnessMode, float roughness,
-            Render::MaterialParameterMode metallicMode, float metallic);
+            Render::MaterialParameterMode metallicMode, float metallic,
+            std::optional<bool> doubleSided = std::nullopt);
 
         /// @brief 模型加载或重载失败，保留模型上下文与原始原因。
         class LoadError final : public Error::Exception

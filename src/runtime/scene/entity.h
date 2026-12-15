@@ -4,6 +4,7 @@
 #include <cmath>
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -29,6 +30,7 @@ namespace Incubator::Scene
         float roughness = 1.0f;
         Render::MaterialParameterMode metallicMode = Render::MaterialParameterMode::TextureFactor;
         float metallic = 0.0f;
+        std::optional<bool> doubleSided;  ///< 可选的双面渲染覆盖；为空时保留源材质设置。
 
         bool operator==(const MaterialOverride&) const = default;
 

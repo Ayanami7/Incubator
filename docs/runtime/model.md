@@ -140,10 +140,11 @@ std::shared_ptr<const PreparedMaterialOverride> prepareMaterialOverride(
     uint32_t sourceMaterialIndex,
     const std::array<float, 3>& color,
     Render::MaterialParameterMode roughnessMode, float roughness,
-    Render::MaterialParameterMode metallicMode,  float metallic);
+    Render::MaterialParameterMode metallicMode,  float metallic,
+    std::optional<bool> doubleSided = std::nullopt);
 ```
 
-- **继承规则**：覆盖材质复用原槽位的基色/法线/金属粗糙度/自发光贴图与采样器，并完整继承源槽位的透明度模式、`alphaCutoff`、`baseAlpha`、`doubleSided` 与自发光属性。
+- **继承规则**：覆盖材质复用原槽位的基色/法线/金属粗糙度/自发光贴图与采样器，并完整继承源槽位的透明度模式、`alphaCutoff`、`baseAlpha` 与自发光属性；`doubleSided` 未指定时继承源槽位设置，显式传入时覆盖之。
 - **适用约束**：目标槽位必须存在且非源 `unlit`、且处于 `ShadingMode::Pbr` 模式；否则抛出 `Error::Exception(RENDER)`。
 
 ---

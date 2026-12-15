@@ -527,6 +527,7 @@ namespace
             0.125f,
             Render::MaterialParameterMode::FixedValue,
             0.95f,
+            true,
         });
         d.entities[0].materialOverrides.push_back({
             2u,
@@ -541,7 +542,19 @@ namespace
         EXPECT_NE(json12.find("\"version\": 1"), std::string::npos);
         EXPECT_NE(json12.find("\"minorVersion\": 2"), std::string::npos);
         EXPECT_NE(json12.find("\"materialOverrides\""), std::string::npos);
-        compare(d, Scene::decodeScene(json12));
+        EXPECT_NE(json12.find("\"doubleSided\": true"), std::string::npos);
+        const auto decoded12 = Scene::decodeScene(json12);
+        compare(d, decoded12);
+        EXPECT_EQ(decoded12.entities[0].materialOverrides[0].doubleSided, std::optional<bool>(true));
+        EXPECT_EQ(decoded12.entities[0].materialOverrides[1].doubleSided, std::nullopt);
+        {
+            std::string badDoubleSided = json12;
+            const auto dsPos = badDoubleSided.find("\"doubleSided\": true");
+            ASSERT_NE(dsPos, std::string::npos);
+            badDoubleSided.replace(dsPos, std::string_view("\"doubleSided\": true").size(),
+                                   "\"doubleSided\": \"yes\"");
+            EXPECT_THROW((void)Scene::decodeScene(badDoubleSided), Error::Exception);
+        }
 
         // 1.2 文件中无 materialOverrides 字段的实体也应默认无覆盖。
         {

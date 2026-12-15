@@ -289,7 +289,7 @@ namespace Incubator::Editor
                 compiled = Model::prepareMaterialOverride(
                     *renderer_, *entity->model, overrideValue.materialSlot, overrideValue.color,
                     overrideValue.roughnessMode, overrideValue.roughness, overrideValue.metallicMode,
-                    overrideValue.metallic);
+                    overrideValue.metallic, overrideValue.doubleSided);
             }
             if (transaction_)
                 return scene.setMaterialOverride(entity->id, overrideValue, std::move(compiled));
@@ -709,7 +709,8 @@ namespace Incubator::Editor
             {
                 overrideResolver = [this](const Model::PreparedModel& model, const Scene::MaterialOverride& ov) {
                     return Model::prepareMaterialOverride(*renderer_, model, ov.materialSlot, ov.color,
-                                                          ov.roughnessMode, ov.roughness, ov.metallicMode, ov.metallic);
+                                                          ov.roughnessMode, ov.roughness, ov.metallicMode, ov.metallic,
+                                                          ov.doubleSided);
                 };
             }
             auto rebuilt = Scene::rebuildScene(
@@ -793,7 +794,8 @@ namespace Incubator::Editor
                             {
                                 auto compiled = Model::prepareMaterialOverride(
                                     *renderer_, *variant->current, value.materialSlot, value.color,
-                                    value.roughnessMode, value.roughness, value.metallicMode, value.metallic);
+                                    value.roughnessMode, value.roughness, value.metallicMode, value.metallic,
+                                    value.doubleSided);
                                 replacement.overrides.push_back({value, std::move(compiled)});
                             }
                             catch (const Error::Exception& error)

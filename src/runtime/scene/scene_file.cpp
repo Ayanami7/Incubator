@@ -296,6 +296,11 @@ namespace Incubator::Scene
                                                                                          : "textureFactor");
                     key(w, "metallic");
                     w.Double(ov.metallic);
+                    if (ov.doubleSided.has_value())
+                    {
+                        key(w, "doubleSided");
+                        w.Bool(*ov.doubleSided);
+                    }
                     w.EndObject();
                 }
                 w.EndArray();
@@ -551,6 +556,12 @@ namespace Incubator::Scene
                             {{"textureFactor", Render::MaterialParameterMode::TextureFactor},
                              {"fixed", Render::MaterialParameterMode::FixedValue}});
                         ov.metallic = number(member(ovObj, "metallic", kp), kp + ".metallic");
+                        if (const auto dsIt = ovObj.FindMember("doubleSided"); dsIt != ovObj.MemberEnd())
+                        {
+                            if (!dsIt->value.IsBool())
+                                fail(kp + ".doubleSided", "expected boolean");
+                            ov.doubleSided = dsIt->value.GetBool();
+                        }
                         if (!ov.valid())
                             fail(kp, "material override values must be finite in [0, 1]");
                         const bool dup = std::ranges::any_of(item.materialOverrides, [&](const MaterialOverride& prev) {

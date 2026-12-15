@@ -38,7 +38,7 @@ namespace Incubator::Demo
                 [&app](const Model::PreparedModel& model, const Scene::MaterialOverride& ov) {
                     return Model::prepareMaterialOverride(app.renderer(), model, ov.materialSlot, ov.color,
                                                           ov.roughnessMode, ov.roughness, ov.metallicMode,
-                                                          ov.metallic);
+                                                          ov.metallic, ov.doubleSided);
                 });
             initialCamera_ = built.scene->camera();
             app.setScene(std::move(built.scene));

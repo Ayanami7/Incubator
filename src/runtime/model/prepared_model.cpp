@@ -312,7 +312,7 @@ namespace Incubator::Model
     std::shared_ptr<const PreparedMaterialOverride> prepareMaterialOverride(
         Render::Renderer& renderer, const PreparedModel& model, uint32_t sourceMaterialIndex,
         const std::array<float, 3>& color, Render::MaterialParameterMode roughnessMode, float roughness,
-        Render::MaterialParameterMode metallicMode, float metallic)
+        Render::MaterialParameterMode metallicMode, float metallic, std::optional<bool> doubleSided)
     {
         const auto* slot = model.findMaterialSlot(sourceMaterialIndex);
         if (!slot)
@@ -329,6 +329,8 @@ namespace Incubator::Model
         desc.roughness = roughness;
         desc.metallicMode = metallicMode;
         desc.metallic = metallic;
+        if (doubleSided.has_value())
+            desc.doubleSided = *doubleSided;
         auto resources = renderer.createResources();
         auto material = renderer.createMaterial(resources, desc);
         return std::make_shared<PreparedMaterialOverride>(PreparedMaterialOverride{std::move(resources), std::move(material)});
