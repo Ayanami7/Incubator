@@ -574,6 +574,7 @@ static LRESULT CALLBACK windowProc(HWND hWnd, UINT uMsg,
                 _glfwPollMonitorsWin32();
                 break;
 
+#ifndef INCUBATOR_GLFW_DISABLE_WIN32_JOYSTICKS
             case WM_DEVICECHANGE:
             {
                 if (wParam == DBT_DEVICEARRIVAL)
@@ -591,6 +592,7 @@ static LRESULT CALLBACK windowProc(HWND hWnd, UINT uMsg,
 
                 break;
             }
+#endif // INCUBATOR_GLFW_DISABLE_WIN32_JOYSTICKS
         }
 
         return DefWindowProcW(hWnd, uMsg, wParam, lParam);

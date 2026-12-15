@@ -105,6 +105,7 @@ static GLFWbool loadLibraries(void)
     _glfw.win32.user32.GetSystemMetricsForDpi_ = (PFN_GetSystemMetricsForDpi)
         GetProcAddress(_glfw.win32.user32.instance, "GetSystemMetricsForDpi");
 
+#ifndef INCUBATOR_GLFW_DISABLE_WIN32_JOYSTICKS
     _glfw.win32.dinput8.instance = LoadLibraryA("dinput8.dll");
     if (_glfw.win32.dinput8.instance)
     {
@@ -138,6 +139,7 @@ static GLFWbool loadLibraries(void)
             }
         }
     }
+#endif // INCUBATOR_GLFW_DISABLE_WIN32_JOYSTICKS
 
     _glfw.win32.dwmapi.instance = LoadLibraryA("dwmapi.dll");
     if (_glfw.win32.dwmapi.instance)
@@ -175,11 +177,13 @@ static GLFWbool loadLibraries(void)
 //
 static void freeLibraries(void)
 {
+#ifndef INCUBATOR_GLFW_DISABLE_WIN32_JOYSTICKS
     if (_glfw.win32.xinput.instance)
         FreeLibrary(_glfw.win32.xinput.instance);
 
     if (_glfw.win32.dinput8.instance)
         FreeLibrary(_glfw.win32.dinput8.instance);
+#endif // INCUBATOR_GLFW_DISABLE_WIN32_JOYSTICKS
 
     if (_glfw.win32.user32.instance)
         FreeLibrary(_glfw.win32.user32.instance);
@@ -359,6 +363,7 @@ static GLFWbool createHelperWindow(void)
     //       process passed along a STARTUPINFO, so clear that with a no-op call
     ShowWindow(_glfw.win32.helperWindowHandle, SW_HIDE);
 
+#ifndef INCUBATOR_GLFW_DISABLE_WIN32_JOYSTICKS
     // Register for HID device notifications
     {
         DEV_BROADCAST_DEVICEINTERFACE_W dbi;
@@ -372,6 +377,7 @@ static GLFWbool createHelperWindow(void)
                                         (DEV_BROADCAST_HDR*) &dbi,
                                         DEVICE_NOTIFY_WINDOW_HANDLE);
     }
+#endif // INCUBATOR_GLFW_DISABLE_WIN32_JOYSTICKS
 
     while (PeekMessageW(&msg, _glfw.win32.helperWindowHandle, 0, 0, PM_REMOVE))
     {
@@ -586,7 +592,9 @@ int _glfwPlatformInit(void)
         return GLFW_FALSE;
 
     _glfwInitTimerWin32();
+#ifndef INCUBATOR_GLFW_DISABLE_WIN32_JOYSTICKS
     _glfwInitJoysticksWin32();
+#endif
 
     _glfwPollMonitorsWin32();
     return GLFW_TRUE;
@@ -614,7 +622,9 @@ void _glfwPlatformTerminate(void)
     _glfwTerminateEGL();
     _glfwTerminateOSMesa();
 
+#ifndef INCUBATOR_GLFW_DISABLE_WIN32_JOYSTICKS
     _glfwTerminateJoysticksWin32();
+#endif
 
     freeLibraries();
 }

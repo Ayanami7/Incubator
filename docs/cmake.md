@@ -121,6 +121,7 @@ cmake --build --preset debug --target Incubator demo
 
 - 注册新第三方库时，在 `3rdparty/CMakeLists.txt` 中统一使用 `if(NOT TARGET ...)` 防止重复定义，并通过 `FOLDER` 属性归入 `3rdparty/<name>`。
 - **Assimp（`3rdparty/assimp/`）**：内置固定 **v6.0.3** 源码（其上游脚本内部版本自报 6.0.2），启用 glTF / OBJ 导入与自带 `zlibstatic`，关闭导出器、Draco、工具、示例、上游测试、文档与安装，使用动态 CRT（Debug `/MDd`、Release `/MD`），由 `IncubatorRuntime` 私有链接。具体裁剪范围与来源校验见 [Assimp 来源说明](../3rdparty/assimp/SOURCE.md)。
+- **GLFW（`3rdparty/glfw/`）**：内置固定 **v3.3.8** 源码并静态链接。`3rdparty/CMakeLists.txt` 默认启用 `INCUBATOR_GLFW_DISABLE_WIN32_JOYSTICKS=ON`，在 `win32_init.c` 与 `win32_window.c` 中跳过 Win32 DirectInput/XInput 枚举与 HID 设备变更通知，避免无手柄需求的编辑器/展示程序被系统异常 USB/音频线控 HID 驱动阻塞建窗；未来如需手柄支持可在 CMake 中将其关闭并改用非阻塞枚举方案。
 
 ---
 

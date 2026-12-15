@@ -70,7 +70,12 @@ if(NOT TARGET glfw)
     option(GLFW_BUILD_EXAMPLES "" OFF)
     option(GLFW_BUILD_TESTS "" OFF)
     option(GLFW_BUILD_DOCS "" OFF)
+    # 跳过 Win32 DirectInput/XInput 同步 HID 探测，避免无手柄场景下被异常外设或音频线控驱动阻塞建窗
+    option(INCUBATOR_GLFW_DISABLE_WIN32_JOYSTICKS "Skip Win32 DirectInput/XInput joystick probing in GLFW" ON)
     add_subdirectory(glfw)
+    if(WIN32 AND INCUBATOR_GLFW_DISABLE_WIN32_JOYSTICKS)
+        target_compile_definitions(glfw PRIVATE INCUBATOR_GLFW_DISABLE_WIN32_JOYSTICKS)
+    endif()
     set_target_properties(glfw PROPERTIES FOLDER ${THIRD_PARTY_FOLDER}/glfw)
 endif()
 
