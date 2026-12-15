@@ -113,10 +113,23 @@ namespace
         EXPECT_EQ(controller.fileAction(), Editor::FileAction::None);
         EXPECT_EQ(controller.pendingAction(), Editor::PendingAction::None);
 
-        // 保存到沙盒文件后完成挂起动作（Clear）。
+        // 保存到沙盒文件后完成挂起动作（Clear），并将工作目录切到临时目录隔离最近记录写入。
+        const auto prevCwd = fs::current_path();
         const auto tempRoot = fs::temp_directory_path() / "incubator_editor_controller_guard_test";
         fs::remove_all(tempRoot);
         fs::create_directories(tempRoot);
+        struct CwdGuard
+        {
+            fs::path prev;
+            fs::path temp;
+            ~CwdGuard()
+            {
+                std::error_code ec;
+                fs::current_path(prev, ec);
+                fs::remove_all(temp, ec);
+            }
+        } guard{prevCwd, tempRoot};
+        fs::current_path(tempRoot);
         auto fileIO = FileIO::createPlatformFileIO();
         const auto savedPath = (tempRoot / "saved_scene.json").string();
         EXPECT_TRUE(controller.requestClear(scene, clearColor));
@@ -135,7 +148,6 @@ namespace
         EXPECT_EQ(controller.pendingAction(), Editor::PendingAction::Exit);
         EXPECT_TRUE(controller.discardPendingAction(scene, clearColor));
         EXPECT_TRUE(controller.exitRequested());
-        fs::remove_all(tempRoot);
     }
 
     TEST(EditorControllerTest, PanelTransactionsSwitchCleanlyAndCancelOnFocusLoss)

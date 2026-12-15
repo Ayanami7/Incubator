@@ -384,7 +384,7 @@ namespace
         }
 
         auto io = Fio::createPlatformFileIO();
-        const auto scenes = Utils::Utf8::toFsPath(TEST_APP_DIR) / "assets/scenes";
+        const auto scenes = Utils::Utf8::toFsPath(RUNTIME_TEST_ASSET_DIR) / "scenes";
         for (const char* name : {"mixed.json", "shadows.json"})
         {
             const auto path = scenes / name;

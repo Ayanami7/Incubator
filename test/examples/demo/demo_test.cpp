@@ -28,7 +28,7 @@ namespace
                 previous_ / "review/demo-showcase" / ::testing::UnitTest::GetInstance()->current_test_info()->name();
             fs::remove_all(sandbox);
             fs::create_directories(sandbox);
-            fs::copy(Utils::Utf8::toFsPath(TEST_APP_DIR) / "assets", sandbox / "assets",
+            fs::copy(Utils::Utf8::toFsPath(RUNTIME_TEST_ASSET_DIR), sandbox / "assets",
                      fs::copy_options::recursive);
             fs::current_path(sandbox);
             auto& manager = Resource::ResourceManager::instance();
@@ -70,7 +70,7 @@ namespace
     {
         Demo::DemoApp app(options());
         auto showcase = std::make_shared<Demo::Showcase>();
-        auto callbacks = Demo::makeCallbacks();
+        auto callbacks = Demo::makeCallbacks("assets/scenes/shadows.json");
         callbacks.initialize = [showcase](auto& session) { showcase->initialize(session); };
         callbacks.layout = [showcase](auto& session) { showcase->layout(session); };
         callbacks.input = [showcase](auto& session, auto extent, const auto& input) {
@@ -131,7 +131,7 @@ namespace
             editorLayout << "editor layout sentinel";
         }
         Demo::DemoApp app(options(true));
-        auto callbacks = Demo::makeCallbacks();
+        auto callbacks = Demo::makeCallbacks("assets/scenes/shadows.json");
         int updates = 0;
         callbacks.update = [&](auto& session, const auto&) {
             auto* window = static_cast<GLFWwindow*>(session.window().getNativeHandle());

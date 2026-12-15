@@ -236,14 +236,15 @@ namespace Incubator::Test
         void copyShowcaseModels()
         {
             copyMinimalObj();
+            const auto fixtureRoot = Utils::Utf8::toFsPath(RUNTIME_TEST_ASSET_DIR);
             for (const char* dir : {"avocado", "utah_teapot", "ground"})
-                fs::copy(appDir_ / "assets/models" / dir, sandbox_ / "assets/models" / dir,
+                fs::copy(fixtureRoot / "models" / dir, sandbox_ / "assets/models" / dir,
                          fs::copy_options::recursive | fs::copy_options::overwrite_existing);
-            fs::copy(appDir_ / "assets/ibl", sandbox_ / "assets/ibl",
+            fs::copy(fixtureRoot / "ibl", sandbox_ / "assets/ibl",
                      fs::copy_options::recursive | fs::copy_options::overwrite_existing);
             fs::create_directories(sandbox_ / "assets/scenes");
             for (const char* file : {"mixed.json", "shadows.json", "pbr-showcase.json", "lighting-showcase.json"})
-                fs::copy_file(appDir_ / "assets/scenes" / file, sandbox_ / "assets/scenes" / file,
+                fs::copy_file(fixtureRoot / "scenes" / file, sandbox_ / "assets/scenes" / file,
                               fs::copy_options::overwrite_existing);
         }
         App::SessionOptions options(bool visible = false, int width = 640, int height = 480)

@@ -285,7 +285,7 @@ namespace Incubator::Test
         void copyShowcaseModels()
         {
             for (const char* directory : {"utah_teapot", "avocado"})
-                fs::copy(Utils::Utf8::toFsPath(TEST_APP_DIR) / "assets/models" / directory,
+                fs::copy(Utils::Utf8::toFsPath(RUNTIME_TEST_ASSET_DIR) / "models" / directory,
                          sandbox_ / "assets/models" / directory,
                          fs::copy_options::recursive | fs::copy_options::overwrite_existing);
         }

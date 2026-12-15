@@ -1,15 +1,12 @@
 # 在隔离运行目录中顺序执行 editor_scene_restart 双进程持久化与层级恢复验证，并在结束前清理临时副本。
-if(NOT DEFINED EXE OR NOT DEFINED BUILD_DIR OR NOT DEFINED RUN_DIR)
-    message(FATAL_ERROR "EXE, BUILD_DIR and RUN_DIR must be defined")
+if(NOT DEFINED EXE OR NOT DEFINED BUILD_DIR OR NOT DEFINED FIXTURE_ASSET_DIR)
+    message(FATAL_ERROR "EXE, BUILD_DIR and FIXTURE_ASSET_DIR must be defined")
 endif()
 
 set(WORKDIR "${BUILD_DIR}/review/scene-restart-ctest")
 file(REMOVE_RECURSE "${WORKDIR}")
 file(MAKE_DIRECTORY "${WORKDIR}")
-file(COPY "${RUN_DIR}/assets" DESTINATION "${WORKDIR}")
-if(EXISTS "${RUN_DIR}/incubator.json")
-    file(COPY "${RUN_DIR}/incubator.json" DESTINATION "${WORKDIR}")
-endif()
+file(COPY "${FIXTURE_ASSET_DIR}" DESTINATION "${WORKDIR}")
 
 function(_run_restart_step mode scene_file)
     execute_process(

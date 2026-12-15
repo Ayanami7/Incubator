@@ -166,7 +166,7 @@ namespace Incubator::Test
     {
         constexpr auto path = "drop/tint.hdr";
         fs::create_directories("assets/drop");
-        fs::copy(appDir_ / "assets/ibl", "assets/ibl", fs::copy_options::recursive);
+        fs::copy(Utils::Utf8::toFsPath(RUNTIME_TEST_ASSET_DIR) / "ibl", "assets/ibl", fs::copy_options::recursive);
         const auto bytes = makeHdrFixture({192, 0, 0, 128}, {192, 0, 0, 128});
         std::ofstream("assets/drop/tint.hdr", std::ios::binary)
             .write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));

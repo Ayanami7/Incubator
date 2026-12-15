@@ -28,7 +28,7 @@ add_executable(editor_test
 target_link_libraries(editor_test PRIVATE GTest::gtest_main IncubatorEditorSupport vulkan)
 target_include_directories(editor_test PRIVATE "${CMAKE_SOURCE_DIR}" "${CMAKE_SOURCE_DIR}/test")
 target_compile_definitions(editor_test PRIVATE RUNTIME_TEST_ASSET_DIR="${TEST_FIXTURE_ASSET_DIR}")
-add_dependencies(editor_test test_fixtures test_shaders incubator_assets editor_resources)
+add_dependencies(editor_test test_fixtures test_shaders editor_resources)
 set_target_properties(editor_test PROPERTIES FOLDER "UnitTest/app/editor")
 gtest_discover_tests(editor_test WORKING_DIRECTORY "${CMAKE_BINARY_DIR}" PROPERTIES RUN_SERIAL TRUE TIMEOUT 120 LABELS "gpu\\;editor")
 
@@ -47,14 +47,14 @@ gtest_discover_tests(editor_showcase_test
 add_executable(editor_scene_restart scene_restart_test.cpp)
 target_link_libraries(editor_scene_restart PRIVATE IncubatorEditorSupport vulkan)
 target_include_directories(editor_scene_restart PRIVATE "${CMAKE_SOURCE_DIR}")
-add_dependencies(editor_scene_restart incubator_assets)
+add_dependencies(editor_scene_restart test_fixtures test_shaders)
 set_target_properties(editor_scene_restart PROPERTIES FOLDER "UnitTest/app/editor")
 add_test(
     NAME EditorSceneRestart.PersistenceAndHierarchy
     COMMAND "${CMAKE_COMMAND}"
         "-DEXE=$<TARGET_FILE:editor_scene_restart>"
         "-DBUILD_DIR=${CMAKE_BINARY_DIR}"
-        "-DRUN_DIR=${INCUBATOR_RUN_DIR}"
+        "-DFIXTURE_ASSET_DIR=${TEST_FIXTURE_ASSET_DIR}"
         -P "${CMAKE_CURRENT_SOURCE_DIR}/run_scene_restart.cmake"
 )
 set_tests_properties(EditorSceneRestart.PersistenceAndHierarchy PROPERTIES

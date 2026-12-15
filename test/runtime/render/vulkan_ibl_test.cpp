@@ -30,7 +30,7 @@ namespace
         auto io = FileIO::createPlatformFileIO();
         Resource::AssetSource fixtureSource(*io, std::filesystem::current_path());
         Resource::TextureLoader hdrLoader(fixtureSource);
-        Resource::AssetSource builtAssets(*io, Utils::Utf8::toFsPath(TEST_APP_DIR) / "assets");
+        Resource::AssetSource builtAssets(*io, Utils::Utf8::toFsPath(RUNTIME_TEST_ASSET_DIR));
         Resource::TextureLoader builtLoader(builtAssets);
         const auto lutCpu = builtLoader.load({}, "ibl/studio_brdf_lut.ktx");
         const auto* lut = dynamic_cast<const Resource::FloatTextureResource*>(lutCpu.get());
@@ -141,7 +141,7 @@ namespace
     TEST_F(VulkanIblTest, IblFloatCubemapUploadAndPbrMaterialResponsesUnderValidation)
     {
         const auto buildDir = Utils::Utf8::toFsPath(RUNTIME_TEST_ASSET_DIR).parent_path().parent_path();
-        const auto buildAssetsDir = Utils::Utf8::toFsPath(TEST_APP_DIR) / "assets";
+        const auto buildAssetsDir = Utils::Utf8::toFsPath(RUNTIME_TEST_ASSET_DIR);
         const auto reviewDir = buildDir / "review";
         std::filesystem::create_directories(reviewDir);
 

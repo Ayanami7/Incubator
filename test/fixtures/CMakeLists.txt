@@ -19,6 +19,18 @@ foreach(FONT_FILE IN LISTS INCUBATOR_UI_FONT_FILES)
     list(APPEND TEST_FIXTURE_OUTPUTS "${FONT_OUTPUT}")
 endforeach()
 
+# 复用内置棚拍 IBL 资产，使测试资产根可脱离正式应用运行目录独立加载。
+foreach(IBL_FILE IN ITEMS studio_irradiance.ktx studio_prefiltered.ktx studio_brdf_lut.ktx SOURCE.md)
+    set(IBL_OUTPUT "${TEST_FIXTURE_ASSET_DIR}/ibl/${IBL_FILE}")
+    add_custom_command(OUTPUT "${IBL_OUTPUT}"
+        COMMAND "${CMAKE_COMMAND}" -E make_directory "${TEST_FIXTURE_ASSET_DIR}/ibl"
+        COMMAND "${CMAKE_COMMAND}" -E copy_if_different "${ASSETS_DIR}/ibl/${IBL_FILE}" "${IBL_OUTPUT}"
+        DEPENDS "${ASSETS_DIR}/ibl/${IBL_FILE}"
+        COMMENT "部署测试 IBL 资产 ${IBL_FILE}"
+        VERBATIM)
+    list(APPEND TEST_FIXTURE_OUTPUTS "${IBL_OUTPUT}")
+endforeach()
+
 # 场景夹具部署到独立场景目录，与模型/纹理资产目录分离。
 foreach(SCENE_FILE IN ITEMS serialization.json invalid-camera.json)
     set(SCENE_SOURCE "${CMAKE_CURRENT_SOURCE_DIR}/scenes/${SCENE_FILE}")
@@ -30,6 +42,19 @@ foreach(SCENE_FILE IN ITEMS serialization.json invalid-camera.json)
         COMMENT "部署场景测试夹具 ${SCENE_FILE}"
         VERBATIM)
     list(APPEND TEST_FIXTURE_OUTPUTS "${SCENE_OUTPUT}")
+endforeach()
+
+# 四个技术展示场景部署到测试资产根 scenes/，与独立序列化场景区分。
+foreach(ASSET_SCENE_FILE IN ITEMS mixed.json shadows.json pbr-showcase.json lighting-showcase.json)
+    set(ASSET_SCENE_SOURCE "${CMAKE_CURRENT_SOURCE_DIR}/assets/scenes/${ASSET_SCENE_FILE}")
+    set(ASSET_SCENE_OUTPUT "${TEST_FIXTURE_ASSET_DIR}/scenes/${ASSET_SCENE_FILE}")
+    add_custom_command(OUTPUT "${ASSET_SCENE_OUTPUT}"
+        COMMAND "${CMAKE_COMMAND}" -E make_directory "${TEST_FIXTURE_ASSET_DIR}/scenes"
+        COMMAND "${CMAKE_COMMAND}" -E copy_if_different "${ASSET_SCENE_SOURCE}" "${ASSET_SCENE_OUTPUT}"
+        DEPENDS "${ASSET_SCENE_SOURCE}"
+        COMMENT "部署技术场景夹具 ${ASSET_SCENE_FILE}"
+        VERBATIM)
+    list(APPEND TEST_FIXTURE_OUTPUTS "${ASSET_SCENE_OUTPUT}")
 endforeach()
 
 # 模型测试夹具保留内部相对路径。
@@ -44,7 +69,15 @@ foreach(MODEL_FILE IN ITEMS
     normals/folded.obj
     normals/source.obj
     shadows/caster.obj
-    shadows/receiver.obj)
+    shadows/receiver.obj
+    avocado/glTF/Avocado.gltf
+    avocado/glTF/Avocado.bin
+    avocado/glTF/Avocado_baseColor.png
+    avocado/glTF/Avocado_normal.png
+    avocado/glTF/Avocado_roughnessMetallic.png
+    utah_teapot/utah_teapot.obj
+    ground/ground.obj
+    ground/ground.mtl)
     set(MODEL_SOURCE "${CMAKE_CURRENT_SOURCE_DIR}/assets/models/${MODEL_FILE}")
     set(MODEL_OUTPUT "${TEST_FIXTURE_ASSET_DIR}/models/${MODEL_FILE}")
     get_filename_component(MODEL_OUTPUT_DIRECTORY "${MODEL_OUTPUT}" DIRECTORY)
@@ -57,21 +90,6 @@ foreach(MODEL_FILE IN ITEMS
         VERBATIM
     )
     list(APPEND TEST_FIXTURE_OUTPUTS "${MODEL_OUTPUT}")
-endforeach()
-
-# 过渡期保留 Avocado 模型副本，供相关加载和渲染测试读取。
-foreach(AVOCADO_FILE IN ITEMS Avocado.gltf Avocado.bin Avocado_baseColor.png Avocado_normal.png Avocado_roughnessMetallic.png)
-    set(AVOCADO_SOURCE "${ASSETS_DIR}/models/avocado/glTF/${AVOCADO_FILE}")
-    set(AVOCADO_OUTPUT "${TEST_FIXTURE_ASSET_DIR}/models/avocado/glTF/${AVOCADO_FILE}")
-    add_custom_command(
-        OUTPUT "${AVOCADO_OUTPUT}"
-        COMMAND "${CMAKE_COMMAND}" -E make_directory "${TEST_FIXTURE_ASSET_DIR}/models/avocado/glTF"
-        COMMAND "${CMAKE_COMMAND}" -E copy_if_different "${AVOCADO_SOURCE}" "${AVOCADO_OUTPUT}"
-        DEPENDS "${AVOCADO_SOURCE}"
-        COMMENT "部署 Avocado 模型资产 ${AVOCADO_FILE}"
-        VERBATIM
-    )
-    list(APPEND TEST_FIXTURE_OUTPUTS "${AVOCADO_OUTPUT}")
 endforeach()
 
 # 部署精确纹理样本。
