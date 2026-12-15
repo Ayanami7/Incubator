@@ -7,8 +7,12 @@
 #include <fstream>
 #include <sstream>
 
+#include "app/common/startup_config.h"
 #include "examples/demo/showcase.h"
 #include "runtime/core/log/logger.h"
+#ifdef _WIN32
+#include <cstdlib>
+#endif
 #include "runtime/core/utils/utf8.h"
 #include "runtime/resource/resource_manager.h"
 #include "runtime/resource/resource_registry.h"
@@ -71,7 +75,7 @@ namespace
         Demo::DemoApp app(options());
         auto showcase = std::make_shared<Demo::Showcase>();
         auto callbacks = Demo::makeCallbacks("assets/scenes/shadows.json");
-        callbacks.initialize = [showcase](auto& session) { showcase->initialize(session); };
+        callbacks.initialize = [showcase](auto& session) { showcase->initialize(session, "assets/scenes/shadows.json"); };
         callbacks.layout = [showcase](auto& session) { showcase->layout(session); };
         callbacks.input = [showcase](auto& session, auto extent, const auto& input) {
             showcase->input(session, extent, input);
@@ -126,6 +130,19 @@ namespace
 
     TEST_F(DemoShowcaseTest, ViewportRestoresAfterMinimizeAndDoesNotWriteEditorLayout)
     {
+        fs::path realUserConfig;
+#ifdef _WIN32
+        if (const wchar_t* localAppData = _wgetenv(L"LOCALAPPDATA"))
+            realUserConfig = fs::path(localAppData) / "Incubator";
+#endif
+        std::error_code ec;
+        const fs::path realLayout = realUserConfig / "layout.ini";
+        const fs::path realRecent = realUserConfig / "recent.txt";
+        const bool hadRealLayout = !realUserConfig.empty() && fs::exists(realLayout, ec);
+        const bool hadRealRecent = !realUserConfig.empty() && fs::exists(realRecent, ec);
+        const auto layoutTime = hadRealLayout ? std::optional(fs::last_write_time(realLayout, ec)) : std::nullopt;
+        const auto recentTime = hadRealRecent ? std::optional(fs::last_write_time(realRecent, ec)) : std::nullopt;
+
         {
             std::ofstream editorLayout("incubator-editor-layout.ini");
             editorLayout << "editor layout sentinel";
@@ -162,6 +179,16 @@ namespace
         std::string saved;
         std::getline(input, saved);
         EXPECT_EQ(saved, "editor layout sentinel");
+        EXPECT_FALSE(fs::exists("incubator-editor-recent.txt"));
+        if (!realUserConfig.empty())
+        {
+            EXPECT_EQ(fs::exists(realLayout, ec), hadRealLayout);
+            EXPECT_EQ(fs::exists(realRecent, ec), hadRealRecent);
+            if (hadRealLayout && layoutTime)
+                EXPECT_EQ(fs::last_write_time(realLayout, ec), *layoutTime);
+            if (hadRealRecent && recentTime)
+                EXPECT_EQ(fs::last_write_time(realRecent, ec), *recentTime);
+        }
     }
 
     TEST_F(DemoShowcaseTest, FailedInitializationAndCallbackExceptionCloseOwnedSession)

@@ -237,10 +237,11 @@ namespace Incubator::Editor
         {
             const bool escape = ImGui::IsKeyPressed(ImGuiKey_Escape, false);
             const auto file = controller_.scenePath();
+            const std::string displayFile = controller_.displayScenePath(file);
             if (guard)
             {
                 ImGui::TextUnformatted("Save changes before continuing?");
-                ImGui::TextWrapped("%s", file.empty() ? "(unsaved)" : std::string(file).c_str());
+                ImGui::TextWrapped("%s", displayFile.empty() ? "(unsaved)" : displayFile.c_str());
                 ImGui::Separator();
                 if (ImGui::Button("Cancel") || escape)
                     open = false;
@@ -254,7 +255,7 @@ namespace Incubator::Editor
             else
             {
                 const bool opening = requested == DocumentDialog::Open;
-                ImGui::TextWrapped("Current file: %s", file.empty() ? "(unsaved)" : std::string(file).c_str());
+                ImGui::TextWrapped("Current file: %s", displayFile.empty() ? "(unsaved)" : displayFile.c_str());
                 ImGui::Spacing();
                 ImGui::AlignTextToFramePadding();
                 ImGui::TextUnformatted("Scene files");

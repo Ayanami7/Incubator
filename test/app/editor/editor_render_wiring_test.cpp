@@ -14,7 +14,7 @@ namespace
     TEST_F(EditorRenderWiringTest, ShadowPreviewUsesCurrentFrameAndSurvivesFilesAndWindowRecovery)
     {
         copyShowcaseModels();
-        Editor::EditorApp session(options(true, 1920, 1080));
+        Editor::EditorApp session(options(true, 1920, 1080), userConfigDir());
         auto editor = std::make_shared<Editor::EditorView>();
         Render::SceneOutput previous;
         std::array<std::shared_ptr<const Model::PreparedModel>, 3> models;
@@ -133,7 +133,7 @@ namespace
                                    "assets/models/shadows/receiver.obj",
                                    std::filesystem::copy_options::overwrite_existing);
         {
-            Editor::EditorApp session(options(false, 1280, 800));
+            Editor::EditorApp session(options(false, 1280, 800), userConfigDir());
             Editor::EditorView editor;
             int step = -1, frame = 0;
             bool done = false;
@@ -339,7 +339,7 @@ namespace
     {
         copyShowcaseModels();
         {
-            Editor::EditorApp session(options(false, 1280, 800));
+            Editor::EditorApp session(options(false, 1280, 800), userConfigDir());
             Editor::EditorView editor;
             Scene::EntityId targetId{};
             Render::FrameExtent baseExtent{};
@@ -510,7 +510,7 @@ namespace
     {
         copyShowcaseModels();
         {
-            Editor::EditorApp session(options(false, 1024, 768));
+            Editor::EditorApp session(options(false, 1024, 768), userConfigDir());
             Editor::EditorView editor;
             int frame = 0;
             bool enabled = false;
@@ -558,7 +558,7 @@ namespace
     {
         copyShowcaseModels();
         {
-            Editor::EditorApp session(options(false, 1024, 768));
+            Editor::EditorApp session(options(false, 1024, 768), userConfigDir());
             Editor::EditorView editor;
             int frames = 0;
             bool done = false;
@@ -602,7 +602,7 @@ namespace
     {
         copyShowcaseModels();
         {
-            Editor::EditorApp session(options(false, 1280, 800));
+            Editor::EditorApp session(options(false, 1280, 800), userConfigDir());
             Editor::EditorView editor;
             int frame = 0;
             int step = 0;
@@ -698,7 +698,7 @@ namespace
     {
         copyShowcaseModels();
         {
-            Editor::EditorApp session(options(false, 1280, 800));
+            Editor::EditorApp session(options(false, 1280, 800), userConfigDir());
             Editor::EditorView editor;
             int step = 0;
             bool done = false;
@@ -830,7 +830,7 @@ namespace
     {
         copyShowcaseModels();
         {
-            Editor::EditorApp session(options(false, 1280, 720));
+            Editor::EditorApp session(options(false, 1280, 720), userConfigDir());
             Editor::EditorView editor;
             int frame = 0;
             int step = 0;

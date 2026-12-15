@@ -181,6 +181,50 @@ namespace Incubator::Editor
     void EditorController::refreshSceneFiles(FileIO::FileIO& fileIO)
     {
         sceneFiles_.clear();
+        if (projectRoot_)
+        {
+            const std::filesystem::path scenesRoot = (*projectRoot_ / "scenes").lexically_normal();
+            try
+            {
+                if (!fileIO.directoryExists(scenesRoot))
+                    return;
+                std::vector<std::filesystem::path> pendingDirs{scenesRoot};
+                while (!pendingDirs.empty())
+                {
+                    const auto currentDir = std::move(pendingDirs.back());
+                    pendingDirs.pop_back();
+                    for (const auto& entry : fileIO.listDirectory(currentDir))
+                    {
+                        if (!Utils::Utf8::isValid(entry.name))
+                            continue;
+                        const auto entryPath = currentDir / Utils::Utf8::toFsPath(entry.name);
+                        if (entry.directory)
+                        {
+                            pendingDirs.push_back(entryPath);
+                            continue;
+                        }
+                        std::string ext = Utils::Utf8::toUtf8String(entryPath.extension());
+                        std::transform(ext.begin(), ext.end(), ext.begin(),
+                                       [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+                        if (ext != ".json")
+                            continue;
+                        const auto rel = entryPath.lexically_relative(*projectRoot_);
+                        if (rel.empty() || *rel.begin() == "..")
+                            continue;
+                        std::string normalized = Utils::Utf8::toUtf8String(rel);
+                        std::replace(normalized.begin(), normalized.end(), '\\', '/');
+                        sceneFiles_.push_back(std::move(normalized));
+                    }
+                }
+            }
+            catch (...)
+            {
+                // 静默容错：目录不存在或枚举失败时不改写 operations_.message() / messageError()。
+            }
+            std::sort(sceneFiles_.begin(), sceneFiles_.end());
+            sceneFiles_.erase(std::unique(sceneFiles_.begin(), sceneFiles_.end()), sceneFiles_.end());
+            return;
+        }
         std::vector<std::string> scanDirs;
         scanDirs.emplace_back("assets/scenes");
         if (!operations_.currentFile().empty() && Utils::Utf8::isValid(operations_.currentFile()))

@@ -80,7 +80,7 @@ namespace Incubator::Test
         const auto fixtures = Utils::Utf8::toFsPath(RUNTIME_TEST_ASSET_DIR);
         fs::copy_file(fixtures / "models/embedded_textures.glb", "assets/drop/model.glb");
         fs::copy_file(fixtures / "textures/reference_rgba.png", "assets/drop/albedo.png");
-        Editor::EditorApp session(options(false, 1600, 1000));
+        Editor::EditorApp session(options(false, 1600, 1000), userConfigDir());
         Editor::EditorView editor;
         AssetMouseDrag drag(static_cast<GLFWwindow*>(session.window().getNativeHandle()));
         int frame = 0;
@@ -170,7 +170,7 @@ namespace Incubator::Test
         const auto bytes = makeHdrFixture({192, 0, 0, 128}, {192, 0, 0, 128});
         std::ofstream("assets/drop/tint.hdr", std::ios::binary)
             .write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
-        Editor::EditorApp session(options(false, 1600, 1000));
+        Editor::EditorApp session(options(false, 1600, 1000), userConfigDir());
         Editor::EditorView editor;
         AssetMouseDrag drag(static_cast<GLFWwindow*>(session.window().getNativeHandle()));
         int frame = 0;

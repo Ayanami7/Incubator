@@ -2,8 +2,11 @@
 
 #include <gtest/gtest.h>
 
+#include <chrono>
 #include <filesystem>
 #include <fstream>
+#include <span>
+#include <vector>
 
 #include "runtime/core/error/error.h"
 #include "runtime/core/utils/utf8.h"
@@ -100,5 +103,120 @@ namespace
         EXPECT_THROW(App::readStartupConfig(*io, Utils::Utf8::toUtf8String(directory)), Error::Exception);
         EXPECT_EQ(fs::current_path(), cwd);
         fs::remove(path);
+    }
+
+    TEST(StartupConfigTest, ParsesProjectAndSceneLaunchArgsWithUtf8AndRelativePaths)
+    {
+        namespace fs = std::filesystem;
+        const fs::path root =
+            fs::temp_directory_path() /
+            ("incubator-launch-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+        fs::remove_all(root);
+
+        const fs::path launchCwd = root / Utils::Utf8::toFsPath("启动 目录");
+        const fs::path projSingle = launchCwd / Utils::Utf8::toFsPath("项目 单场景");
+        const fs::path projMulti = root / Utils::Utf8::toFsPath("项目 多场景");
+        fs::create_directories(projSingle / "scenes");
+        fs::create_directories(projSingle / "assets");
+        fs::create_directories(projMulti / "scenes" / "nested");
+        fs::create_directories(projMulti / "assets");
+
+        {
+            std::ofstream out(projSingle / "scenes" / Utils::Utf8::toFsPath("主场景.json"));
+            out << "{}";
+        }
+        {
+            std::ofstream out1(projMulti / "scenes" / "a.json");
+            std::ofstream out2(projMulti / "scenes" / "nested" / Utils::Utf8::toFsPath("中文.json"));
+            std::ofstream ignore(projMulti / "scenes" / "notes.txt");
+            out1 << "{}";
+            out2 << "{}";
+            ignore << "ignored";
+        }
+
+        // 无参数保持 Default 模式。
+        const auto emptyTarget = App::parseEditorLaunchArgs({}, launchCwd);
+        EXPECT_EQ(emptyTarget.mode, App::EditorLaunchMode::Default);
+        EXPECT_TRUE(emptyTarget.projectRoot.empty());
+        EXPECT_TRUE(emptyTarget.scenePath.empty());
+
+        // 相对 --project 解析带中文/空格且单场景直接选中，即使末尾带斜杠。
+        const std::vector<std::string_view> singleArgs = {"--project", "项目 单场景/"};
+        const auto singleTarget = App::parseEditorLaunchArgs(singleArgs, launchCwd);
+        EXPECT_EQ(singleTarget.mode, App::EditorLaunchMode::Project);
+        EXPECT_EQ(Utils::Utf8::toFsPath(singleTarget.projectRoot), projSingle.lexically_normal());
+        EXPECT_EQ(Utils::Utf8::toFsPath(singleTarget.scenePath),
+                  (projSingle / "scenes" / Utils::Utf8::toFsPath("主场景.json")).lexically_normal());
+        ASSERT_EQ(singleTarget.projectScenes.size(), 1u);
+
+        // --project 多场景时不直接选中场景，列出全部 .json 供选择器使用。
+        const std::string multiRel = Utils::Utf8::toUtf8String(fs::path("..") / Utils::Utf8::toFsPath("项目 多场景"));
+        const std::vector<std::string_view> multiArgs = {"--project", multiRel};
+        const auto multiTarget = App::parseEditorLaunchArgs(multiArgs, launchCwd);
+        EXPECT_EQ(multiTarget.mode, App::EditorLaunchMode::Project);
+        EXPECT_EQ(Utils::Utf8::toFsPath(multiTarget.projectRoot), projMulti.lexically_normal());
+        EXPECT_TRUE(multiTarget.scenePath.empty());
+        EXPECT_EQ(multiTarget.projectScenes.size(), 2u);
+
+        // --scene=<file> 位于子目录 scenes/nested/ 下时也能推导出正确项目根目录。
+        const std::string nestedSceneArg =
+            "--scene=" + Utils::Utf8::toUtf8String(projMulti / "scenes" / "nested" / Utils::Utf8::toFsPath("中文.json"));
+        const std::vector<std::string_view> sceneArgs = {nestedSceneArg};
+        const auto sceneTarget = App::parseEditorLaunchArgs(sceneArgs, launchCwd);
+        EXPECT_EQ(sceneTarget.mode, App::EditorLaunchMode::Scene);
+        EXPECT_EQ(Utils::Utf8::toFsPath(sceneTarget.projectRoot), projMulti.lexically_normal());
+        EXPECT_EQ(Utils::Utf8::toFsPath(sceneTarget.scenePath),
+                  (projMulti / "scenes" / "nested" / Utils::Utf8::toFsPath("中文.json")).lexically_normal());
+
+        fs::remove_all(root);
+    }
+
+    TEST(StartupConfigTest, RejectsInvalidAndConflictingLaunchArgs)
+    {
+        namespace fs = std::filesystem;
+        const fs::path root =
+            fs::temp_directory_path() /
+            ("incubator-launch-bad-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+        fs::remove_all(root);
+        fs::create_directories(root / "valid_proj" / "scenes");
+        fs::create_directories(root / "not_a_project");
+        fs::create_directories(root / "loose_dir");
+        fs::create_directories(root / "legacy_assets" / "assets" / "scenes");
+        {
+            std::ofstream s1(root / "valid_proj" / "scenes" / "ok.json");
+            std::ofstream s2(root / "loose_dir" / "loose.json");
+            std::ofstream s3(root / "valid_proj" / "scenes" / "not_json.txt");
+            std::ofstream s4(root / "legacy_assets" / "assets" / "scenes" / "flat.json");
+            s1 << "{}";
+            s2 << "{}";
+            s3 << "{}";
+            s4 << "{}";
+        }
+
+        const std::vector<std::vector<std::string_view>> badCases = {
+            {"--project"},
+            {"--scene"},
+            {"--project="},
+            {"--scene", ""},
+            {"--unknown"},
+            {"positional.json"},
+            {"--project", "valid_proj", "--project", "valid_proj"},
+            {"--scene", "valid_proj/scenes/ok.json", "--scene", "valid_proj/scenes/ok.json"},
+            {"--project", "valid_proj", "--scene", "valid_proj/scenes/ok.json"},
+            {"--project", "missing_dir"},
+            {"--project", "valid_proj/scenes/ok.json"},
+            {"--project", "not_a_project"},
+            {"--scene", "valid_proj/scenes/missing.json"},
+            {"--scene", "valid_proj/scenes/not_json.txt"},
+            {"--scene", "loose_dir/loose.json"},
+            {"--scene", "legacy_assets/assets/scenes/flat.json"},
+        };
+
+        for (const auto& args : badCases)
+        {
+            EXPECT_THROW(App::parseEditorLaunchArgs(args, root), Error::Exception);
+        }
+
+        fs::remove_all(root);
     }
 }  // namespace

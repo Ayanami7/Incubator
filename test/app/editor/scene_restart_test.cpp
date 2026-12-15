@@ -60,7 +60,7 @@ int main(int argc, char** argv)
         options.window.width = 1280;
         options.window.height = 800;
         options.validation = Incubator::Render::RendererValidationMode::Required;
-        Incubator::Editor::EditorApp app(options);
+        Incubator::Editor::EditorApp app(options, std::filesystem::current_path() / "user-config");
         Incubator::Editor::EditorView editor;
         Incubator::Scene::EntityId tea{};
         int frame = 0;

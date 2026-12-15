@@ -108,6 +108,18 @@ namespace Incubator::Editor
     class EditorController
     {
     public:
+        /// @brief 绑定当前编辑会话所属的项目根目录（场景位于 `<project>/scenes/`，资产位于 `<project>/assets/`）。
+        void setProjectRoot(const std::filesystem::path& projectRoot);
+        /// @brief 解除项目根目录绑定，恢复为无显式项目约束的过渡/沙盒模式。
+        void clearProjectRoot() noexcept;
+        /// @brief 获取当前绑定的项目根目录；未绑定时返回 std::nullopt。
+        const std::optional<std::filesystem::path>& projectRoot() const noexcept
+        {
+            return projectRoot_;
+        }
+        /// @brief 将物理或项目路径转换为适合在当前会话界面显示的场景路径（项目内显示相对路径）。
+        std::string displayScenePath(std::string_view path) const;
+
         /// @brief 初始化控制器关联的渲染器并在指定场景路径非空时加载初始场景。
         void initialize(EditorApp& app, std::string_view path);
 
@@ -294,6 +306,15 @@ namespace Incubator::Editor
             return sceneFiles_;
         }
 
+        /// @brief 配置最近场景持久化文件路径（默认为空，不向工作目录写文件）。
+        void setRecentStoragePath(std::string storagePath);
+        const std::string& recentStoragePath() const noexcept
+        {
+            return recentStoragePath_;
+        }
+        /// @brief 配置引擎内置模板目录根，用于将模板打开操作排除出最近记录。
+        void setTemplateRoot(std::filesystem::path templateRoot);
+
         /// @brief 记录最近打开或保存的场景路径（去重并置顶，最多保留 8 条）。
         void recordRecentScene(std::string_view path);
         /// @brief 返回最近打开/保存的场景路径列表（按最近优先排序）。
@@ -301,12 +322,14 @@ namespace Incubator::Editor
         {
             return recentScenes_;
         }
-        /// @brief 从独立轻量偏好文件读取最近场景列表；文件不存在或读取失败时静默忽略。
-        void loadRecentScenes(FileIO::FileIO* fileIO,
-                              std::string_view storagePath = "incubator-editor-recent.txt");
-        /// @brief 将最近场景列表保存到独立轻量偏好文件；写入失败时静默忽略。
-        void saveRecentScenes(FileIO::FileIO* fileIO,
-                              std::string_view storagePath = "incubator-editor-recent.txt") const;
+        /// @brief 从已配置的轻量偏好文件读取最近场景列表；路径为空、文件不存在或读取失败时静默忽略。
+        void loadRecentScenes(FileIO::FileIO* fileIO);
+        /// @brief 从指定轻量偏好文件读取最近场景列表；文件不存在或读取失败时静默忽略。
+        void loadRecentScenes(FileIO::FileIO* fileIO, std::string_view storagePath);
+        /// @brief 将最近场景列表保存到已配置偏好文件；写入失败时提示且不阻断当前编辑。
+        bool saveRecentScenes(FileIO::FileIO* fileIO);
+        /// @brief 将最近场景列表保存到指定偏好文件；写入失败时返回 false。
+        bool saveRecentScenes(FileIO::FileIO* fileIO, std::string_view storagePath) const;
         /// @brief 打开指定场景路径；有未保存修改时先进入确认流程。
         void requestOpenPath(EditorApp& app, std::string_view path);
 
@@ -518,6 +541,12 @@ namespace Incubator::Editor
         bool exitRequested_ = false;
         EditorOperations operations_;
         bool browseDirectory(std::string_view path, const Resource::AssetSource* source);
+        std::optional<std::string> resolveScenePath(std::string_view rawPath, bool forSave,
+                                                    std::string& errorMessage) const;
+        void recordAndPersistRecent(std::string_view path, FileIO::FileIO* fileIO);
+        std::optional<std::filesystem::path> projectRoot_;
+        std::filesystem::path templateRoot_;
+        std::string recentStoragePath_;
         std::string assetDirectory_;
         std::string focusedAssetPath_;
         std::vector<Resource::AssetEntry> assetEntries_;

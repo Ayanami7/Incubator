@@ -14,7 +14,7 @@ namespace
     TEST_F(EditorWorkspaceLayoutTest, InspectorTabSwitchCommitsEditsAcrossViewportToolbarAndUndo)
     {
         copyShowcaseModels();
-        Editor::EditorApp session(options(false, 1280, 720));
+        Editor::EditorApp session(options(false, 1280, 720), userConfigDir());
         Editor::EditorView editor;
         Scene::EntityId selected;
         Scene::EntityId other;
@@ -118,7 +118,7 @@ namespace
         float savedRightWidth = 0.0f;
         for (int pass = 0; pass < 2; ++pass)
         {
-            Editor::EditorApp session(options(false, pass ? 1280 : 1920, pass ? 720 : 1080));
+            Editor::EditorApp session(options(false, pass ? 1280 : 1920, pass ? 720 : 1080), userConfigDir());
             auto editor = std::make_shared<Editor::EditorView>();
             int frame = 0;
             session.run({[editor](auto& app) { editor->initialize(app, "assets/scenes/mixed.json"); editor->controller().select(app.scene().entities()[0].id); },
@@ -166,12 +166,14 @@ namespace
                              {
                                  if (!pass)
                                      savedRightWidth = ImGui::FindWindowByName("Properties")->DockNode->Size.x;
-                                 ImGui::SaveIniSettingsToDisk("incubator-editor-layout.ini");
+                                 ASSERT_NE(ImGui::GetIO().IniFilename, nullptr);
+                                 ImGui::SaveIniSettingsToDisk(ImGui::GetIO().IniFilename);
                              }
                              glfwWaitEventsTimeout(0.04);
                          },
                          {}, {}, [editor](auto& app) { editor->layout(app); }});
-            EXPECT_TRUE(fs::exists("incubator-editor-layout.ini"));
+            EXPECT_TRUE(fs::exists(userConfigDir() / "layout.ini"));
+            EXPECT_FALSE(fs::exists("incubator-editor-layout.ini"));
         }
 
         ResourceRegistry::instance().clear();
@@ -187,7 +189,7 @@ namespace
         auto cfg = App::readStartupConfig(*io);
         cfg.options.window.visible = false;
         cfg.options.validation = Render::RendererValidationMode::Required;
-        Editor::EditorApp session(cfg.options, std::move(io));
+        Editor::EditorApp session(cfg.options, std::move(io), userConfigDir());
         session.run({[&](auto& app) {
                          Editor::EditorView editor;
                          editor.initialize(app, cfg.startupScene);
@@ -215,7 +217,7 @@ namespace
     TEST_F(EditorWorkspaceLayoutTest, DetachingPanelsSizesFloatingWindowsOnceAndKeepsGroupedTabs)
     {
         copyShowcaseModels();
-        Editor::EditorApp session(options(false, 1920, 1080));
+        Editor::EditorApp session(options(false, 1920, 1080), userConfigDir());
         Editor::EditorView editor;
         int frame = 0;
         session.run({[&](auto& app) { editor.initialize(app, "assets/scenes/mixed.json"); },
@@ -262,7 +264,7 @@ namespace
     TEST_F(EditorWorkspaceLayoutTest, NarrowDockedViewportFitsToolbarAndKeepsDisplayActionsReachable)
     {
         copyShowcaseModels();
-        Editor::EditorApp session(options(false, 1280, 720));
+        Editor::EditorApp session(options(false, 1280, 720), userConfigDir());
         Editor::EditorView editor;
         constexpr std::array actions{"Rotate (E)", "World (X)###gizmo-space", "Snap off###toolbar-snap",
                                      "Grid", "Selection bounds", "Shadow bounds", "Wireframe"};
@@ -345,7 +347,7 @@ namespace
         copyShowcaseModels();
         for (int i = 10; i < 42; ++i)
             std::ofstream(fs::path("assets/models/avocado/gltf") / (std::to_string(i) + "-fixture.txt"));
-        Editor::EditorApp session(options(false, 1280, 720));
+        Editor::EditorApp session(options(false, 1280, 720), userConfigDir());
         Editor::EditorView editor;
         std::string sourcePath;
         int step = 0;
@@ -421,7 +423,7 @@ namespace
     TEST_F(EditorWorkspaceLayoutTest, ViewMenuClosesAndRestoresDockedBottomPanels)
     {
         copyShowcaseModels();
-        Editor::EditorApp session(options(false, 1280, 720));
+        Editor::EditorApp session(options(false, 1280, 720), userConfigDir());
         Editor::EditorView editor;
         constexpr std::array actions{"Assets", "Console", "Assets", "Restore default layout"};
         size_t action = 0;
@@ -473,7 +475,7 @@ namespace
         for (int phase = 0; phase < 3; ++phase)
         {
             auto state = std::make_shared<Lifetime>();
-            Editor::EditorApp session(options(), std::make_unique<TrackedFileIO>(state));
+            Editor::EditorApp session(options(), std::make_unique<TrackedFileIO>(state), userConfigDir());
             auto hold = std::make_shared<CallbackHold>(state);
             int updates = 0, uis = 0;
             Editor::Callbacks cb{[&, hold](auto& app) {
@@ -498,7 +500,7 @@ namespace
             auto state = std::make_shared<Lifetime>();
             int updates = 0, uis = 0;
             {
-                Editor::EditorApp session(options(), std::make_unique<TrackedFileIO>(state));
+                Editor::EditorApp session(options(), std::make_unique<TrackedFileIO>(state), userConfigDir());
                 auto m = Model::prepareModel(session.renderer(), GLTF);
                 track(session, m, state);
                 session.scene().createEntity(m);
@@ -516,7 +518,7 @@ namespace
         // 独家边界 #5：窗口最小化 (0x0) 期间持续推进 update(dt) 与逻辑，跳过 ui/layout，恢复新尺寸后重建交换链。
         {
             auto state = std::make_shared<Lifetime>();
-            Editor::EditorApp session(options(true), std::make_unique<TrackedFileIO>(state));
+            Editor::EditorApp session(options(true), std::make_unique<TrackedFileIO>(state), userConfigDir());
             std::vector<Editor::FrameTime> times;
             std::vector<int> uiUpdates;
             int updates = 0, cancellations = 0;
@@ -575,7 +577,7 @@ namespace
     {
         copyShowcaseModels();
         {
-            Editor::EditorApp session(options(false, 1280, 800));
+            Editor::EditorApp session(options(false, 1280, 800), userConfigDir());
             Editor::EditorView editor;
             Scene::EntityId firstId, secondId;
             int step = 0, totalFrames = 0;

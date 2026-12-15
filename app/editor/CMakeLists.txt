@@ -11,6 +11,7 @@ set(EDITOR_HEADERS
     editing/editor_selection.h
     editor_app.h
     editor_resources.h
+    editor_user_data.h
     ui/editor_command_palette.h
     ui/editor_icons.h
     ui/editor_log_buffer.h
@@ -33,6 +34,7 @@ set(EDITOR_SOURCES
     editing/editor_operations.cpp
     editor_app.cpp
     editor_resources.cpp
+    editor_user_data.cpp
     ui/editor_command_palette.cpp
     ui/editor_theme.cpp
     ui/editor_view.cpp
@@ -57,6 +59,9 @@ add_library(IncubatorEditorSupport STATIC
     ${EDITOR_SOURCES}
 )
 target_link_libraries(IncubatorEditorSupport PUBLIC IncubatorAppCommon PRIVATE comdlg32)
+if(WIN32)
+    target_link_libraries(IncubatorEditorSupport PRIVATE ole32 shell32)
+endif()
 target_compile_definitions(IncubatorEditorSupport PRIVATE INCUBATOR_EDITOR_VERSION="${PROJECT_VERSION}")
 set_target_properties(IncubatorEditorSupport PROPERTIES FOLDER "app/editor")
 

@@ -203,6 +203,11 @@ namespace Incubator::Test
             sandbox_ = previous_ / "review/application" / ::testing::UnitTest::GetInstance()->current_test_info()->name();
             fs::remove_all(sandbox_);
             fs::create_directories(sandbox_ / "assets/models");
+            userConfigDir_ = sandbox_ / "user-config";
+            fs::create_directories(userConfigDir_);
+            realUserConfigDir_ = Editor::defaultUserConfigDirectory();
+            snapshotFile(realUserConfigDir_ / "layout.ini", realLayoutExists_, realLayoutWriteTime_);
+            snapshotFile(realUserConfigDir_ / "recent.txt", realRecentExists_, realRecentWriteTime_);
             const auto fixtureRoot = Utils::Utf8::toFsPath(RUNTIME_TEST_ASSET_DIR);
             for (const char* dir : {"shaders", "fonts", "textures"})
                 fs::copy(fixtureRoot / dir, sandbox_ / "assets" / dir, fs::copy_options::recursive);
@@ -225,7 +230,15 @@ namespace Incubator::Test
             ResourceManager::instance().reset();
             ResourceRegistry::instance().clear();
             Log::Registry::reset();
+            EXPECT_FALSE(fs::exists(sandbox_ / "incubator-editor-layout.ini"));
+            EXPECT_FALSE(fs::exists(sandbox_ / "incubator-editor-recent.txt"));
+            verifyFileUnchanged(realUserConfigDir_ / "layout.ini", realLayoutExists_, realLayoutWriteTime_);
+            verifyFileUnchanged(realUserConfigDir_ / "recent.txt", realRecentExists_, realRecentWriteTime_);
             fs::current_path(previous_);
+        }
+        const fs::path& userConfigDir() const noexcept
+        {
+            return userConfigDir_;
         }
         void copyMinimalObj()
         {
@@ -299,8 +312,30 @@ namespace Incubator::Test
                 ++n;
             return n;
         }
+        static void snapshotFile(const fs::path& path, bool& existsOut, std::optional<fs::file_time_type>& timeOut)
+        {
+            std::error_code ec;
+            existsOut = fs::exists(path, ec);
+            if (existsOut && !ec)
+                timeOut = fs::last_write_time(path, ec);
+            else
+                timeOut.reset();
+        }
+        static void verifyFileUnchanged(const fs::path& path, bool existedBefore,
+                                        const std::optional<fs::file_time_type>& timeBefore)
+        {
+            std::error_code ec;
+            const bool existsNow = fs::exists(path, ec);
+            EXPECT_EQ(existsNow, existedBefore) << path.string();
+            if (existsNow && existedBefore && timeBefore)
+                EXPECT_EQ(fs::last_write_time(path, ec), *timeBefore) << path.string();
+        }
         const fs::path appDir_ = Utils::Utf8::toFsPath(TEST_APP_DIR);
-        fs::path previous_, sandbox_;
+        fs::path previous_, sandbox_, userConfigDir_, realUserConfigDir_;
+        bool realLayoutExists_ = false;
+        bool realRecentExists_ = false;
+        std::optional<fs::file_time_type> realLayoutWriteTime_;
+        std::optional<fs::file_time_type> realRecentWriteTime_;
         std::ostringstream renderLog_;
     };
 

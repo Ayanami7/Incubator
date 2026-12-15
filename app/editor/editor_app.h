@@ -7,6 +7,7 @@
 
 #include "app/common/app_session.h"
 #include "app/editor/assets/asset_thumbnail_cache.h"
+#include "app/editor/editor_user_data.h"
 
 namespace Incubator::Editor
 {
@@ -19,7 +20,9 @@ namespace Incubator::Editor
     {
     public:
         explicit EditorApp(App::SessionOptions options = {},
-                           std::unique_ptr<FileIO::FileIO> fileIO = FileIO::createPlatformFileIO());
+                           std::unique_ptr<FileIO::FileIO> fileIO = FileIO::createPlatformFileIO(),
+                           std::optional<std::filesystem::path> userConfigDirectory = std::nullopt);
+        EditorApp(App::SessionOptions options, std::filesystem::path userConfigDirectory);
         ~EditorApp() = default;
         EditorApp(const EditorApp&) = delete;
         EditorApp& operator=(const EditorApp&) = delete;
@@ -60,10 +63,37 @@ namespace Incubator::Editor
         {
             return session_.fileIO();
         }
-        /// @brief 获取当前会话绑定的资产源，借用期截至会话关闭。
+        /// @brief 获取当前会话绑定的项目资产源，借用期截至会话关闭。
         Resource::AssetSource& assetSource()
         {
             return session_.assetSource();
+        }
+        /// @brief 获取当前会话绑定的引擎内置资产源，借用期截至会话关闭。
+        Resource::AssetSource& engineAssetSource()
+        {
+            return session_.engineAssetSource();
+        }
+        /// @brief 获取当前会话的用户个人配置布局和警告状态。
+        const UserConfigLayout& userConfig() const noexcept
+        {
+            return userConfig_;
+        }
+        /// @brief 返回可写时稳定的 `ImGuiIO::IniFilename` 指针（生命周期由 EditorApp 保持长于 ImGuiRenderer）。
+        const char* layoutIniFilename() const noexcept
+        {
+            return (userConfig_.layoutWritable && !userConfig_.layoutIniPath.empty())
+                       ? userConfig_.layoutIniPath.c_str()
+                       : nullptr;
+        }
+        /// @brief 返回可读取初始布局的 ini 文件路径（允许只读存在时仍恢复既有布局）。
+        const std::string& readableLayoutIniPath() const noexcept
+        {
+            return userConfig_.layoutIniPath;
+        }
+        /// @brief 返回用户 `recent.txt` 完整存储路径；未启用或不可写时返回相应路径或空串。
+        const std::string& recentStoragePath() const noexcept
+        {
+            return userConfig_.recentFilePath;
         }
         /// @brief 获取本次编辑会话的 Assets 缩略图缓存。
         AssetThumbnailCache& thumbnails() noexcept
@@ -175,6 +205,8 @@ namespace Incubator::Editor
         }
 
     private:
+        // 注意声明顺序：userConfig_ 须先于 session_ 声明，确保 ImGui 退出写盘期间 layoutIniPath 指针始终有效。
+        UserConfigLayout userConfig_;
         AssetThumbnailCache thumbnails_;
         App::AppSession session_;
     };

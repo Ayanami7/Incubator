@@ -419,7 +419,7 @@ namespace Incubator::Editor
         if (!enter.empty())
             controller_.browseDirectory(enter);
         if (!sceneToOpen.empty())
-            controller_.requestOpenPath(app, "assets/" + sceneToOpen);
+            controller_.requestOpenPath(app, Utils::Utf8::toUtf8String(app.assetSource().resolve(sceneToOpen)));
         ImGui::End();
     }
 }  // namespace Incubator::Editor

@@ -13,7 +13,7 @@ namespace
 
     TEST_F(EditorWorkspaceDocsTest, ReloadUpdatesSharedEntitiesUndoRedoAndRejectsIncompatibleOverrides)
     {
-        Editor::EditorApp session(options());
+        Editor::EditorApp session(options(), userConfigDir());
         session.run({[&](auto& app) {
                          app.requestExit();
                          Scene::Scene scene;
@@ -137,7 +137,7 @@ namespace
         copyShowcaseModels();
         fs::copy("assets/models/minimal_gltf", "assets/models/imported_gltf", fs::copy_options::recursive);
         fs::copy("assets/models/minimal_obj", "assets/models/imported_obj", fs::copy_options::recursive);
-        Editor::EditorApp session(options());
+        Editor::EditorApp session(options(), userConfigDir());
         bool uiVerified = false;
         session.run(
             {[&](auto& app) {
@@ -226,7 +226,7 @@ namespace
         copyShowcaseModels();
         const auto cfg = options(false, 1280, 800);
         {
-            Editor::EditorApp session(cfg);
+            Editor::EditorApp session(cfg, userConfigDir());
             Editor::EditorView editor;
             int frame = 0;
             session.run({[&](auto& app) {
@@ -285,7 +285,7 @@ namespace
             EXPECT_EQ(frame, 13);
         }
         {
-            Editor::EditorApp closeSession(cfg);
+            Editor::EditorApp closeSession(cfg, userConfigDir());
             Editor::EditorView closeEditor;
             int closeFrame = 0;
             bool closeSaved = false;
@@ -321,7 +321,7 @@ namespace
         constexpr auto source = "edited-scene.json";
         constexpr auto target = "assets/scenes/shadows.json";
         Editor::EditorView editor;
-        Editor::EditorApp session(options());
+        Editor::EditorApp session(options(), userConfigDir());
         bool done = false;
         session.run({[&](auto& app) {
                          app.requestExit();
@@ -444,7 +444,7 @@ namespace
         copyShowcaseModels();
         using Review = Render::Detail::RendererReviewAccess;
         auto state = std::make_shared<Lifetime>();
-        Editor::EditorApp session(options(), std::make_unique<TrackedFileIO>(state));
+        Editor::EditorApp session(options(), std::make_unique<TrackedFileIO>(state), userConfigDir());
         auto editor = std::make_shared<Editor::EditorView>();
         int frame = 0;
         Review::ResourceCounts baseline{};
@@ -540,7 +540,7 @@ namespace
             auto destroyed = std::make_shared<bool>(false);
             manager.registerLoader(type, std::make_unique<OriginalLoader>(type, destroyed));
             auto state = std::make_shared<Lifetime>();
-            EXPECT_THROW(Editor::EditorApp(options(), std::make_unique<TrackedFileIO>(state)), Error::Exception);
+            EXPECT_THROW(Editor::EditorApp(options(), std::make_unique<TrackedFileIO>(state), userConfigDir()), Error::Exception);
             EXPECT_TRUE(state->ioDestroyed && !state->routesEmptyAtIoClose && !*destroyed && manager.hasLoader(type));
             EXPECT_FALSE(manager.hasLoader(ResourceType::SHADER) || manager.hasLoader(ResourceType::ENGINE_TEXTURE) ||
                          manager.hasLoader(ResourceType::TEXTURE) || manager.hasLoader(ResourceType::MODEL));
@@ -552,7 +552,7 @@ namespace
         {
             auto state = std::make_shared<Lifetime>();
             auto cfg = options(); cfg.vertexShader = "shaders/missing.vert.spv";
-            EXPECT_THROW(Editor::EditorApp(cfg, std::make_unique<TrackedFileIO>(state)), Error::Exception);
+            EXPECT_THROW(Editor::EditorApp(cfg, std::make_unique<TrackedFileIO>(state), userConfigDir()), Error::Exception);
             closed(state); unloaded(ResourceType::SHADER, "shaders/missing.vert.spv"); unloaded(ResourceType::SHADER, "shaders/forward.frag.spv");
         }
         {
@@ -561,7 +561,7 @@ namespace
             desc.entities.push_back({Model::ModelReference("models/missing.gltf"), Scene::Transform{}, true});
             Scene::writeScene(*io, "missing-model-scene.json", desc);
             auto state = std::make_shared<Lifetime>();
-            Editor::EditorApp session(options(), std::make_unique<TrackedFileIO>(state));
+            Editor::EditorApp session(options(), std::make_unique<TrackedFileIO>(state), userConfigDir());
             auto callbacks = Editor::makeCallbacks("missing-model-scene.json");
             int updates = 0; callbacks.update = [&](auto&, const auto&) { ++updates; };
             EXPECT_THROW(session.run(std::move(callbacks)), Error::Exception);
@@ -571,7 +571,7 @@ namespace
         {
             const fs::path shadowSrc = "assets/shaders/shadow.vert.spv", shadowBak = "assets/shaders/shadow.vert.spv.bak";
             fs::rename(shadowSrc, shadowBak);
-            Editor::EditorApp session(options());
+            Editor::EditorApp session(options(), userConfigDir());
             EXPECT_THROW(session.run({[](auto& app) { app.shadowSettings().enabled = true; }, {}, {}, {}, {}, [](auto& app) { app.sceneViewport("Scene"); }}),
                          Error::Exception);
             EXPECT_TRUE(!session.isOpen() && ResourceManager::instance().loadersEmpty());
@@ -595,7 +595,7 @@ namespace
         text.erase(uri, 6);
         std::ofstream(modelFile, std::ios::binary) << text;
 
-        Editor::EditorApp session(options(false, 1280, 800));
+        Editor::EditorApp session(options(false, 1280, 800), userConfigDir());
         int pickerCalls = 0;
         Editor::EditorView editor([&](Editor::EditorApp&) -> std::optional<fs::path> {
             if (++pickerCalls == 1)
@@ -785,7 +785,7 @@ namespace
         constexpr const char* importedPath = "models/extended_pbr/extended_pbr.glb";
 
         {
-            Editor::EditorApp session(options(false, 1280, 800));
+            Editor::EditorApp session(options(false, 1280, 800), userConfigDir());
             Editor::EditorView editor([&](Editor::EditorApp&) -> std::optional<fs::path> { return externalGlb; });
             int frame = 0, step = 0;
             bool done = false;

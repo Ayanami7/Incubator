@@ -15,7 +15,7 @@ namespace
     {
         copyShowcaseModels();
         {
-            Editor::EditorApp session(options(false, 1280, 800));
+            Editor::EditorApp session(options(false, 1280, 800), userConfigDir());
             Editor::EditorView editor; WindowHooks hooks{}; Scene::EntityId targetId;
             std::string initialName; glm::vec3 initialPos{}; Render::Lighting initialLighting{}; std::array<float, 4> initialClearColor{};
             int phase = 0, totalFrames = 0; float scanY = 0.0f; double foundX = 0.0, foundY = 0.0;
@@ -125,7 +125,7 @@ namespace
             EXPECT_EQ(phase, 99);
         }
         {
-            Editor::EditorApp session(options(false, 1280, 800));
+            Editor::EditorApp session(options(false, 1280, 800), userConfigDir());
             Editor::EditorView editor;
             Scene::EntityId targetId;
             std::string savedName;
@@ -192,7 +192,7 @@ namespace
     TEST_F(EditorEditingWorkflowTest, EditMenuAndWindowShortcutsUndoRedoWorkWithoutViewportFocus)
     {
         copyShowcaseModels();
-        Editor::EditorApp session(options(false, 1280, 800));
+        Editor::EditorApp session(options(false, 1280, 800), userConfigDir());
         Editor::EditorView editor;
         WindowHooks hooks{};
         Scene::EntityId targetId;
@@ -286,7 +286,7 @@ namespace
     TEST_F(EditorEditingWorkflowTest, GizmoDragGesturePriorityUndoRedoOutOfViewportAndCancel)
     {
         copyShowcaseModels();
-        Editor::EditorApp session(options(false, 1280, 800));
+        Editor::EditorApp session(options(false, 1280, 800), userConfigDir());
         Editor::EditorView editor;
         Scene::EntityId targetId, otherId;
         Scene::Transform initialTransform, postDragTransform;
@@ -406,7 +406,7 @@ namespace
     {
         copyShowcaseModels();
         {
-            Editor::EditorApp session(options(false, 1280, 800));
+            Editor::EditorApp session(options(false, 1280, 800), userConfigDir());
             Editor::EditorView editor;
             Scene::EntityId modeledId{}, emptyEntityId{};
             int frame = 0, step = 0, rotateVertexCount = 0, translateVertexCount = 0;
@@ -550,7 +550,7 @@ namespace
     {
         copyShowcaseModels();
         {
-            Editor::EditorApp session(options(false, 1280, 800));
+            Editor::EditorApp session(options(false, 1280, 800), userConfigDir());
             Editor::EditorView editor;
             Scene::EntityId rootId{}, child1Id{}, child2Id{};
             glm::vec3 initialRootPos{};

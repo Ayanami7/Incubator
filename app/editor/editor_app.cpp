@@ -22,15 +22,25 @@
 #include "app/common/startup_config.h"
 #include "app/editor/ui/editor_view.h"
 #include "runtime/core/error/error.h"
+#include "runtime/core/log/logger.h"
 
 namespace Incubator::Editor
 {
-    EditorApp::EditorApp(App::SessionOptions options, std::unique_ptr<FileIO::FileIO> fileIO)
-        : thumbnails_(AssetThumbnailCache::CAPACITY, [this](uint64_t id) { renderer().unregisterUiTexture(id); }),
+    EditorApp::EditorApp(App::SessionOptions options, std::unique_ptr<FileIO::FileIO> fileIO,
+                         std::optional<std::filesystem::path> userConfigDirectory)
+        : userConfig_(prepareUserConfigLayout(
+              userConfigDirectory ? *userConfigDirectory : defaultUserConfigDirectory())),
+          thumbnails_(AssetThumbnailCache::CAPACITY, [this](uint64_t id) { renderer().unregisterUiTexture(id); }),
           session_("EditorApp", options, std::move(fileIO))
     {
+        if (!userConfig_.warning.empty())
+            Log::Registry::get("editor").warn("{}", userConfig_.warning);
         session_.setGpuCleanup([this] { thumbnails_.clear(); });
     }
+
+    EditorApp::EditorApp(App::SessionOptions options, std::filesystem::path userConfigDirectory)
+        : EditorApp(std::move(options), FileIO::createPlatformFileIO(), std::move(userConfigDirectory))
+    {}
 
     std::optional<std::filesystem::path> EditorApp::pickExternalModelFile()
     {

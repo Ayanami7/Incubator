@@ -5,6 +5,7 @@
 #include "app/editor/viewport/viewport_debug_lines.h"
 #include "app/editor/viewport/viewport_screenshot.h"
 #include "runtime/resource/asset_importer.h"
+#include "runtime/scene/scene_file.h"
 
 #ifdef IMGUI_VERSION
 #error "editor_controller.h and viewport_input.h must not include imgui.h"
@@ -1203,5 +1204,92 @@ namespace
         reloaded.loadRecentScenes(fileIO.get(), tempPathUtf8);
         EXPECT_EQ(reloaded.recentScenes(), controller.recentScenes());
         fs::remove(tempFile, ec);
+    }
+
+    TEST(EditorControllerTest, ProjectScopeResolvesPathsScansScenesAndBlocksCrossProjectAccess)
+    {
+        const fs::path root =
+            fs::temp_directory_path() /
+            ("incubator_proj_scope_" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+        const fs::path projA = root / Utils::Utf8::toFsPath("项目 A");
+        const fs::path projB = root / Utils::Utf8::toFsPath("项目 B");
+        struct Cleanup
+        {
+            fs::path path;
+            ~Cleanup()
+            {
+                std::error_code ec;
+                fs::remove_all(path, ec);
+            }
+        } cleanup{root};
+
+        fs::create_directories(projA / "scenes" / "sub");
+        fs::create_directories(projA / "assets");
+        fs::create_directories(projB / "scenes");
+        fs::create_directories(projB / "assets");
+
+        auto fileIO = FileIO::createPlatformFileIO();
+        const Scene::Scene emptyScene;
+        const std::array<float, 4> clearColor{0.1f, 0.2f, 0.3f, 1.0f};
+        Scene::writeScene(*fileIO, Utils::Utf8::toUtf8String(projA / "scenes" / "alpha.json"),
+                          Scene::captureScene(emptyScene, clearColor));
+        Scene::writeScene(*fileIO, Utils::Utf8::toUtf8String(projA / "scenes" / "sub" / Utils::Utf8::toFsPath("关卡.json")),
+                          Scene::captureScene(emptyScene, clearColor));
+        Scene::writeScene(*fileIO, Utils::Utf8::toUtf8String(projB / "scenes" / "other.json"),
+                          Scene::captureScene(emptyScene, clearColor));
+
+        Editor::EditorController controller;
+        controller.setProjectRoot(projA);
+        controller.refreshSceneFiles(*fileIO);
+
+        const std::vector<std::string> expectedScenes = {"scenes/alpha.json", "scenes/sub/关卡.json"};
+        EXPECT_EQ(controller.sceneFiles(), expectedScenes);
+
+        // 从项目内加载相对场景路径，currentFile 记录物理路径，displayScenePath 展示项目内相对路径。
+        std::unique_ptr<Scene::Scene> loadedScene;
+        std::array<float, 4> loadedColor{};
+        ASSERT_TRUE(controller.load(loadedScene, loadedColor, fileIO.get(), "scenes/alpha.json"));
+        ASSERT_NE(loadedScene, nullptr);
+        EXPECT_EQ(Utils::Utf8::toFsPath(controller.scenePath()), (projA / "scenes" / "alpha.json").lexically_normal());
+        EXPECT_EQ(controller.displayScenePath(controller.scenePath()), "scenes/alpha.json");
+        EXPECT_EQ(std::string(controller.pathBufferData().data()), "scenes/alpha.json");
+
+        // 另存仅输入文件名或子路径时落入当前项目 scenes/ 下，不写入外部。
+        ASSERT_TRUE(controller.save(*loadedScene, loadedColor, fileIO.get(), "saved_short.json"));
+        EXPECT_TRUE(fs::is_regular_file(projA / "scenes" / "saved_short.json"));
+        EXPECT_EQ(controller.displayScenePath(controller.scenePath()), "scenes/saved_short.json");
+
+        // 制造脏状态后验证跨项目 Open/SaveAs 均被拒绝且不破坏当前文档和脏状态。
+        controller.select(loadedScene->createEntity(nullptr, Scene::Transform{}, true, "Origin"));
+        ASSERT_TRUE(controller.operations().rename(*loadedScene, loadedColor, "Prop"));
+        EXPECT_TRUE(controller.isDirty());
+        const std::string activeFileBefore = std::string(controller.scenePath());
+
+        const std::string otherAbs = Utils::Utf8::toUtf8String(projB / "scenes" / "other.json");
+        EXPECT_FALSE(controller.load(loadedScene, loadedColor, fileIO.get(), otherAbs));
+        EXPECT_TRUE(controller.messageError());
+        EXPECT_NE(controller.message().find("restart"), std::string::npos);
+        EXPECT_EQ(controller.scenePath(), activeFileBefore);
+        EXPECT_TRUE(controller.isDirty());
+
+        EXPECT_FALSE(controller.load(loadedScene, loadedColor, fileIO.get(), "../项目 B/scenes/other.json"));
+        EXPECT_TRUE(controller.messageError());
+        EXPECT_EQ(controller.scenePath(), activeFileBefore);
+
+        EXPECT_FALSE(controller.save(*loadedScene, loadedColor, fileIO.get(), otherAbs));
+        EXPECT_TRUE(controller.messageError());
+        EXPECT_EQ(controller.scenePath(), activeFileBefore);
+
+        EXPECT_FALSE(controller.save(*loadedScene, loadedColor, fileIO.get(), "assets/escaped.json"));
+        EXPECT_TRUE(controller.messageError());
+        EXPECT_FALSE(fs::exists(projA / "assets" / "escaped.json"));
+
+        // 通过弹窗 Open 流程尝试打开跨项目场景：拒绝且不触发 Unsaved changes，保留 Open 弹窗错误提示。
+        controller.beginOpen();
+        controller.operationPath(otherAbs);
+        EXPECT_FALSE(controller.confirmFileAction(loadedScene, loadedColor, fileIO.get()));
+        EXPECT_EQ(controller.fileAction(), Editor::FileAction::Open);
+        EXPECT_EQ(controller.pendingAction(), Editor::PendingAction::None);
+        EXPECT_TRUE(controller.messageError());
     }
 }  // namespace

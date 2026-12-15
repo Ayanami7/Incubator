@@ -25,7 +25,7 @@ f 1 2 3 4
 f 1 4 5 6
 )";
         Editor::EditorView editor;
-        Editor::EditorApp session(options(false, 1440, 900));
+        Editor::EditorApp session(options(false, 1440, 900), userConfigDir());
         auto& controller = editor.controller();
         const std::array origins{glm::vec3(-1.15f, 0, 0), glm::vec3(1.15f, 0, 0)};
         std::array<Scene::EntityId, 2> entities;
@@ -198,7 +198,7 @@ f 1 4 5 6
     TEST_F(EditorInteractionTest, ViewportClickSelectsSharedInstancesAndPopupBlocksSelection)
     {
         copyShowcaseModels();
-        Editor::EditorApp session(options(false, 1280, 800));
+        Editor::EditorApp session(options(false, 1280, 800), userConfigDir());
         Editor::EditorView editor;
         std::array<glm::vec2, 3> points{};
         std::array<bool, 3> found{};
@@ -378,7 +378,7 @@ f 1 4 5 6
     TEST_F(EditorInteractionTest, SelectionOverlayFollowsSameFrameEditsOrderAndSavesReviewCaptures)
     {
         copyShowcaseModels();
-        Editor::EditorApp session(options(false, 1280, 800));
+        Editor::EditorApp session(options(false, 1280, 800), userConfigDir());
         auto editor = std::make_shared<Editor::EditorView>();
         Render::SceneOutput previous;
         WindowCapture::Image unselectedScene, selectedScene;
@@ -468,7 +468,7 @@ f 1 4 5 6
     {
         copyShowcaseModels();
         auto state = std::make_shared<Lifetime>();
-        Editor::EditorApp session(options(false, 1280, 800), std::make_unique<TrackedFileIO>(state));
+        Editor::EditorApp session(options(false, 1280, 800), std::make_unique<TrackedFileIO>(state), userConfigDir());
         Editor::EditorView editor;
         std::array<glm::vec2, 2> points{};
         std::array<bool, 2> found{};
@@ -732,7 +732,7 @@ f 1 4 5 6
     {
         copyShowcaseModels();
         {
-            Editor::EditorApp session(options());
+            Editor::EditorApp session(options(), userConfigDir());
             int frame = 0;
             bool open = true;
             Render::FrameExtent first{};
@@ -764,7 +764,7 @@ f 1 4 5 6
             EXPECT_EQ(count("Created shadow target:"), 2u);
         }
         {
-            Editor::EditorApp session(options());
+            Editor::EditorApp session(options(), userConfigDir());
             Editor::EditorView editor;
             GLFWmousebuttonfun mouse = nullptr;
             GLFWcursorposfun cursor = nullptr;

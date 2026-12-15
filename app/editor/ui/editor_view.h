@@ -1,7 +1,9 @@
 #pragma once
 
 #include <cstdint>
+#include <filesystem>
 #include <functional>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <unordered_set>
@@ -17,6 +19,14 @@
 
 namespace Incubator::Editor
 {
+    /// @brief 编辑器视图会话启动上下文（用于传入初始场景与所属项目根目录）。
+    struct EditorLaunchConfig
+    {
+        std::string startupScene;
+        std::optional<std::filesystem::path> projectRoot;
+        bool openScenePrompt = false;
+    };
+
     /// @brief 实现 Editor 中的模型场景 ImGui 视图与交互转发。
     /// @note 业务逻辑与状态机由 EditorController 持有，实体与相机数据由 Runtime Scene 持有。
     class EditorView
@@ -38,6 +48,7 @@ namespace Incubator::Editor
         }
 
         void initialize(Editor::EditorApp& app, std::string_view path);
+        void initialize(Editor::EditorApp& app, const EditorLaunchConfig& launch);
 
         void layout(Editor::EditorApp& app);
         void restoreLayout();
@@ -162,4 +173,5 @@ namespace Incubator::Editor
     };
 
     Editor::Callbacks makeCallbacks(std::string startupScene);
+    Editor::Callbacks makeCallbacks(EditorLaunchConfig launch);
 }  // namespace Incubator::Editor

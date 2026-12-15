@@ -6,6 +6,7 @@
 #include <utility>
 
 #include "app/editor/editor_app.h"
+#include "app/editor/editor_user_data.h"
 #include "runtime/core/error/error.h"
 #include "runtime/core/log/logger.h"
 #include "runtime/core/utils/utf8.h"
@@ -14,8 +15,203 @@
 #include "runtime/resource/asset_importer.h"
 #include "runtime/resource/resource_manager.h"
 
+#ifdef _WIN32
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#endif
+
 namespace Incubator::Editor
 {
+    namespace
+    {
+        namespace fs = std::filesystem;
+
+        fs::path normalizeCleanPath(fs::path path)
+        {
+            path = path.lexically_normal();
+            while (path.has_relative_path() && (path.filename().empty() || path.filename() == "."))
+                path = path.parent_path();
+            return path;
+        }
+
+        std::string toNormalizedUtf8(const fs::path& path)
+        {
+            std::string text = Utils::Utf8::toUtf8String(normalizeCleanPath(path));
+            std::replace(text.begin(), text.end(), '\\', '/');
+            return text;
+        }
+
+        bool pathComponentEquals(const fs::path& lhs, const fs::path& rhs)
+        {
+#ifdef _WIN32
+            const auto& left = lhs.native();
+            const auto& right = rhs.native();
+            return CompareStringOrdinal(left.c_str(), static_cast<int>(left.size()), right.c_str(),
+                                        static_cast<int>(right.size()), TRUE) == CSTR_EQUAL;
+#else
+            return lhs == rhs;
+#endif
+        }
+
+        std::vector<fs::path> pathComponents(const fs::path& path)
+        {
+            std::vector<fs::path> parts;
+            for (const auto& part : path)
+            {
+                if (!part.empty() && part != ".")
+                    parts.push_back(part);
+            }
+            return parts;
+        }
+
+        bool isSubPath(const fs::path& base, const fs::path& candidate, bool allowEqual)
+        {
+            const auto baseParts = pathComponents(normalizeCleanPath(base));
+            const auto candParts = pathComponents(normalizeCleanPath(candidate));
+            if (candParts.size() < baseParts.size() || (!allowEqual && candParts.size() == baseParts.size()))
+                return false;
+            for (size_t i = 0; i < baseParts.size(); ++i)
+            {
+                if (!pathComponentEquals(baseParts[i], candParts[i]))
+                    return false;
+            }
+            return true;
+        }
+    }  // namespace
+
+    void EditorController::setProjectRoot(const std::filesystem::path& projectRoot)
+    {
+        if (projectRoot.empty())
+        {
+            projectRoot_.reset();
+            return;
+        }
+        std::error_code ec;
+        const fs::path absRoot = fs::absolute(projectRoot, ec);
+        projectRoot_ = normalizeCleanPath(ec ? projectRoot : absRoot);
+    }
+
+    void EditorController::clearProjectRoot() noexcept
+    {
+        projectRoot_.reset();
+    }
+
+    std::string EditorController::displayScenePath(std::string_view path) const
+    {
+        if (!projectRoot_ || path.empty() || !Utils::Utf8::isValid(path))
+            return std::string(path);
+        const fs::path target = normalizeCleanPath(Utils::Utf8::toFsPath(path));
+        if (!target.is_absolute())
+        {
+            std::string normalized(path);
+            std::replace(normalized.begin(), normalized.end(), '\\', '/');
+            return normalized;
+        }
+        if (isSubPath(*projectRoot_, target, false))
+        {
+            const auto baseParts = pathComponents(*projectRoot_);
+            const auto targetParts = pathComponents(target);
+            fs::path rel;
+            for (size_t i = baseParts.size(); i < targetParts.size(); ++i)
+                rel /= targetParts[i];
+            std::string result = Utils::Utf8::toUtf8String(rel);
+            std::replace(result.begin(), result.end(), '\\', '/');
+            return result;
+        }
+        return toNormalizedUtf8(target);
+    }
+
+    std::optional<std::string> EditorController::resolveScenePath(std::string_view rawPath, bool forSave,
+                                                                  std::string& errorMessage) const
+    {
+        if (rawPath.find('\0') != std::string_view::npos || !Utils::Utf8::isValid(rawPath))
+        {
+            errorMessage = "Invalid UTF-8 scene path";
+            return std::nullopt;
+        }
+        if (!projectRoot_)
+            return std::string(rawPath);
+        if (rawPath.empty())
+        {
+            errorMessage = "Scene path cannot be empty";
+            return std::nullopt;
+        }
+
+        const fs::path root = *projectRoot_;
+        const fs::path scenesRoot = normalizeCleanPath(root / "scenes");
+        const fs::path input = normalizeCleanPath(Utils::Utf8::toFsPath(rawPath));
+        if (input.empty() || input == "." || input == "..")
+        {
+            errorMessage = "Scene path cannot be empty";
+            return std::nullopt;
+        }
+
+        fs::path candidate;
+        if (input.is_absolute())
+        {
+            candidate = input;
+        }
+        else
+        {
+            if (input.has_root_name() || input.has_root_directory())
+            {
+                errorMessage =
+                    "Cannot access scene outside the active project directory; restart with --project or --scene to switch projects.";
+                return std::nullopt;
+            }
+            const auto first = *input.begin();
+            if (first == "..")
+            {
+                errorMessage =
+                    "Cannot access scene outside the active project directory; restart with --project or --scene to switch projects.";
+                return std::nullopt;
+            }
+            if (pathComponentEquals(first, "scenes"))
+            {
+                candidate = normalizeCleanPath(root / input);
+            }
+            else if (pathComponentEquals(first, "assets"))
+            {
+                if (forSave)
+                {
+                    errorMessage = "Scenes must be saved inside '<project>/scenes/' rather than 'assets/'.";
+                    return std::nullopt;
+                }
+                candidate = normalizeCleanPath(root / input);
+            }
+            else
+            {
+                candidate = normalizeCleanPath(scenesRoot / input);
+            }
+        }
+
+        if (forSave)
+        {
+            if (!isSubPath(scenesRoot, candidate, false))
+            {
+                if (isSubPath(root, candidate, true))
+                    errorMessage = "Scenes must be saved inside the active project's 'scenes/' directory.";
+                else
+                    errorMessage =
+                        "Cannot save scene outside the active project directory; restart with --project or --scene to switch projects.";
+                return std::nullopt;
+            }
+        }
+        else if (!isSubPath(root, candidate, false))
+        {
+            errorMessage =
+                "Cannot open scene from another project; restart with --project or --scene to switch projects.";
+            return std::nullopt;
+        }
+
+        return toNormalizedUtf8(candidate);
+    }
+
     void EditorController::initialize(EditorApp& app, std::string_view path)
     {
         operations_.initialize(app.renderer());
@@ -61,10 +257,20 @@ namespace Incubator::Editor
     {
         if (!fileIO)
             return false;
-        if (!operations_.save(*fileIO, scene, clearColor, path))
+        std::string errorMessage;
+        const auto resolved = resolveScenePath(path, true, errorMessage);
+        if (!resolved)
+        {
+            operations_.setStatus(errorMessage, true);
+            Log::Registry::get("editor").error("{}", errorMessage);
             return false;
-        recordRecentScene(operations_.currentFile().empty() ? path : operations_.currentFile());
-        saveRecentScenes(fileIO);
+        }
+        if (!operations_.save(*fileIO, scene, clearColor, *resolved))
+            return false;
+        const std::string& savedPath = operations_.currentFile().empty() ? *resolved : operations_.currentFile();
+        if (projectRoot_)
+            scenePath_ = pathBuffer(displayScenePath(savedPath));
+        recordAndPersistRecent(savedPath, fileIO);
         return true;
     }
 
@@ -94,7 +300,17 @@ namespace Incubator::Editor
     {
         if (!fileIO)
             return false;
-        auto rebuilt = operations_.load(*fileIO, path, rethrow);
+        std::string errorMessage;
+        const auto resolved = resolveScenePath(path, false, errorMessage);
+        if (!resolved)
+        {
+            operations_.setStatus(errorMessage, true);
+            Log::Registry::get("editor").error("{}", errorMessage);
+            if (rethrow)
+                throw Error::Exception(Error::Code::CONFIG, errorMessage);
+            return false;
+        }
+        auto rebuilt = operations_.load(*fileIO, *resolved, rethrow);
         if (!rebuilt)
             return false;
         scene = std::move(rebuilt->scene);
@@ -102,15 +318,25 @@ namespace Incubator::Editor
         cancelInteraction(*scene, clearColor, false, true);
         cancelPendingAction();
         orbit_.synchronize(scene->camera());
-        scenePath_ = pathBuffer(path);
-        recordRecentScene(operations_.currentFile().empty() ? path : operations_.currentFile());
-        saveRecentScenes(fileIO);
+        const std::string& loadedPath = operations_.currentFile().empty() ? *resolved : operations_.currentFile();
+        scenePath_ = pathBuffer(displayScenePath(loadedPath));
+        recordAndPersistRecent(loadedPath, fileIO);
         return true;
     }
 
     bool EditorController::load(EditorApp& app, std::string_view path, bool rethrow)
     {
-        auto rebuilt = operations_.load(app.fileIO(), path, rethrow);
+        std::string errorMessage;
+        const auto resolved = resolveScenePath(path, false, errorMessage);
+        if (!resolved)
+        {
+            operations_.setStatus(errorMessage, true);
+            Log::Registry::get("editor").error("{}", errorMessage);
+            if (rethrow)
+                throw Error::Exception(Error::Code::CONFIG, errorMessage);
+            return false;
+        }
+        auto rebuilt = operations_.load(app.fileIO(), *resolved, rethrow);
         if (!rebuilt)
             return false;
         app.setScene(std::move(rebuilt->scene));
@@ -118,10 +344,44 @@ namespace Incubator::Editor
         cancelInteraction(app);
         cancelPendingAction();
         orbit_.synchronize(app.scene().camera());
-        scenePath_ = pathBuffer(path);
-        recordRecentScene(operations_.currentFile().empty() ? path : operations_.currentFile());
-        saveRecentScenes(&app.fileIO());
+        const std::string& loadedPath = operations_.currentFile().empty() ? *resolved : operations_.currentFile();
+        scenePath_ = pathBuffer(displayScenePath(loadedPath));
+        recordAndPersistRecent(loadedPath, &app.fileIO());
         return true;
+    }
+
+    void EditorController::setRecentStoragePath(std::string storagePath)
+    {
+        recentStoragePath_ = std::move(storagePath);
+    }
+
+    void EditorController::setTemplateRoot(std::filesystem::path templateRoot)
+    {
+        if (templateRoot.empty())
+        {
+            templateRoot_.clear();
+            return;
+        }
+        std::error_code ec;
+        const fs::path absRoot = fs::absolute(templateRoot, ec);
+        templateRoot_ = normalizeCleanPath(ec ? templateRoot : absRoot);
+    }
+
+    void EditorController::recordAndPersistRecent(std::string_view path, FileIO::FileIO* fileIO)
+    {
+        if (recentStoragePath_.empty())
+        {
+            recordRecentScene(path);
+            return;
+        }
+        if (path.empty() || !Utils::Utf8::isValid(path))
+            return;
+        std::error_code ec;
+        const fs::path candidate = normalizeCleanPath(fs::absolute(Utils::Utf8::toFsPath(path), ec));
+        if (ec || !isRecentSceneRecordable(candidate, templateRoot_))
+            return;
+        recordRecentScene(toNormalizedUtf8(candidate));
+        saveRecentScenes(fileIO);
     }
 
     void EditorController::recordRecentScene(std::string_view path)
@@ -142,84 +402,64 @@ namespace Incubator::Editor
             recentScenes_.resize(MAX_RECENT_SCENES);
     }
 
-    void EditorController::loadRecentScenes(FileIO::FileIO* fileIO, std::string_view storagePath)
+    void EditorController::loadRecentScenes(FileIO::FileIO* fileIO)
     {
-        if (!fileIO || storagePath.empty())
-            return;
-        try
-        {
-            const auto fsPath = Utils::Utf8::toFsPath(storagePath);
-            if (!fileIO->exists(fsPath))
-                return;
-            auto handle = fileIO->open(fsPath, FileIO::OpenMode::Read, FileIO::ShareMode::Read);
-            if (!handle)
-                return;
-            const uint64_t fileSize = handle->size();
-            if (fileSize == 0 || fileSize > 65536u)
-                return;
-            std::string content(static_cast<size_t>(fileSize), '\0');
-            const size_t bytesRead = handle->read(
-                std::span<uint8_t>(reinterpret_cast<uint8_t*>(content.data()), content.size()));
-            content.resize(bytesRead);
-            std::vector<std::string> lines;
-            size_t start = 0;
-            while (start <= content.size())
-            {
-                const size_t end = content.find('\n', start);
-                std::string_view line = end == std::string::npos
-                                            ? std::string_view(content).substr(start)
-                                            : std::string_view(content).substr(start, end - start);
-                if (!line.empty() && line.back() == '\r')
-                    line.remove_suffix(1);
-                if (!line.empty())
-                    lines.emplace_back(line);
-                if (end == std::string::npos)
-                    break;
-                start = end + 1;
-            }
-            recentScenes_.clear();
-            for (auto it = lines.rbegin(); it != lines.rend(); ++it)
-                recordRecentScene(*it);
-        }
-        catch (...)
-        {
-            // 偏好文件读取失败不影响主会话启动。
-        }
+        loadRecentScenes(fileIO, recentStoragePath_);
     }
 
-    void EditorController::saveRecentScenes(FileIO::FileIO* fileIO, std::string_view storagePath) const
+    void EditorController::loadRecentScenes(FileIO::FileIO* fileIO, std::string_view storagePath)
+    {
+        if (!fileIO || storagePath.empty() || !Utils::Utf8::isValid(storagePath))
+            return;
+        auto entries = readRecentSceneList(*fileIO, Utils::Utf8::toFsPath(storagePath));
+        constexpr size_t MAX_RECENT_SCENES = 8;
+        if (entries.size() > MAX_RECENT_SCENES)
+            entries.resize(MAX_RECENT_SCENES);
+        recentScenes_ = std::move(entries);
+    }
+
+    bool EditorController::saveRecentScenes(FileIO::FileIO* fileIO)
+    {
+        if (!fileIO || recentStoragePath_.empty() || recentScenes_.empty())
+            return true;
+        if (!Utils::Utf8::isValid(recentStoragePath_))
+            return false;
+        std::string errorMessage;
+        if (!writeRecentSceneList(*fileIO, Utils::Utf8::toFsPath(recentStoragePath_), recentScenes_, &errorMessage))
+        {
+            const std::string warning =
+                fmt::format("Cannot save recent scenes ({}); editing remains active", errorMessage);
+            operations_.setStatus(warning, NoticeLevel::Warning);
+            Log::Registry::get("editor").warn("{}", warning);
+            return false;
+        }
+        return true;
+    }
+
+    bool EditorController::saveRecentScenes(FileIO::FileIO* fileIO, std::string_view storagePath) const
     {
         if (!fileIO || storagePath.empty() || recentScenes_.empty())
-            return;
-        try
-        {
-            std::string content;
-            for (const auto& entry : recentScenes_)
-            {
-                content += entry;
-                content.push_back('\n');
-            }
-            const auto mode = static_cast<FileIO::OpenMode>(static_cast<uint8_t>(FileIO::OpenMode::Write) |
-                                                            static_cast<uint8_t>(FileIO::OpenMode::Create) |
-                                                            static_cast<uint8_t>(FileIO::OpenMode::Truncate));
-            auto handle = fileIO->open(Utils::Utf8::toFsPath(storagePath), mode, FileIO::ShareMode::Exclusive);
-            if (handle)
-                handle->write(std::span<const uint8_t>(reinterpret_cast<const uint8_t*>(content.data()),
-                                                       content.size()));
-        }
-        catch (...)
-        {
-            // 偏好文件写入失败不影响场景保存或加载结果。
-        }
+            return true;
+        if (!Utils::Utf8::isValid(storagePath))
+            return false;
+        return writeRecentSceneList(*fileIO, Utils::Utf8::toFsPath(storagePath), recentScenes_);
     }
 
     void EditorController::requestOpenPath(EditorApp& app, std::string_view path)
     {
         if (path.empty())
             return;
+        std::string errorMessage;
+        const auto resolved = resolveScenePath(path, false, errorMessage);
+        if (!resolved)
+        {
+            operations_.setStatus(errorMessage, true);
+            Log::Registry::get("editor").error("{}", errorMessage);
+            return;
+        }
         cancelFileAction();
-        if (!deferOpen(app.scene(), app.clearColor(), std::string(path)))
-            load(app, path);
+        if (!deferOpen(app.scene(), app.clearColor(), *resolved))
+            load(app, *resolved);
     }
 
     void EditorController::beginSaveAs() noexcept
@@ -409,7 +649,15 @@ namespace Incubator::Editor
         if (fileAction_ == FileAction::Open)
         {
             const std::string path(scenePath_.data());
-            if (deferOpen(*scene, clearColor, path) || !load(scene, clearColor, fileIO, path))
+            std::string errorMessage;
+            const auto resolved = resolveScenePath(path, false, errorMessage);
+            if (!resolved)
+            {
+                operations_.setStatus(errorMessage, true);
+                Log::Registry::get("editor").error("{}", errorMessage);
+                return false;
+            }
+            if (deferOpen(*scene, clearColor, *resolved) || !load(scene, clearColor, fileIO, *resolved))
                 return false;
             cancelFileAction();
             return true;
@@ -442,7 +690,15 @@ namespace Incubator::Editor
         if (fileAction_ == FileAction::Open)
         {
             const std::string path(scenePath_.data());
-            if (deferOpen(app.scene(), app.clearColor(), path) || !load(app, path))
+            std::string errorMessage;
+            const auto resolved = resolveScenePath(path, false, errorMessage);
+            if (!resolved)
+            {
+                operations_.setStatus(errorMessage, true);
+                Log::Registry::get("editor").error("{}", errorMessage);
+                return false;
+            }
+            if (deferOpen(app.scene(), app.clearColor(), *resolved) || !load(app, *resolved))
                 return false;
             cancelFileAction();
             return true;
@@ -492,7 +748,8 @@ namespace Incubator::Editor
 
     std::string EditorController::statusText() const
     {
-        std::string text = operations_.currentFile().empty() ? "(unsaved)" : operations_.currentFile();
+        std::string text =
+            operations_.currentFile().empty() ? "(unsaved)" : displayScenePath(operations_.currentFile());
         if (operations_.isDirty())
             text += " *";
         text += " | ";

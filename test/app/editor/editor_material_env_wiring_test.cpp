@@ -24,7 +24,7 @@ namespace
         constexpr const char* wide = "models/avocado/gltf/avocado_preview.png";
         std::ofstream("assets/models/avocado/gltf/y-broken.obj") << "invalid geometry";
         Editor::EditorView editor;
-        Editor::EditorApp session(options(false, 1024, 768));
+        Editor::EditorApp session(options(false, 1024, 768), userConfigDir());
         using enum Editor::AssetThumbnailState;
         int frame = 0;
         session.run({[&](auto& app) {
@@ -94,7 +94,7 @@ namespace
     {
         copyShowcaseModels();
         {
-            Editor::EditorApp session(options(false, 1280, 800));
+            Editor::EditorApp session(options(false, 1280, 800), userConfigDir());
             Editor::EditorView editor;
             Scene::EntityId avocadoId{}, teapotId{}, unlitId{};
             int frame = 0, step = 0;
@@ -278,7 +278,7 @@ namespace
         sink->set_pattern("%n|%l|%v");
         Log::Registry::addSink(sink);
         {
-            Editor::EditorApp session(options(false, 1024, 768));
+            Editor::EditorApp session(options(false, 1024, 768), userConfigDir());
             Editor::EditorView editor;
             std::vector<uint8_t> studio;
             std::vector<uint8_t> warm;
@@ -431,7 +431,7 @@ namespace
         }
 
         {
-            Editor::EditorApp session(options(false, 1024, 768));
+            Editor::EditorApp session(options(false, 1024, 768), userConfigDir());
             Editor::EditorView editor;
             Render::CapturedViewportImage filled;
             int frame = 0;
@@ -521,7 +521,7 @@ namespace
     {
         copyShowcaseModels();
         {
-            Editor::EditorApp session(options(false, 1280, 800));
+            Editor::EditorApp session(options(false, 1280, 800), userConfigDir());
             Editor::EditorView editor;
             Render::FrameExtent baseExtent{};
             std::vector<uint8_t> offPixels, onPixels, offAgainPixels;
@@ -630,7 +630,7 @@ namespace
     {
         copyShowcaseModels();
         {
-            Editor::EditorApp session(options(false, 1280, 800));
+            Editor::EditorApp session(options(false, 1280, 800), userConfigDir());
             Editor::EditorView editor;
             Scene::EntityId cutId{}, peelId{};
             Render::FrameExtent extent{};

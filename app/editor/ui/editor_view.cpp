@@ -33,14 +33,30 @@ namespace Incubator::Editor
 
     void EditorView::initialize(Editor::EditorApp& app, std::string_view path)
     {
+        EditorLaunchConfig launch;
+        launch.startupScene = std::string(path);
+        initialize(app, launch);
+    }
+
+    void EditorView::initialize(Editor::EditorApp& app, const EditorLaunchConfig& launch)
+    {
         logBuffer_.attach();
         applyEditorWindowIcon(app.fileIO(), app.window());
         app.renderer().setUiStyleCallback(EditorTheme::applyEditorTheme);
-        controller_.initialize(app, path);
-        registerCommands(app);
+        workspace_.setIniPath(app.layoutIniFilename(), app.readableLayoutIniPath());
+        controller_.setRecentStoragePath(app.recentStoragePath());
+        controller_.setTemplateRoot(app.engineAssetSource().root() / "templates");
+        if (launch.projectRoot)
+            controller_.setProjectRoot(*launch.projectRoot);
         controller_.operations().setNoticeSink([this](NoticeLevel level, std::string_view message) {
             toasts_.push(level, std::string(message));
         });
+        controller_.initialize(app, launch.startupScene);
+        if (launch.startupScene.empty() && launch.openScenePrompt)
+            controller_.beginOpen();
+        if (!app.userConfig().warning.empty())
+            controller_.operations().setStatus(app.userConfig().warning, NoticeLevel::Warning);
+        registerCommands(app);
         app.setDebugLineBuilder([this, &app](const Scene::SceneFrame& frame, std::vector<Render::DebugLine>& out) {
             out = buildViewportDebugLinesForSelection(app.scene(), controller_.selectedEntities(), debugOptions_,
                                                       frame.shadow);
@@ -320,9 +336,16 @@ namespace Incubator::Editor
 
     Editor::Callbacks makeCallbacks(std::string startupScene)
     {
+        EditorLaunchConfig launch;
+        launch.startupScene = std::move(startupScene);
+        return makeCallbacks(std::move(launch));
+    }
+
+    Editor::Callbacks makeCallbacks(EditorLaunchConfig launch)
+    {
         auto editor = std::make_shared<EditorView>();
-        return {[editor, startupScene = std::move(startupScene)](auto& app) {
-                    editor->initialize(app, startupScene);
+        return {[editor, launch = std::move(launch)](auto& app) {
+                    editor->initialize(app, launch);
                     app.shadowSettings().enabled = true;
                 },
                 {},

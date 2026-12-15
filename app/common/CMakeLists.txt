@@ -12,6 +12,9 @@ add_library(IncubatorAppCommon STATIC
     viewport_input.h
 )
 target_link_libraries(IncubatorAppCommon PUBLIC IncubatorRuntime imgui)
+if(WIN32)
+    target_link_libraries(IncubatorAppCommon PRIVATE shell32)
+endif()
 target_include_directories(IncubatorAppCommon PUBLIC "${CMAKE_SOURCE_DIR}")
 target_include_directories(IncubatorAppCommon SYSTEM PRIVATE
     "${THIRD_PARTY_DIR}/assimp/contrib/rapidjson/include"

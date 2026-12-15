@@ -26,7 +26,7 @@ namespace
 
         copyShowcaseModels();
         {
-            Editor::EditorApp session(options(false, 1280, 800));
+            Editor::EditorApp session(options(false, 1280, 800), userConfigDir());
             Editor::EditorView editor;
             int frame = 0;
             int step = 0;
@@ -187,7 +187,7 @@ namespace
     {
         copyShowcaseModels();
         {
-            Editor::EditorApp session(options(false, 1280, 800));
+            Editor::EditorApp session(options(false, 1280, 800), userConfigDir());
             Editor::EditorView editor;
             int step = 0;
             bool done = false;

@@ -2,6 +2,8 @@
 
 #include <algorithm>
 #include <array>
+#include <string>
+#include <string_view>
 #include <imgui.h>
 #include <imgui_internal.h>
 
@@ -34,6 +36,13 @@ namespace Incubator::Editor
     class Workspace
     {
     public:
+        /// @brief 配置 ImGui 工作区布局持久化路径；writableIniFilename 由外部长生命周期对象持有（传空则禁用写盘）。
+        void setIniPath(const char* writableIniFilename, std::string_view initialLoadPath = {})
+        {
+            iniFilename_ = writableIniFilename;
+            initialLoadPath_ = std::string(initialLoadPath);
+        }
+
         void reset()
         {
             reset_ = true;
@@ -42,8 +51,11 @@ namespace Incubator::Editor
         {
             if (!initialized_)
             {
-                ImGui::GetIO().IniFilename = "incubator-editor-layout.ini";
-                ImGui::LoadIniSettingsFromDisk(ImGui::GetIO().IniFilename);
+                ImGui::GetIO().IniFilename = iniFilename_;
+                if (!initialLoadPath_.empty())
+                    ImGui::LoadIniSettingsFromDisk(initialLoadPath_.c_str());
+                else if (iniFilename_)
+                    ImGui::LoadIniSettingsFromDisk(iniFilename_);
                 initialized_ = true;
             }
             const auto id = ImGui::GetID("IncubatorEditorWorkspace");
@@ -158,6 +170,8 @@ namespace Incubator::Editor
             }
         }
 
+        const char* iniFilename_ = nullptr;
+        std::string initialLoadPath_;
         std::array<bool, 5> dockedPanels_{};
         ImVec2 previousViewportSize_{};
         bool initialized_ = false;

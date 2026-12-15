@@ -7,6 +7,7 @@ add_executable(editor_cpu_test
     editor_controller_cpu_test.cpp
     editor_widgets_cpu_test.cpp
     editor_viewport_tools_cpu_test.cpp
+    editor_user_data_cpu_test.cpp
 )
 target_link_libraries(editor_cpu_test PRIVATE GTest::gtest_main IncubatorEditorSupport)
 target_include_directories(editor_cpu_test PRIVATE "${CMAKE_SOURCE_DIR}" "${CMAKE_SOURCE_DIR}/test")
@@ -24,6 +25,8 @@ add_executable(editor_test
     editor_render_wiring_test.cpp
     editor_resources_test.cpp
     editor_material_env_wiring_test.cpp
+    editor_project_workflow_test.cpp
+    editor_user_data_test.cpp
 )
 target_link_libraries(editor_test PRIVATE GTest::gtest_main IncubatorEditorSupport vulkan)
 target_include_directories(editor_test PRIVATE "${CMAKE_SOURCE_DIR}" "${CMAKE_SOURCE_DIR}/test")
