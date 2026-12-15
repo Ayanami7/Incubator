@@ -43,5 +43,5 @@ Leaf 点 `(1,1,0)` 经根→父→子组合后为 `(.25+.15/√2, 1.55/√2, 0)`
 `minimal_obj/model.obj` 声明 `materials/model.mtl`，MTL 中的贴图相对其所在目录解析。
 四边形由 Assimp 三角化，纯色三角形没有 UV。文件不编码额外节点变换；导入保留 Assimp 给出的源根与物体节点。
 
-这些文件只供测试使用，由 `runtime_test_fixtures` 按显式依赖部署到独立测试资产根；
+这些文件只供测试使用，由 `test_fixtures` 按显式依赖部署到独立测试资产根；
 它们不进入 Demo 资产。CPU 测试仍复用真实 ModelLoader/ResourceManager 路径。

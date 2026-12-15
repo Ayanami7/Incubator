@@ -1,95 +1,3 @@
-# 精确测试输入部署到独立资产根；测试界面复用同一份生产字体及许可。
-set(RUNTIME_TEST_ASSET_DIR "${CMAKE_BINARY_DIR}/test-fixtures/assets")
-set(RUNTIME_TEST_FIXTURE_OUTPUTS)
-foreach(FONT_FILE IN LISTS INCUBATOR_UI_FONT_FILES)
-    set(FONT_OUTPUT "${RUNTIME_TEST_ASSET_DIR}/fonts/${FONT_FILE}")
-    add_custom_command(OUTPUT "${FONT_OUTPUT}"
-        COMMAND "${CMAKE_COMMAND}" -E make_directory "${RUNTIME_TEST_ASSET_DIR}/fonts"
-        COMMAND "${CMAKE_COMMAND}" -E copy_if_different "${ASSETS_DIR}/fonts/${FONT_FILE}" "${FONT_OUTPUT}"
-        DEPENDS "${ASSETS_DIR}/fonts/${FONT_FILE}"
-        COMMENT "部署测试界面字体及许可 ${FONT_FILE}"
-        VERBATIM)
-    list(APPEND RUNTIME_TEST_FIXTURE_OUTPUTS "${FONT_OUTPUT}")
-endforeach()
-foreach(SCENE_FILE IN ITEMS mixed.json invalid-camera.json)
-    set(SCENE_SOURCE "${CMAKE_CURRENT_SOURCE_DIR}/fixtures/scenes/${SCENE_FILE}")
-    set(SCENE_OUTPUT "${RUNTIME_TEST_ASSET_DIR}/scenes/${SCENE_FILE}")
-    add_custom_command(OUTPUT "${SCENE_OUTPUT}"
-        COMMAND "${CMAKE_COMMAND}" -E make_directory "${RUNTIME_TEST_ASSET_DIR}/scenes"
-        COMMAND "${CMAKE_COMMAND}" -E copy_if_different "${SCENE_SOURCE}" "${SCENE_OUTPUT}"
-        DEPENDS "${SCENE_SOURCE}" VERBATIM)
-    list(APPEND RUNTIME_TEST_FIXTURE_OUTPUTS "${SCENE_OUTPUT}")
-endforeach()
-foreach(MODEL_FILE IN ITEMS
-    minimal_gltf/model.gltf
-    minimal_gltf/geometry/mesh.bin
-    embedded_textures.glb
-    minimal_obj/model.obj
-    minimal_obj/materials/model.mtl
-    normals/folded.gltf
-    normals/folded.bin
-    normals/folded.obj
-    normals/source.obj
-    shadows/receiver.obj
-    shadows/caster.obj)
-    set(MODEL_SOURCE "${CMAKE_CURRENT_SOURCE_DIR}/fixtures/models/${MODEL_FILE}")
-    set(MODEL_OUTPUT "${RUNTIME_TEST_ASSET_DIR}/models/${MODEL_FILE}")
-    get_filename_component(MODEL_OUTPUT_DIRECTORY "${MODEL_OUTPUT}" DIRECTORY)
-    add_custom_command(
-        OUTPUT "${MODEL_OUTPUT}"
-        COMMAND "${CMAKE_COMMAND}" -E make_directory "${MODEL_OUTPUT_DIRECTORY}"
-        COMMAND "${CMAKE_COMMAND}" -E copy_if_different "${MODEL_SOURCE}" "${MODEL_OUTPUT}"
-        DEPENDS "${MODEL_SOURCE}"
-        COMMENT "部署模型测试夹具 ${MODEL_FILE}"
-        VERBATIM
-    )
-    list(APPEND RUNTIME_TEST_FIXTURE_OUTPUTS "${MODEL_OUTPUT}")
-endforeach()
-foreach(AVOCADO_FILE IN ITEMS Avocado.gltf Avocado.bin Avocado_baseColor.png Avocado_normal.png Avocado_roughnessMetallic.png)
-    set(AVOCADO_SOURCE "${CMAKE_SOURCE_DIR}/assets/models/avocado/glTF/${AVOCADO_FILE}")
-    set(AVOCADO_OUTPUT "${RUNTIME_TEST_ASSET_DIR}/models/avocado/glTF/${AVOCADO_FILE}")
-    add_custom_command(
-        OUTPUT "${AVOCADO_OUTPUT}"
-        COMMAND "${CMAKE_COMMAND}" -E make_directory "${RUNTIME_TEST_ASSET_DIR}/models/avocado/glTF"
-        COMMAND "${CMAKE_COMMAND}" -E copy_if_different "${AVOCADO_SOURCE}" "${AVOCADO_OUTPUT}"
-        DEPENDS "${AVOCADO_SOURCE}"
-        COMMENT "部署 Avocado 模型资产 ${AVOCADO_FILE}"
-        VERBATIM
-    )
-    list(APPEND RUNTIME_TEST_FIXTURE_OUTPUTS "${AVOCADO_OUTPUT}")
-endforeach()
-foreach(TEXTURE_FILE IN ITEMS reference_rgba.png direction_rgba.png reference_rgb.jpg)
-    set(TEXTURE_SOURCE "${CMAKE_CURRENT_SOURCE_DIR}/fixtures/textures/${TEXTURE_FILE}")
-    set(TEXTURE_OUTPUT "${RUNTIME_TEST_ASSET_DIR}/textures/${TEXTURE_FILE}")
-    add_custom_command(
-        OUTPUT "${TEXTURE_OUTPUT}"
-        COMMAND "${CMAKE_COMMAND}" -E make_directory "${RUNTIME_TEST_ASSET_DIR}/textures"
-        COMMAND "${CMAKE_COMMAND}" -E copy_if_different "${TEXTURE_SOURCE}" "${TEXTURE_OUTPUT}"
-        DEPENDS "${TEXTURE_SOURCE}"
-        COMMENT "部署纹理测试夹具 ${TEXTURE_FILE}"
-        VERBATIM
-    )
-    list(APPEND RUNTIME_TEST_FIXTURE_OUTPUTS "${TEXTURE_OUTPUT}")
-endforeach()
-add_custom_target(runtime_test_fixtures DEPENDS ${RUNTIME_TEST_FIXTURE_OUTPUTS})
-
-set(RUNTIME_TEST_SHADER_OUTPUTS)
-foreach(SHADER_FILE IN LISTS INCUBATOR_SHADER_SPIRV_FILES)
-    set(SHADER_SOURCE "${INCUBATOR_RUN_DIR}/assets/shaders/${SHADER_FILE}")
-    set(SHADER_OUTPUT "${RUNTIME_TEST_ASSET_DIR}/shaders/${SHADER_FILE}")
-    add_custom_command(
-        OUTPUT "${SHADER_OUTPUT}"
-        COMMAND "${CMAKE_COMMAND}" -E make_directory "${RUNTIME_TEST_ASSET_DIR}/shaders"
-        COMMAND "${CMAKE_COMMAND}" -E copy_if_different "${SHADER_SOURCE}" "${SHADER_OUTPUT}"
-        DEPENDS "${SHADER_SOURCE}"
-        COMMENT "部署生产 Shader 夹具 ${SHADER_FILE}"
-        VERBATIM
-    )
-    list(APPEND RUNTIME_TEST_SHADER_OUTPUTS "${SHADER_OUTPUT}")
-endforeach()
-add_custom_target(runtime_test_shaders DEPENDS ${RUNTIME_TEST_SHADER_OUTPUTS})
-add_dependencies(runtime_test_shaders incubator_shaders)
-
 include(GoogleTest)
 
 # 1. Core 与 Platform 纯 CPU 测试目标（零 Assimp/Vulkan 依赖）。
@@ -130,12 +38,12 @@ target_link_libraries(runtime_asset_cpu_test PRIVATE GTest::gtest_main GTest::gm
 target_include_directories(runtime_asset_cpu_test PRIVATE ${CMAKE_SOURCE_DIR}/src ${CMAKE_SOURCE_DIR}/test)
 target_include_directories(runtime_asset_cpu_test SYSTEM PRIVATE "${THIRD_PARTY_DIR}/assimp/contrib/rapidjson/include")
 target_compile_definitions(runtime_asset_cpu_test PRIVATE
-    MODEL_BUILD_ASSET_DIR="${RUNTIME_TEST_ASSET_DIR}"
-    TEXTURE_TEST_FIXTURE_DIR="${CMAKE_CURRENT_SOURCE_DIR}/fixtures/textures"
-    TEXTURE_REFERENCE_FILE="${RUNTIME_TEST_ASSET_DIR}/textures/reference_rgba.png"
-    TEXTURE_BUILD_ASSET_DIR="${RUNTIME_TEST_ASSET_DIR}"
+    MODEL_BUILD_ASSET_DIR="${TEST_FIXTURE_ASSET_DIR}"
+    TEXTURE_TEST_FIXTURE_DIR="${TEST_FIXTURE_SOURCE_TEXTURE_DIR}"
+    TEXTURE_REFERENCE_FILE="${TEST_FIXTURE_ASSET_DIR}/textures/reference_rgba.png"
+    TEXTURE_BUILD_ASSET_DIR="${TEST_FIXTURE_ASSET_DIR}"
 )
-add_dependencies(runtime_asset_cpu_test runtime_test_fixtures runtime_test_shaders incubator_models incubator_ibl)
+add_dependencies(runtime_asset_cpu_test test_fixtures test_shaders incubator_models incubator_ibl)
 set_target_properties(runtime_asset_cpu_test PROPERTIES FOLDER "UnitTest/runtime")
 gtest_discover_tests(runtime_asset_cpu_test PROPERTIES LABELS "cpu\\;runtime\\;resource\\;model")
 
@@ -151,8 +59,8 @@ add_executable(runtime_scene_cpu_test
 )
 target_link_libraries(runtime_scene_cpu_test PRIVATE GTest::gtest_main GTest::gmock_main IncubatorRuntime vulkan)
 target_include_directories(runtime_scene_cpu_test PRIVATE ${CMAKE_SOURCE_DIR}/src ${CMAKE_SOURCE_DIR}/test)
-target_compile_definitions(runtime_scene_cpu_test PRIVATE SCENE_FIXTURE_DIR="${RUNTIME_TEST_ASSET_DIR}/scenes")
-add_dependencies(runtime_scene_cpu_test runtime_test_fixtures incubator_scenes)
+target_compile_definitions(runtime_scene_cpu_test PRIVATE SCENE_FIXTURE_DIR="${TEST_FIXTURE_SCENE_DIR}")
+add_dependencies(runtime_scene_cpu_test test_fixtures incubator_scenes)
 set_target_properties(runtime_scene_cpu_test PROPERTIES FOLDER "UnitTest/runtime")
 gtest_discover_tests(runtime_scene_cpu_test PROPERTIES LABELS "cpu\\;runtime\\;scene\\;render")
 
@@ -175,8 +83,8 @@ add_executable(vulkan_review_test
 )
 target_link_libraries(vulkan_review_test PRIVATE GTest::gtest_main GTest::gmock_main IncubatorRuntime vulkan imgui)
 target_include_directories(vulkan_review_test PRIVATE ${CMAKE_SOURCE_DIR}/src ${CMAKE_SOURCE_DIR}/test)
-target_compile_definitions(vulkan_review_test PRIVATE RUNTIME_TEST_ASSET_DIR="${RUNTIME_TEST_ASSET_DIR}")
-add_dependencies(vulkan_review_test runtime_test_fixtures runtime_test_shaders incubator_ibl incubator_scenes incubator_models)
+target_compile_definitions(vulkan_review_test PRIVATE RUNTIME_TEST_ASSET_DIR="${TEST_FIXTURE_ASSET_DIR}")
+add_dependencies(vulkan_review_test test_fixtures test_shaders incubator_ibl incubator_scenes incubator_models)
 set_target_properties(vulkan_review_test PROPERTIES FOLDER "UnitTest/runtime")
 gtest_discover_tests(vulkan_review_test
     WORKING_DIRECTORY "${CMAKE_BINARY_DIR}/test-fixtures"
@@ -188,8 +96,8 @@ add_executable(model_preparation_test
 )
 target_link_libraries(model_preparation_test PRIVATE GTest::gtest_main GTest::gmock_main IncubatorRuntime vulkan imgui)
 target_include_directories(model_preparation_test PRIVATE ${CMAKE_SOURCE_DIR}/src ${CMAKE_SOURCE_DIR}/test)
-target_compile_definitions(model_preparation_test PRIVATE RUNTIME_TEST_ASSET_DIR="${RUNTIME_TEST_ASSET_DIR}")
-add_dependencies(model_preparation_test runtime_test_fixtures runtime_test_shaders incubator_models)
+target_compile_definitions(model_preparation_test PRIVATE RUNTIME_TEST_ASSET_DIR="${TEST_FIXTURE_ASSET_DIR}")
+add_dependencies(model_preparation_test test_fixtures test_shaders incubator_models)
 set_target_properties(model_preparation_test PROPERTIES FOLDER "UnitTest/runtime")
 gtest_discover_tests(model_preparation_test
     WORKING_DIRECTORY "${CMAKE_BINARY_DIR}"
@@ -198,8 +106,8 @@ gtest_discover_tests(model_preparation_test
 add_executable(imgui_integration_test imgui_integration_test.cpp)
 target_link_libraries(imgui_integration_test PRIVATE GTest::gtest_main GTest::gmock_main IncubatorRuntime vulkan imgui)
 target_include_directories(imgui_integration_test PRIVATE ${CMAKE_SOURCE_DIR}/src ${CMAKE_SOURCE_DIR}/test)
-target_compile_definitions(imgui_integration_test PRIVATE RUNTIME_TEST_ASSET_DIR="${RUNTIME_TEST_ASSET_DIR}")
-add_dependencies(imgui_integration_test runtime_test_fixtures runtime_test_shaders)
+target_compile_definitions(imgui_integration_test PRIVATE RUNTIME_TEST_ASSET_DIR="${TEST_FIXTURE_ASSET_DIR}")
+add_dependencies(imgui_integration_test test_fixtures test_shaders)
 set_target_properties(imgui_integration_test PROPERTIES FOLDER "UnitTest/runtime")
 gtest_discover_tests(imgui_integration_test
     WORKING_DIRECTORY "${CMAKE_BINARY_DIR}/test-fixtures"

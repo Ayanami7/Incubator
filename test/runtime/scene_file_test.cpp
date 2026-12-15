@@ -330,7 +330,7 @@ namespace
     {
         auto io = Fio::createPlatformFileIO();
         const auto base = std::filesystem::path(SCENE_FIXTURE_DIR);
-        const auto loaded = Scene::readScene(*io, Utils::Utf8::toUtf8String(base / "mixed.json"));
+        const auto loaded = Scene::readScene(*io, Utils::Utf8::toUtf8String(base / "serialization.json"));
         ASSERT_EQ(loaded.entities.size(), 2u);
         ASSERT_TRUE(loaded.entities[0].model);
         EXPECT_EQ(loaded.entities[0].model->path(), "models/兔子/模型.gltf");

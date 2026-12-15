@@ -27,8 +27,8 @@ add_executable(editor_test
 )
 target_link_libraries(editor_test PRIVATE GTest::gtest_main IncubatorEditorSupport vulkan)
 target_include_directories(editor_test PRIVATE "${CMAKE_SOURCE_DIR}" "${CMAKE_SOURCE_DIR}/test")
-target_compile_definitions(editor_test PRIVATE RUNTIME_TEST_ASSET_DIR="${CMAKE_BINARY_DIR}/test-fixtures/assets")
-add_dependencies(editor_test runtime_test_fixtures runtime_test_shaders incubator_assets editor_resources)
+target_compile_definitions(editor_test PRIVATE RUNTIME_TEST_ASSET_DIR="${TEST_FIXTURE_ASSET_DIR}")
+add_dependencies(editor_test test_fixtures test_shaders incubator_assets editor_resources)
 set_target_properties(editor_test PROPERTIES FOLDER "UnitTest/app/editor")
 gtest_discover_tests(editor_test WORKING_DIRECTORY "${CMAKE_BINARY_DIR}" PROPERTIES RUN_SERIAL TRUE TIMEOUT 120 LABELS "gpu\\;editor")
 
@@ -36,8 +36,8 @@ gtest_discover_tests(editor_test WORKING_DIRECTORY "${CMAKE_BINARY_DIR}" PROPERT
 add_executable(editor_showcase_test editor_showcase_test.cpp)
 target_link_libraries(editor_showcase_test PRIVATE GTest::gtest_main IncubatorEditorSupport vulkan)
 target_include_directories(editor_showcase_test PRIVATE "${CMAKE_SOURCE_DIR}" "${CMAKE_SOURCE_DIR}/test")
-target_compile_definitions(editor_showcase_test PRIVATE RUNTIME_TEST_ASSET_DIR="${CMAKE_BINARY_DIR}/test-fixtures/assets")
-add_dependencies(editor_showcase_test runtime_test_fixtures runtime_test_shaders incubator_assets)
+target_compile_definitions(editor_showcase_test PRIVATE RUNTIME_TEST_ASSET_DIR="${TEST_FIXTURE_ASSET_DIR}")
+add_dependencies(editor_showcase_test test_fixtures test_shaders incubator_assets)
 set_target_properties(editor_showcase_test PROPERTIES FOLDER "UnitTest/app/editor")
 gtest_discover_tests(editor_showcase_test
     WORKING_DIRECTORY "${CMAKE_BINARY_DIR}"
