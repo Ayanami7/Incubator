@@ -18,6 +18,7 @@
 #include "app/common/viewport.h"
 #include "app/editor/assets/editor_asset_drag.h"
 #include "app/editor/editor_resources.h"
+#include "app/editor/editor_user_data.h"
 #include "app/editor/ui/editor_theme.h"
 #include "runtime/core/error/error.h"
 #include "runtime/core/utils/utf8.h"
@@ -45,17 +46,30 @@ namespace Incubator::Editor
         app.renderer().setUiStyleCallback(EditorTheme::applyEditorTheme);
         workspace_.setIniPath(app.layoutIniFilename(), app.readableLayoutIniPath());
         controller_.setRecentStoragePath(app.recentStoragePath());
-        controller_.setTemplateRoot(app.engineAssetSource().root() / "templates");
+        const auto templateRoot = app.engineAssetSource().root() / "templates";
+        controller_.setTemplateRoot(templateRoot);
+        const auto studioTemplateRoot =
+            !launch.studioTemplateRoot.empty()
+                ? launch.studioTemplateRoot
+                : resolveStudioTemplateRoot(launch.startupScene, templateRoot);
+        const auto defaultStudioRoot =
+            !launch.defaultStudioRoot.empty() ? launch.defaultStudioRoot : defaultStudioProjectDirectory();
+        controller_.setStudioPaths(defaultStudioRoot, studioTemplateRoot);
         if (launch.projectRoot)
             controller_.setProjectRoot(*launch.projectRoot);
         controller_.operations().setNoticeSink([this](NoticeLevel level, std::string_view message) {
             toasts_.push(level, std::string(message));
         });
         controller_.initialize(app, launch.startupScene);
-        if (launch.startupScene.empty() && launch.openScenePrompt)
-            controller_.beginOpen();
         if (!app.userConfig().warning.empty())
             controller_.operations().setStatus(app.userConfig().warning, NoticeLevel::Warning);
+        if (!launch.startupNotice.empty())
+            controller_.operations().setStatus(launch.startupNotice,
+                                               launch.startupNoticeError ? NoticeLevel::Error : NoticeLevel::Info);
+        if (launch.startupScene.empty() && launch.offerStudioRestorePrompt)
+            controller_.beginCreateStudioCopy(launch.startupNotice, launch.startupNoticeError);
+        else if (launch.startupScene.empty() && launch.openScenePrompt)
+            controller_.beginOpen();
         registerCommands(app);
         app.setDebugLineBuilder([this, &app](const Scene::SceneFrame& frame, std::vector<Render::DebugLine>& out) {
             out = buildViewportDebugLinesForSelection(app.scene(), controller_.selectedEntities(), debugOptions_,
@@ -181,6 +195,7 @@ namespace Incubator::Editor
         toasts_.advance(app.lastFrameTime().deltaSeconds());
         commandPalette(app);
         documentDialogs(app);
+        createStudioCopyDialog(app);
         aboutDialog(app);
         if (controller_.consumeSaveRequested())
             controller_.save(app);
@@ -280,6 +295,8 @@ namespace Incubator::Editor
                 controller_.requestSave();
             if (ImGui::MenuItem("Save As..."))
                 controller_.beginSaveAs();
+            if (ImGui::MenuItem("Create Studio Copy from Template..."))
+                controller_.beginCreateStudioCopy();
             if (ImGui::MenuItem("Export Screenshot..."))
                 requestExportScreenshot(app);
             ImGui::Separator();

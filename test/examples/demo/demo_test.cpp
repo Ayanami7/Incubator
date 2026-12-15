@@ -197,4 +197,82 @@ namespace
         EXPECT_THROW(app.run(Demo::makeCallbacks("missing-scene.json")), Error::Exception);
         EXPECT_FALSE(app.isOpen());
     }
+
+    TEST_F(DemoShowcaseTest, LoadsBuiltInStudioTemplateReadOnlyWithoutTouchingUserData)
+    {
+        const fs::path appDir = Utils::Utf8::toFsPath(TEST_APP_DIR);
+        const fs::path studioTemplate = appDir / "assets/templates/studio";
+        const fs::path templateScene = studioTemplate / "scenes/studio.json";
+        ASSERT_TRUE(fs::is_regular_file(templateScene));
+        const auto templateTimeBefore = fs::last_write_time(templateScene);
+
+        fs::path realUserConfig;
+#ifdef _WIN32
+        if (const wchar_t* localAppData = _wgetenv(L"LOCALAPPDATA"))
+            realUserConfig = fs::path(localAppData) / "Incubator";
+#endif
+        std::error_code ec;
+        const bool hadUserConfig = !realUserConfig.empty() && fs::exists(realUserConfig, ec);
+
+        auto cfg = options();
+        cfg.engineAssetRoot = Utils::Utf8::toUtf8String(appDir / "assets");
+        cfg.projectAssetRoot =
+            Utils::Utf8::toUtf8String(App::deriveProjectRootFromSceneFile(templateScene) / "assets");
+
+        Demo::DemoApp app(cfg);
+        auto callbacks = Demo::makeCallbacks(Utils::Utf8::toUtf8String(templateScene));
+        int frames = 0;
+        callbacks.update = [&](auto& session, const auto&) {
+            if (++frames == 3)
+            {
+                EXPECT_EQ(session.scene().entities().size(), 2u);
+                session.requestExit();
+            }
+        };
+        app.run(std::move(callbacks));
+        EXPECT_GE(frames, 3);
+        EXPECT_EQ(fs::last_write_time(templateScene), templateTimeBefore);
+        if (!realUserConfig.empty() && !hadUserConfig)
+            EXPECT_FALSE(fs::exists(realUserConfig, ec));
+    }
+
+    TEST_F(DemoShowcaseTest, MissingTemplateSceneLogsErrorThrowsAndLeavesUserDataUntouched)
+    {
+        std::ostringstream demoMessages;
+        auto demoSink = std::make_shared<spdlog::sinks::ostream_sink_mt>(demoMessages);
+        demoSink->set_pattern("%l|%v");
+        auto demoLogger = Log::Registry::get("demo");
+        demoLogger.addSink(demoSink);
+
+        fs::path realUserConfig;
+        fs::path realDocumentsStudio;
+#ifdef _WIN32
+        if (const wchar_t* localAppData = _wgetenv(L"LOCALAPPDATA"))
+            realUserConfig = fs::path(localAppData) / "Incubator";
+        if (const wchar_t* userProfile = _wgetenv(L"USERPROFILE"))
+            realDocumentsStudio = fs::path(userProfile) / "Documents" / "Incubator" / "Studio";
+#endif
+        std::error_code ec;
+        const bool hadUserConfig = !realUserConfig.empty() && fs::exists(realUserConfig, ec);
+        const bool hadStudioDoc = !realDocumentsStudio.empty() && fs::exists(realDocumentsStudio, ec);
+
+        const fs::path appDir = Utils::Utf8::toFsPath(TEST_APP_DIR);
+        const fs::path missingTemplate = fs::current_path() / "missing_templates/studio/scenes/studio.json";
+        auto cfg = options();
+        cfg.engineAssetRoot = Utils::Utf8::toUtf8String(appDir / "assets");
+        cfg.projectAssetRoot = Utils::Utf8::toUtf8String(missingTemplate.parent_path().parent_path() / "assets");
+
+        {
+            Demo::DemoApp app(cfg);
+            EXPECT_THROW(app.run(Demo::makeCallbacks(Utils::Utf8::toUtf8String(missingTemplate))), Error::Exception);
+            EXPECT_FALSE(app.isOpen());
+        }
+
+        EXPECT_NE(demoMessages.str().find("error|"), std::string::npos) << demoMessages.str();
+        EXPECT_NE(demoMessages.str().find("missing; Demo cannot start"), std::string::npos) << demoMessages.str();
+        if (!realUserConfig.empty() && !hadUserConfig)
+            EXPECT_FALSE(fs::exists(realUserConfig, ec));
+        if (!realDocumentsStudio.empty() && !hadStudioDoc)
+            EXPECT_FALSE(fs::exists(realDocumentsStudio, ec));
+    }
 }  // namespace

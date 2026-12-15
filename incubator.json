@@ -4,5 +4,5 @@
     "width": 1920,
     "height": 1080
   },
-  "startupScene": "assets/scenes/shadows.json"
+  "startupScene": "assets/templates/studio/scenes/studio.json"
 }

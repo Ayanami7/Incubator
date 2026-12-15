@@ -1,0 +1,115 @@
+{
+  "version": 1,
+  "entities": [
+    {
+      "name": "Studio Subject",
+      "model": {
+        "path": "models/studio/subject.obj",
+        "prepare": {
+          "mipMode": "fullChain",
+          "sampler": {
+            "minFilter": "linear",
+            "magFilter": "linear",
+            "mipFilter": "linear"
+          },
+          "shading": "pbr"
+        }
+      },
+      "transform": {
+        "position": [
+          0,
+          0,
+          0
+        ],
+        "rotation": [
+          0,
+          0,
+          0,
+          1
+        ],
+        "scale": [
+          1,
+          1,
+          1
+        ]
+      },
+      "visible": true
+    },
+    {
+      "name": "Studio Pedestal",
+      "model": {
+        "path": "models/studio/pedestal.obj",
+        "prepare": {
+          "mipMode": "fullChain",
+          "sampler": {
+            "minFilter": "linear",
+            "magFilter": "linear",
+            "mipFilter": "linear"
+          },
+          "shading": "pbr"
+        }
+      },
+      "transform": {
+        "position": [
+          0,
+          0,
+          0
+        ],
+        "rotation": [
+          0,
+          0,
+          0,
+          1
+        ],
+        "scale": [
+          1,
+          1,
+          1
+        ]
+      },
+      "visible": true
+    }
+  ],
+  "camera": {
+    "position": [
+      3.4,
+      2.2,
+      4.6
+    ],
+    "rotation": [
+      -0.17863546028704871,
+      0.30373933574327433,
+      0.05808936021889234,
+      0.934054288828882
+    ],
+    "perspective": {
+      "verticalFov": 0.7853982,
+      "nearPlane": 0.1,
+      "farPlane": 100
+    }
+  },
+  "lighting": {
+    "direction": [
+      -0.6,
+      -1,
+      -0.4
+    ],
+    "color": [
+      1,
+      0.96,
+      0.92
+    ],
+    "intensity": 1.15,
+    "ambient": 0.18
+  },
+  "display": {
+    "toneMapping": "reinhard",
+    "exposureEv": 0
+  },
+  "clearColor": [
+    0.12,
+    0.16,
+    0.22,
+    1
+  ]
+}

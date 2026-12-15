@@ -14,14 +14,15 @@ namespace
 
     TEST_F(EditorShowcaseTest, BuiltinPbrShowcaseOpensViaFileBrowserMatchesPbrBaselineAndExportsComparison)
     {
-        // 验证构建部署产物就位，且默认启动配置仍指向阴影场景。
-        ASSERT_TRUE(fs::exists(appDir_ / "assets/scenes/pbr-showcase.json"));
+        // 验证内置 Studio 模板部署就位，且不再部署四个技术场景与默认配置指向 Studio 模板。
+        ASSERT_TRUE(fs::is_regular_file(appDir_ / "assets/templates/studio/scenes/studio.json"));
+        ASSERT_TRUE(fs::is_regular_file(appDir_ / "assets/templates/studio/assets/models/studio/subject.obj"));
         ASSERT_TRUE(fs::exists(appDir_ / "incubator.json"));
         {
             auto buildIo = NativeIO::createPlatformFileIO();
             const auto startupConfig =
                 App::readStartupConfig(*buildIo, Utils::Utf8::toUtf8String(appDir_ / "incubator.json"));
-            EXPECT_EQ(startupConfig.startupScene, "assets/scenes/shadows.json");
+            EXPECT_EQ(startupConfig.startupScene, "assets/templates/studio/scenes/studio.json");
         }
 
         copyShowcaseModels();

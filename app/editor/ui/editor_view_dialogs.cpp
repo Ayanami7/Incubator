@@ -53,6 +53,8 @@ namespace Incubator::Editor
         add("File", "Open Scene", EditorIcons::FOLDER, "", [this, &app] { controller_.requestOpen(app); });
         add("File", "Save Scene", EditorIcons::SAVE, "Ctrl+S", [this] { controller_.requestSave(); });
         add("File", "Save Scene As", EditorIcons::COPY, "", [this] { controller_.beginSaveAs(); });
+        add("File", "Create Studio Copy from Template", EditorIcons::FOLDER, "",
+            [this] { controller_.beginCreateStudioCopy(); });
         add("File", "Import External Model", EditorIcons::ADD, "", [this, &app] {
             if (importModel(app))
             {
@@ -309,6 +311,62 @@ namespace Incubator::Editor
         }
         if (!open || requested != requestedDocumentDialog())
             documentDialog_ = DocumentDialog::None;
+    }
+
+    void EditorView::createStudioCopyDialog(EditorApp& app)
+    {
+        constexpr auto TITLE = "Create Studio Copy";
+        const bool requested = controller_.isCreateStudioCopyOpen();
+        if (requested != studioCopyModalOpen_)
+        {
+            if (requested)
+            {
+                ImGui::OpenPopup(TITLE);
+            }
+            else if (ImGui::IsPopupOpen(TITLE) && beginCenteredModal(TITLE, 30.0f))
+            {
+                ImGui::CloseCurrentPopup();
+                ImGui::EndPopup();
+            }
+            studioCopyModalOpen_ = requested;
+        }
+        if (!requested)
+            return;
+
+        bool open = true;
+        if (beginCenteredModal(TITLE, 30.0f, &open))
+        {
+            const bool escape = ImGui::IsKeyPressed(ImGuiKey_Escape, false);
+            ImGui::TextWrapped(
+                "Create a fresh Studio project copy from the built-in template without modifying or deleting existing user files.");
+            ImGui::Spacing();
+            ImGui::TextUnformatted("Destination folder");
+            ImGui::SetNextItemWidth(-1);
+            auto& path = controller_.studioCopyPathBuffer();
+            ImGui::InputText("##studio-copy-path", path.data(), path.size());
+            if (!controller_.message().empty())
+            {
+                ImGui::PushTextWrapPos();
+                if (controller_.messageError())
+                    ImGui::TextColored(EditorTheme::errorColor(), "%s", controller_.message().c_str());
+                else
+                    ImGui::TextUnformatted(controller_.message().c_str());
+                ImGui::PopTextWrapPos();
+            }
+            ImGui::Separator();
+            if (ImGui::Button("Cancel") || escape)
+                open = false;
+            ImGui::SameLine();
+            if (confirmButton("Create Copy"))
+                controller_.confirmCreateStudioCopy(app);
+            if (!open || !controller_.isCreateStudioCopyOpen())
+                ImGui::CloseCurrentPopup();
+            ImGui::EndPopup();
+        }
+        if (!open)
+            controller_.cancelCreateStudioCopy();
+        if (!open || !controller_.isCreateStudioCopyOpen())
+            studioCopyModalOpen_ = false;
     }
 
     void EditorView::aboutDialog(EditorApp& app)

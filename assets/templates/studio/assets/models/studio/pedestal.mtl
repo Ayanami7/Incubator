@@ -1,0 +1,4 @@
+newmtl studio_pedestal
+Kd 0.68 0.70 0.74
+Ks 0.15 0.15 0.15
+Ns 64.0

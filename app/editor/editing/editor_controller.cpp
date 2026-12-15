@@ -236,7 +236,15 @@ namespace Incubator::Editor
 
     Scene::EntityId EditorController::createEntity(EditorApp& app)
     {
-        return createEntity(app.scene(), app.clearColor());
+        const std::string_view preset = creationPath(useObj_);
+        if (app.assetSource().exists(preset))
+            return addModel(app, preset, initialTransform(useObj_)) ? operations_.selected() : Scene::EntityId{};
+
+        const std::string_view studioCandidate = useObj_ ? "models/studio/pedestal.obj" : "models/studio/subject.obj";
+        if (app.assetSource().exists(studioCandidate))
+            return addModel(app, studioCandidate) ? operations_.selected() : Scene::EntityId{};
+
+        return addModel(app, preset, initialTransform(useObj_)) ? operations_.selected() : Scene::EntityId{};
     }
 
     bool EditorController::addModel(Scene::Scene& scene, const std::array<float, 4>& clearColor, std::string_view path,
@@ -365,6 +373,123 @@ namespace Incubator::Editor
         std::error_code ec;
         const fs::path absRoot = fs::absolute(templateRoot, ec);
         templateRoot_ = normalizeCleanPath(ec ? templateRoot : absRoot);
+    }
+
+    void EditorController::setStudioPaths(std::filesystem::path defaultStudioRoot,
+                                          std::filesystem::path studioTemplateRoot)
+    {
+        std::error_code ec;
+        if (defaultStudioRoot.empty())
+        {
+            defaultStudioRoot_.clear();
+        }
+        else
+        {
+            const fs::path absStudio = fs::absolute(defaultStudioRoot, ec);
+            defaultStudioRoot_ = normalizeCleanPath(ec ? defaultStudioRoot : absStudio);
+        }
+
+        if (studioTemplateRoot.empty())
+        {
+            studioTemplateRoot_.clear();
+        }
+        else
+        {
+            const fs::path absTemplate = fs::absolute(studioTemplateRoot, ec);
+            studioTemplateRoot_ = normalizeCleanPath(ec ? studioTemplateRoot : absTemplate);
+        }
+    }
+
+    void EditorController::beginCreateStudioCopy(std::string_view initialMessage, bool isError)
+    {
+        lastCreatedStudioScene_.reset();
+        const fs::path suggested = suggestNewStudioDirectory(defaultStudioRoot_);
+        studioCopyPath_ = pathBuffer(suggested.empty() ? std::string() : toNormalizedUtf8(suggested));
+        createStudioCopyOpen_ = true;
+        if (!initialMessage.empty())
+            operations_.setStatus(std::string(initialMessage), isError ? NoticeLevel::Error : NoticeLevel::Info);
+        else if (operations_.messageError())
+            operations_.setStatus("Choose a new or empty destination folder for the Studio copy.", false);
+    }
+
+    void EditorController::cancelCreateStudioCopy()
+    {
+        createStudioCopyOpen_ = false;
+        operations_.setStatus("Cancelled creating Studio copy; existing files remain untouched.", false);
+    }
+
+    void EditorController::setStudioCopyPath(std::string_view path)
+    {
+        studioCopyPath_ = pathBuffer(path);
+    }
+
+    bool EditorController::confirmCreateStudioCopy(FileIO::FileIO* fileIO)
+    {
+        std::string_view raw(studioCopyPath_.data());
+        while (!raw.empty() && std::isspace(static_cast<unsigned char>(raw.front())))
+            raw.remove_prefix(1);
+        while (!raw.empty() && std::isspace(static_cast<unsigned char>(raw.back())))
+            raw.remove_suffix(1);
+
+        if (raw.empty())
+        {
+            operations_.setStatus("Destination directory cannot be empty.", true);
+            return false;
+        }
+        if (raw.find('\0') != std::string_view::npos || !Utils::Utf8::isValid(raw))
+        {
+            operations_.setStatus("Invalid UTF-8 destination directory path.", true);
+            return false;
+        }
+        if (studioTemplateRoot_.empty() || !isValidStudioTemplate(studioTemplateRoot_))
+        {
+            const std::string msg = fmt::format("Built-in Studio template '{}' is missing or incomplete.",
+                                                toNormalizedUtf8(studioTemplateRoot_));
+            operations_.setStatus(msg, true);
+            Log::Registry::get("editor").error("{}", msg);
+            return false;
+        }
+
+        const fs::path targetDir = Utils::Utf8::toFsPath(raw);
+        std::string copyError;
+        if (!copyStudioTemplateToDirectory(targetDir, studioTemplateRoot_, copyError))
+        {
+            operations_.setStatus(copyError, true);
+            Log::Registry::get("editor").error("{}", copyError);
+            return false;
+        }
+
+        std::error_code ec;
+        const fs::path absTarget = normalizeCleanPath(fs::absolute(targetDir, ec));
+        const fs::path newScenePath = (ec ? normalizeCleanPath(targetDir) : absTarget) / "scenes" / "studio.json";
+        const std::string sceneUtf8 = toNormalizedUtf8(newScenePath);
+        lastCreatedStudioScene_ = sceneUtf8;
+        createStudioCopyOpen_ = false;
+
+        bool recentSaved = true;
+        if (!recentStoragePath_.empty() && isRecentSceneRecordable(newScenePath, templateRoot_))
+        {
+            recordRecentScene(sceneUtf8);
+            recentSaved = saveRecentScenes(fileIO);
+        }
+        else
+        {
+            recordRecentScene(sceneUtf8);
+        }
+
+        if (recentSaved)
+        {
+            operations_.setStatus(
+                fmt::format("Created Studio copy at '{}'. Restart the Editor to open the new copy.",
+                            toNormalizedUtf8(ec ? targetDir : absTarget)),
+                NoticeLevel::Success);
+        }
+        return true;
+    }
+
+    bool EditorController::confirmCreateStudioCopy(EditorApp& app)
+    {
+        return confirmCreateStudioCopy(&app.fileIO());
     }
 
     void EditorController::recordAndPersistRecent(std::string_view path, FileIO::FileIO* fileIO)

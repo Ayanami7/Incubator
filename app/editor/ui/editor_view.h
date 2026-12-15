@@ -19,12 +19,17 @@
 
 namespace Incubator::Editor
 {
-    /// @brief 编辑器视图会话启动上下文（用于传入初始场景与所属项目根目录）。
+    /// @brief 编辑器视图会话启动上下文（用于传入初始场景、项目根与 Studio 恢复提示状态）。
     struct EditorLaunchConfig
     {
         std::string startupScene;
         std::optional<std::filesystem::path> projectRoot;
         bool openScenePrompt = false;
+        std::filesystem::path defaultStudioRoot;
+        std::filesystem::path studioTemplateRoot;
+        bool offerStudioRestorePrompt = false;
+        std::string startupNotice;
+        bool startupNoticeError = false;
     };
 
     /// @brief 实现 Editor 中的模型场景 ImGui 视图与交互转发。
@@ -86,6 +91,7 @@ namespace Incubator::Editor
         void commandPalette(EditorApp& app);
         DocumentDialog requestedDocumentDialog() const;
         void documentDialogs(EditorApp& app);
+        void createStudioCopyDialog(EditorApp& app);
         void aboutDialog(EditorApp& app);
         void drawToasts(EditorApp& app);
 
@@ -162,6 +168,7 @@ namespace Incubator::Editor
         glm::vec3 rotationDraftDegrees_{0.0f};
         std::array<char, 128> outlineFilter_{};
         DocumentDialog documentDialog_ = DocumentDialog::None;
+        bool studioCopyModalOpen_ = false;
         EditorCommandPalette commands_;
         EditorToastQueue toasts_;
         std::array<char, 128> commandSearch_{};

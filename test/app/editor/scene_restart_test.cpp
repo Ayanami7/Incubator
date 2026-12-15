@@ -8,8 +8,10 @@
 #include <string_view>
 
 #include "app/editor/editor_app.h"
+#include "app/editor/editor_user_data.h"
 #include "app/editor/ui/editor_view.h"
 #include "app/editor/viewport/gizmo.h"
+#include "runtime/core/utils/utf8.h"
 #include "runtime/scene/scene_description.h"
 #include "test/app/editor/showcase_scene.h"
 
@@ -44,10 +46,118 @@ namespace
         const auto qDot = std::abs(glm::dot(actual.rotation(), expected.rotation()));
         return posDiff < 1e-4f && scaleDiff < 1e-4f && qDot > 0.9999f;
     }
+    int runStudioCrossCheck(int argc, char** argv)
+    {
+        namespace fs = std::filesystem;
+        const std::string_view mode(argv[1]);
+        const fs::path projectRoot = Incubator::Utils::Utf8::toFsPath(argv[2]);
+        const fs::path userConfigDir = Incubator::Utils::Utf8::toFsPath(argv[3]);
+        const std::string tag(argv[4]);
+        const fs::path engineAssetRoot = Incubator::Utils::Utf8::toFsPath(argv[5]);
+
+        int result = 0;
+        auto io = Incubator::FileIO::createPlatformFileIO();
+        const auto target = Incubator::Editor::resolveStartupTarget(
+            {}, *io, userConfigDir / "recent.txt", "", engineAssetRoot / "templates", projectRoot);
+        if (target.scenePath.empty() || target.projectRoot.empty())
+        {
+            std::cerr << "resolveStartupTarget failed in " << mode << ": " << target.startupNotice << "\n";
+            return 1;
+        }
+        if (mode == "studio-check" && !target.fromRecent)
+        {
+            std::cerr << "Expected studio-check to resume from shared recent.txt\n";
+            return 1;
+        }
+
+        Incubator::App::SessionOptions options;
+        options.window.visible = false;
+        options.window.width = 1280;
+        options.window.height = 800;
+        options.validation = Incubator::Render::RendererValidationMode::Required;
+        options.engineAssetRoot = Incubator::Utils::Utf8::toUtf8String(engineAssetRoot);
+        options.projectAssetRoot = Incubator::Utils::Utf8::toUtf8String(projectRoot / "assets");
+
+        Incubator::Editor::EditorApp app(options, userConfigDir);
+        Incubator::Editor::EditorView editor;
+        int frame = 0;
+        bool completed = false;
+        app.run({[&](auto& session) {
+                     Incubator::Editor::EditorLaunchConfig initCfg;
+                     initCfg.startupScene = target.scenePath;
+                     initCfg.projectRoot = Incubator::Utils::Utf8::toFsPath(target.projectRoot);
+                     editor.initialize(session, initCfg);
+                 },
+                 [&](auto& session, const auto&) {
+                     if (++frame != 3)
+                         return;
+                     if (mode == "studio-edit")
+                     {
+                         const auto id = editor.controller().createEntity(session);
+                         if (!id.valid())
+                         {
+                             std::cerr << "Failed to create entity in studio-edit\n";
+                             result = 1;
+                         }
+                         else
+                         {
+                             session.scene().setName(id, tag);
+                             if (!editor.controller().save(session) || editor.controller().isDirty())
+                             {
+                                 std::cerr << "Failed to save Studio scene in studio-edit\n";
+                                 result = 1;
+                             }
+                         }
+                     }
+                     else
+                     {
+                         bool found = false;
+                         for (const auto& entity : session.scene().entities())
+                         {
+                             if (entity.name == tag)
+                             {
+                                 found = true;
+                                 break;
+                             }
+                         }
+                         if (!found)
+                         {
+                             std::cerr << "Missing expected entity '" << tag << "' in studio-check\n";
+                             result = 1;
+                         }
+                     }
+                     completed = true;
+                     session.requestExit();
+                 },
+                 [&](auto& session) { editor.ui(session); },
+                 [&](auto& session) { editor.controller().cancelInteraction(session); },
+                 [&](auto& session, auto extent, const auto& input) { editor.input(session, extent, input); },
+                 [&](auto& session) { editor.layout(session); }});
+
+        if (!completed || !fs::is_regular_file(userConfigDir / "layout.ini") ||
+            !fs::is_regular_file(userConfigDir / "recent.txt"))
+        {
+            std::cerr << "Studio cross check missing completed loop or shared user config files\n";
+            return 1;
+        }
+        return result;
+    }
 }  // namespace
 
 int main(int argc, char** argv)
 {
+    if (argc == 6 && (std::string_view(argv[1]) == "studio-edit" || std::string_view(argv[1]) == "studio-check"))
+    {
+        try
+        {
+            return runStudioCrossCheck(argc, argv);
+        }
+        catch (const std::exception& e)
+        {
+            std::cerr << e.what() << "\n";
+            return 1;
+        }
+    }
     if (argc != 3)
         return 2;
     const std::string_view mode(argv[1]);

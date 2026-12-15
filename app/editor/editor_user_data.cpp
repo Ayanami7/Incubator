@@ -182,6 +182,269 @@ namespace Incubator::Editor
 #endif
     }
 
+    std::filesystem::path defaultStudioProjectDirectory()
+    {
+#ifdef _WIN32
+        PWSTR knownPath = nullptr;
+        if (SUCCEEDED(SHGetKnownFolderPath(FOLDERID_Documents, 0, nullptr, &knownPath)) && knownPath)
+        {
+            fs::path result = fs::path(knownPath) / "Incubator" / "Studio";
+            CoTaskMemFree(knownPath);
+            return normalizeCleanPath(result);
+        }
+        if (knownPath)
+            CoTaskMemFree(knownPath);
+        if (const wchar_t* userProfile = _wgetenv(L"USERPROFILE"))
+        {
+            if (*userProfile != L'\0')
+                return normalizeCleanPath(fs::path(userProfile) / "Documents" / "Incubator" / "Studio");
+        }
+        return {};
+#else
+        if (const char* home = std::getenv("HOME"); home && *home != '\0')
+            return normalizeCleanPath(Utils::Utf8::toFsPath(home) / "Documents" / "Incubator" / "Studio");
+        return {};
+#endif
+    }
+
+    bool isValidStudioTemplate(const std::filesystem::path& templateRoot)
+    {
+        if (templateRoot.empty())
+            return false;
+        std::error_code ec;
+        const fs::path absRoot = normalizeCleanPath(fs::absolute(templateRoot, ec));
+        if (ec || !fs::is_directory(absRoot, ec))
+            return false;
+        if (!fs::is_regular_file(absRoot / "scenes" / "studio.json", ec))
+            return false;
+        if (!fs::is_directory(absRoot / "assets", ec))
+            return false;
+        return true;
+    }
+
+    bool copyStudioTemplateToDirectory(const std::filesystem::path& targetRoot,
+                                       const std::filesystem::path& templateRoot,
+                                       std::string& errorMessage)
+    {
+        errorMessage.clear();
+        if (!isValidStudioTemplate(templateRoot))
+        {
+            errorMessage = fmt::format("Built-in Studio template '{}' is missing or incomplete",
+                                       toNormalizedUtf8(templateRoot));
+            return false;
+        }
+        if (targetRoot.empty())
+        {
+            errorMessage = "Destination project directory cannot be empty";
+            return false;
+        }
+
+        std::error_code ec;
+        const fs::path absTarget = normalizeCleanPath(fs::absolute(targetRoot, ec));
+        if (ec)
+        {
+            errorMessage = fmt::format("Invalid destination path '{}': {}", toNormalizedUtf8(targetRoot), ec.message());
+            return false;
+        }
+        const fs::path absTemplate = normalizeCleanPath(fs::absolute(templateRoot, ec));
+        if (ec)
+        {
+            errorMessage = fmt::format("Invalid template path '{}': {}", toNormalizedUtf8(templateRoot), ec.message());
+            return false;
+        }
+
+        if (fs::exists(absTarget, ec))
+        {
+            if (!fs::is_directory(absTarget, ec))
+            {
+                errorMessage =
+                    fmt::format("Destination '{}' already exists and is not a directory", toNormalizedUtf8(absTarget));
+                return false;
+            }
+            if (!fs::is_empty(absTarget, ec) || ec)
+            {
+                errorMessage = fmt::format("Destination directory '{}' is not empty; choose a new folder",
+                                           toNormalizedUtf8(absTarget));
+                return false;
+            }
+        }
+        else if (!fs::create_directories(absTarget, ec))
+        {
+            errorMessage =
+                fmt::format("Cannot create Studio directory '{}': {}", toNormalizedUtf8(absTarget), ec.message());
+            return false;
+        }
+
+        for (fs::recursive_directory_iterator it(absTemplate, ec); !ec && it != fs::recursive_directory_iterator();
+             it.increment(ec))
+        {
+            const fs::path rel = it->path().lexically_relative(absTemplate);
+            if (rel.empty())
+                continue;
+            const fs::path dest = absTarget / rel;
+            if (it->is_directory(ec))
+            {
+                if (!fs::create_directories(dest, ec) && !fs::is_directory(dest, ec))
+                {
+                    errorMessage = fmt::format("Cannot create directory '{}': {}", toNormalizedUtf8(dest), ec.message());
+                    return false;
+                }
+            }
+            else if (it->is_regular_file(ec))
+            {
+                if (!fs::create_directories(dest.parent_path(), ec) && !fs::is_directory(dest.parent_path(), ec))
+                {
+                    errorMessage = fmt::format("Cannot create directory '{}': {}", toNormalizedUtf8(dest.parent_path()),
+                                               ec.message());
+                    return false;
+                }
+                if (!fs::copy_file(it->path(), dest, fs::copy_options::none, ec) || ec)
+                {
+                    errorMessage = fmt::format("Cannot copy template file to '{}': {}", toNormalizedUtf8(dest),
+                                               ec.message());
+                    return false;
+                }
+            }
+        }
+        if (ec)
+        {
+            errorMessage = fmt::format("Failed while copying Studio template: {}", ec.message());
+            return false;
+        }
+        return true;
+    }
+
+    StudioProjectResult ensureStudioProject(const std::filesystem::path& studioRoot,
+                                            const std::filesystem::path& templateRoot, FileIO::FileIO* fileIO)
+    {
+        StudioProjectResult result;
+        if (studioRoot.empty())
+        {
+            result.status = StudioProjectStatus::CopyFailed;
+            result.message = "Studio project directory is unavailable";
+            return result;
+        }
+
+        std::error_code ec;
+        const fs::path absStudio = normalizeCleanPath(fs::absolute(studioRoot, ec));
+        if (ec)
+        {
+            result.status = StudioProjectStatus::CopyFailed;
+            result.message = fmt::format("Invalid Studio directory '{}': {}", toNormalizedUtf8(studioRoot), ec.message());
+            return result;
+        }
+
+        if (!fs::exists(absStudio, ec))
+        {
+            if (!isValidStudioTemplate(templateRoot))
+            {
+                result.status = StudioProjectStatus::TemplateMissing;
+                result.message = fmt::format("Built-in Studio template '{}' was not found",
+                                             toNormalizedUtf8(templateRoot));
+                return result;
+            }
+            std::string errorMessage;
+            if (!copyStudioTemplateToDirectory(absStudio, templateRoot, errorMessage))
+            {
+                result.status = StudioProjectStatus::CopyFailed;
+                result.message = std::move(errorMessage);
+                return result;
+            }
+            result.status = StudioProjectStatus::CreatedFromTemplate;
+            result.projectRoot = toNormalizedUtf8(absStudio);
+            result.scenePath = toNormalizedUtf8(absStudio / "scenes" / "studio.json");
+            result.message = fmt::format("Created Studio project copy at '{}'", result.projectRoot);
+            return result;
+        }
+
+        if (!fs::is_directory(absStudio, ec))
+        {
+            result.status = StudioProjectStatus::PartialMissing;
+            result.message =
+                fmt::format("Studio path '{}' exists and is not a directory", toNormalizedUtf8(absStudio));
+            return result;
+        }
+
+        const fs::path scenesDir = absStudio / "scenes";
+        const fs::path assetsDir = absStudio / "assets";
+        const fs::path studioScene = scenesDir / "studio.json";
+        const bool hasScenesDir = fs::is_directory(scenesDir, ec);
+        const bool hasAssetsDir = fs::is_directory(assetsDir, ec);
+
+        std::vector<std::string> foundScenes;
+        if (hasScenesDir)
+        {
+            for (fs::recursive_directory_iterator it(scenesDir, fs::directory_options::skip_permission_denied, ec);
+                 !ec && it != fs::recursive_directory_iterator(); it.increment(ec))
+            {
+                if (!it->is_regular_file(ec))
+                    continue;
+                std::string ext = Utils::Utf8::toUtf8String(it->path().extension());
+                std::transform(ext.begin(), ext.end(), ext.begin(),
+                               [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+                if (ext == ".json")
+                    foundScenes.push_back(toNormalizedUtf8(it->path()));
+            }
+            std::sort(foundScenes.begin(), foundScenes.end());
+        }
+
+        if (!hasScenesDir || !hasAssetsDir || foundScenes.empty() || !fs::is_regular_file(studioScene, ec))
+        {
+            result.status = StudioProjectStatus::PartialMissing;
+            result.projectRoot = toNormalizedUtf8(absStudio);
+            result.message = fmt::format(
+                "Studio directory '{}' is missing required scenes or assets (including 'scenes/studio.json'); create a fresh copy from the template without overwriting your existing files.",
+                result.projectRoot);
+            return result;
+        }
+
+        const std::string chosenScene = toNormalizedUtf8(studioScene);
+
+        // 若检查默认 studio.json 引用的模型在 assets/ 中缺失或 JSON 无效，标记 PartialMissing。
+        try
+        {
+            std::unique_ptr<FileIO::FileIO> ownedIo;
+            FileIO::FileIO* ioPtr = fileIO;
+            if (!ioPtr)
+            {
+                ownedIo = FileIO::createPlatformFileIO();
+                ioPtr = ownedIo.get();
+            }
+            const auto desc = Scene::readScene(*ioPtr, chosenScene);
+            for (const auto& entity : desc.entities)
+            {
+                if (entity.model && !entity.model->path().empty())
+                {
+                    const fs::path assetFile = assetsDir / Utils::Utf8::toFsPath(entity.model->path());
+                    if (!fs::exists(assetFile, ec) || !fs::is_regular_file(assetFile, ec))
+                    {
+                        result.status = StudioProjectStatus::PartialMissing;
+                        result.projectRoot = toNormalizedUtf8(absStudio);
+                        result.scenePath = chosenScene;
+                        result.message = fmt::format(
+                            "Studio scene '{}' is missing referenced asset '{}'; you can create a fresh copy from the template without overwriting this folder.",
+                            chosenScene, entity.model->path());
+                        return result;
+                    }
+                }
+            }
+        }
+        catch (const std::exception& error)
+        {
+            result.status = StudioProjectStatus::PartialMissing;
+            result.projectRoot = toNormalizedUtf8(absStudio);
+            result.message = fmt::format(
+                "Studio scene '{}' could not be read ({}); you can create a fresh copy from the template.",
+                chosenScene, error.what());
+            return result;
+        }
+
+        result.status = StudioProjectStatus::Ready;
+        result.projectRoot = toNormalizedUtf8(absStudio);
+        result.scenePath = chosenScene;
+        return result;
+    }
+
     UserConfigLayout prepareUserConfigLayout(const std::filesystem::path& directory)
     {
         UserConfigLayout layout;
@@ -384,7 +647,8 @@ namespace Incubator::Editor
     ResolvedStartupTarget resolveStartupTarget(const App::EditorLaunchTarget& explicitLaunch, FileIO::FileIO& fileIO,
                                                const std::filesystem::path& recentPath,
                                                const std::string& defaultStartupScene,
-                                               const std::filesystem::path& templateRoot)
+                                               const std::filesystem::path& templateRoot,
+                                               const std::filesystem::path& defaultStudioRoot)
     {
         ResolvedStartupTarget result;
         if (explicitLaunch.mode != App::EditorLaunchMode::Default)
@@ -423,7 +687,77 @@ namespace Incubator::Editor
             }
         }
 
+        if (!defaultStudioRoot.empty())
+        {
+            const fs::path studioTemplateRoot = resolveStudioTemplateRoot(defaultStartupScene, templateRoot);
+            const auto studio = ensureStudioProject(defaultStudioRoot, studioTemplateRoot, &fileIO);
+            result.studioStatus = studio.status;
+            result.projectRoot = studio.projectRoot;
+            result.scenePath = studio.scenePath;
+            result.startupNotice = studio.message;
+            result.startupNoticeError = studio.status == StudioProjectStatus::PartialMissing ||
+                                        studio.status == StudioProjectStatus::TemplateMissing ||
+                                        studio.status == StudioProjectStatus::CopyFailed;
+            if (!result.scenePath.empty())
+                result.projectScenes = {result.scenePath};
+            return result;
+        }
+
         result.scenePath = defaultStartupScene;
         return result;
+    }
+
+    std::filesystem::path resolveStudioTemplateRoot(const std::string& defaultStartupScene,
+                                                    const std::filesystem::path& templateRoot)
+    {
+        fs::path studioTemplateRoot;
+        if (!defaultStartupScene.empty())
+        {
+            std::error_code ec;
+            const fs::path absDefault = fs::absolute(Utils::Utf8::toFsPath(defaultStartupScene), ec);
+            if (!ec)
+            {
+                try
+                {
+                    studioTemplateRoot = App::deriveProjectRootFromSceneFile(absDefault);
+                }
+                catch (const Error::Exception&)
+                {
+                }
+            }
+        }
+        if (studioTemplateRoot.empty() && !templateRoot.empty())
+            studioTemplateRoot = isValidStudioTemplate(templateRoot) ? templateRoot : (templateRoot / "studio");
+        return normalizeCleanPath(studioTemplateRoot);
+    }
+
+    std::filesystem::path suggestNewStudioDirectory(const std::filesystem::path& baseStudioRoot)
+    {
+        if (baseStudioRoot.empty())
+            return {};
+        std::error_code ec;
+        const fs::path absBase = normalizeCleanPath(fs::absolute(baseStudioRoot, ec));
+        if (ec)
+            return {};
+        const auto isAvailable = [](const fs::path& candidate) {
+            std::error_code checkEc;
+            if (!fs::exists(candidate, checkEc))
+                return !checkEc;
+            return fs::is_directory(candidate, checkEc) && fs::is_empty(candidate, checkEc) && !checkEc;
+        };
+        if (isAvailable(absBase))
+            return absBase;
+
+        const fs::path parent = absBase.parent_path();
+        std::string stem = Utils::Utf8::toUtf8String(absBase.filename());
+        if (stem.empty())
+            stem = "Studio";
+        for (int index = 2; index <= 1000; ++index)
+        {
+            const fs::path candidate = parent / Utils::Utf8::toFsPath(fmt::format("{} ({})", stem, index));
+            if (isAvailable(candidate))
+                return candidate;
+        }
+        return {};
     }
 }  // namespace Incubator::Editor

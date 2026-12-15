@@ -27,7 +27,10 @@ namespace Incubator::Editor
         ImGui::TextUnformatted("New model");
         ImGui::SetNextItemWidth(-1);
         int modelIndex = controller_.useObjModel() ? 1 : 0;
-        if (ImGui::Combo("##model", &modelIndex, "Avocado\0Teapot\0"))
+        const bool hasLegacyPresets = app.assetSource().exists("models/avocado/glTF/Avocado.gltf") ||
+                                      app.assetSource().exists("models/utah_teapot/utah_teapot.obj");
+        const char* modelLabels = hasLegacyPresets ? "Avocado\0Teapot\0" : "Studio Subject\0Studio Pedestal\0";
+        if (ImGui::Combo("##model", &modelIndex, modelLabels))
             controller_.selectModel(modelIndex == 1);
         if (ImGui::Button("Create object", {-1, 0}))
             controller_.createEntity(app);

@@ -22,6 +22,22 @@ int main()
         auto config = App::readStartupConfig(*fileIO);
         log.info("Startup scene: {}", config.startupScene);
         config.options.validation = App::VALIDATION_MODE;
+        const std::filesystem::path startupPath =
+            std::filesystem::absolute(Utils::Utf8::toFsPath(config.startupScene)).lexically_normal();
+        if (!fileIO->exists(startupPath))
+        {
+            log.error("Built-in Studio template scene '{}' is missing; Demo cannot start.", config.startupScene);
+            return 1;
+        }
+        try
+        {
+            const auto projectRoot = App::deriveProjectRootFromSceneFile(startupPath);
+            config.options.projectAssetRoot = Utils::Utf8::toUtf8String(projectRoot / "assets");
+        }
+        catch (const Error::Exception&)
+        {
+            // 非项目结构的自定义启动场景保持默认 projectAssetRoot。
+        }
         Demo::DemoApp app(config.options, std::move(fileIO));
         app.run(Demo::makeCallbacks(config.startupScene));
     }

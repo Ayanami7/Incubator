@@ -8,6 +8,7 @@ add_executable(editor_cpu_test
     editor_widgets_cpu_test.cpp
     editor_viewport_tools_cpu_test.cpp
     editor_user_data_cpu_test.cpp
+    editor_studio_recovery_cpu_test.cpp
 )
 target_link_libraries(editor_cpu_test PRIVATE GTest::gtest_main IncubatorEditorSupport)
 target_include_directories(editor_cpu_test PRIVATE "${CMAKE_SOURCE_DIR}" "${CMAKE_SOURCE_DIR}/test")
@@ -27,11 +28,12 @@ add_executable(editor_test
     editor_material_env_wiring_test.cpp
     editor_project_workflow_test.cpp
     editor_user_data_test.cpp
+    editor_studio_test.cpp
 )
 target_link_libraries(editor_test PRIVATE GTest::gtest_main IncubatorEditorSupport vulkan)
 target_include_directories(editor_test PRIVATE "${CMAKE_SOURCE_DIR}" "${CMAKE_SOURCE_DIR}/test")
 target_compile_definitions(editor_test PRIVATE RUNTIME_TEST_ASSET_DIR="${TEST_FIXTURE_ASSET_DIR}")
-add_dependencies(editor_test test_fixtures test_shaders editor_resources)
+add_dependencies(editor_test test_fixtures test_shaders editor_resources incubator_studio_template incubator_config)
 set_target_properties(editor_test PROPERTIES FOLDER "UnitTest/app/editor")
 gtest_discover_tests(editor_test WORKING_DIRECTORY "${CMAKE_BINARY_DIR}" PROPERTIES RUN_SERIAL TRUE TIMEOUT 120 LABELS "gpu\\;editor")
 

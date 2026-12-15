@@ -3,6 +3,6 @@ add_executable(demo_test demo_test.cpp "${CMAKE_SOURCE_DIR}/examples/demo/demo_a
 target_link_libraries(demo_test PRIVATE GTest::gtest_main IncubatorAppCommon vulkan)
 target_include_directories(demo_test PRIVATE "${CMAKE_SOURCE_DIR}" "${CMAKE_SOURCE_DIR}/test")
 target_compile_definitions(demo_test PRIVATE RUNTIME_TEST_ASSET_DIR="${TEST_FIXTURE_ASSET_DIR}")
-add_dependencies(demo_test test_fixtures test_shaders)
+add_dependencies(demo_test test_fixtures test_shaders incubator_studio_template incubator_ibl incubator_shaders)
 set_target_properties(demo_test PROPERTIES FOLDER "UnitTest/examples/demo")
 gtest_discover_tests(demo_test WORKING_DIRECTORY "${CMAKE_BINARY_DIR}" PROPERTIES RUN_SERIAL TRUE TIMEOUT 120 LABELS "gpu\\;demo")

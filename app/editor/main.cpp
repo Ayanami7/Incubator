@@ -35,30 +35,64 @@ int main(int argc, char** argv)
 
         const auto userConfig = Editor::prepareUserConfigLayout(Editor::defaultUserConfigDirectory());
         const auto templateRoot = Utils::Utf8::toFsPath(config.options.engineAssetRoot) / "templates";
+        const auto studioTemplateRoot = Editor::resolveStudioTemplateRoot(config.startupScene, templateRoot);
+        const auto defaultStudioRoot = Editor::defaultStudioProjectDirectory();
         const auto target = Editor::resolveStartupTarget(
-            launch, *fileIO, Utils::Utf8::toFsPath(userConfig.recentFilePath), config.startupScene, templateRoot);
+            launch, *fileIO, Utils::Utf8::toFsPath(userConfig.recentFilePath), config.startupScene, templateRoot,
+            defaultStudioRoot);
 
-        if (!target.projectRoot.empty())
+        Editor::EditorLaunchConfig launchConfig;
+        launchConfig.defaultStudioRoot = defaultStudioRoot;
+        launchConfig.studioTemplateRoot = studioTemplateRoot;
+        launchConfig.openScenePrompt = target.openScenePrompt;
+        launchConfig.startupNotice = target.startupNotice;
+        launchConfig.startupNoticeError = target.startupNoticeError;
+
+        const bool studioRecoveryNeeded =
+            !target.fromExplicitArgs && !target.fromRecent &&
+            (target.studioStatus == Editor::StudioProjectStatus::PartialMissing ||
+             target.studioStatus == Editor::StudioProjectStatus::TemplateMissing ||
+             target.studioStatus == Editor::StudioProjectStatus::CopyFailed);
+
+        if (studioRecoveryNeeded)
+        {
+            if (target.studioStatus == Editor::StudioProjectStatus::PartialMissing && !target.projectRoot.empty())
+            {
+                const std::filesystem::path studioProjectRoot = Utils::Utf8::toFsPath(target.projectRoot);
+                const std::filesystem::path studioAssets = studioProjectRoot / "assets";
+                if (std::filesystem::is_directory(studioAssets))
+                {
+                    config.options.projectAssetRoot = Utils::Utf8::toUtf8String(studioAssets);
+                    launchConfig.projectRoot = studioProjectRoot;
+                }
+                launchConfig.offerStudioRestorePrompt = Editor::isValidStudioTemplate(studioTemplateRoot);
+            }
+            else if (target.studioStatus == Editor::StudioProjectStatus::CopyFailed)
+            {
+                launchConfig.offerStudioRestorePrompt = Editor::isValidStudioTemplate(studioTemplateRoot);
+            }
+            // 模板或默认 Studio 异常时进入空白可编辑状态并提示，不覆写用户目录也不崩溃退出。
+            launchConfig.startupScene.clear();
+            log.warn("Starting Editor in blank state: {}", target.startupNotice);
+        }
+        else if (!target.projectRoot.empty())
         {
             const std::filesystem::path projectRoot = Utils::Utf8::toFsPath(target.projectRoot);
             config.options.projectAssetRoot = Utils::Utf8::toUtf8String(projectRoot / "assets");
             log.info("Project root: {}", target.projectRoot);
             log.info("Startup scene: {}", target.scenePath.empty() ? "(none)" : target.scenePath);
 
-            Editor::EditorLaunchConfig launchConfig;
             launchConfig.startupScene = target.scenePath;
             launchConfig.projectRoot = projectRoot;
-            launchConfig.openScenePrompt = target.openScenePrompt;
-
-            Editor::EditorApp app(config.options, std::move(fileIO));
-            app.run(Editor::makeCallbacks(std::move(launchConfig)));
         }
         else
         {
             log.info("Startup scene: {}", target.scenePath);
-            Editor::EditorApp app(config.options, std::move(fileIO));
-            app.run(Editor::makeCallbacks(target.scenePath));
+            launchConfig.startupScene = target.scenePath;
         }
+
+        Editor::EditorApp app(config.options, std::move(fileIO));
+        app.run(Editor::makeCallbacks(std::move(launchConfig)));
     }
     catch (const Model::LoadError&)
     {

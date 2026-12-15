@@ -314,6 +314,41 @@ namespace Incubator::Editor
         }
         /// @brief 配置引擎内置模板目录根，用于将模板打开操作排除出最近记录。
         void setTemplateRoot(std::filesystem::path templateRoot);
+        /// @brief 配置默认 Studio 副本目录与 Studio 模板项目目录，用于随时创建新副本或恢复缺失项目。
+        void setStudioPaths(std::filesystem::path defaultStudioRoot, std::filesystem::path studioTemplateRoot);
+        const std::filesystem::path& defaultStudioRoot() const noexcept
+        {
+            return defaultStudioRoot_;
+        }
+        const std::filesystem::path& studioTemplateRoot() const noexcept
+        {
+            return studioTemplateRoot_;
+        }
+
+        /// @brief 打开“从模板创建 Studio 副本”对话框并预填不覆盖现有作品的建议目录。
+        void beginCreateStudioCopy(std::string_view initialMessage = {}, bool isError = false);
+        /// @brief 取消创建 Studio 副本，保持现有项目目录和用户文件原样不动。
+        void cancelCreateStudioCopy();
+        bool isCreateStudioCopyOpen() const noexcept
+        {
+            return createStudioCopyOpen_;
+        }
+        std::vector<char>& studioCopyPathBuffer() noexcept
+        {
+            return studioCopyPath_;
+        }
+        const std::vector<char>& studioCopyPathBuffer() const noexcept
+        {
+            return studioCopyPath_;
+        }
+        void setStudioCopyPath(std::string_view path);
+        const std::optional<std::string>& lastCreatedStudioScene() const noexcept
+        {
+            return lastCreatedStudioScene_;
+        }
+        /// @brief 执行从模板创建 Studio 副本；失败时报错且不写入最近场景记录，成功时登记新副本路径。
+        bool confirmCreateStudioCopy(FileIO::FileIO* fileIO);
+        bool confirmCreateStudioCopy(EditorApp& app);
 
         /// @brief 记录最近打开或保存的场景路径（去重并置顶，最多保留 8 条）。
         void recordRecentScene(std::string_view path);
@@ -546,7 +581,12 @@ namespace Incubator::Editor
         void recordAndPersistRecent(std::string_view path, FileIO::FileIO* fileIO);
         std::optional<std::filesystem::path> projectRoot_;
         std::filesystem::path templateRoot_;
+        std::filesystem::path defaultStudioRoot_;
+        std::filesystem::path studioTemplateRoot_;
         std::string recentStoragePath_;
+        bool createStudioCopyOpen_ = false;
+        std::vector<char> studioCopyPath_ = pathBuffer("");
+        std::optional<std::string> lastCreatedStudioScene_;
         std::string assetDirectory_;
         std::string focusedAssetPath_;
         std::vector<Resource::AssetEntry> assetEntries_;

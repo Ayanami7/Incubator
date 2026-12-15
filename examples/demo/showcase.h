@@ -9,6 +9,8 @@
 #include "app/common/orbit_camera.h"
 #include "app/common/startup_config.h"
 #include "demo_app.h"
+#include "runtime/core/error/error.h"
+#include "runtime/core/log/logger.h"
 #include "runtime/model/model_manager.h"
 #include "runtime/scene/scene_file.h"
 #include "runtime/scene/scene_rebuild.h"
@@ -22,6 +24,13 @@ namespace Incubator::Demo
         void initialize(DemoApp& app, std::string_view path = App::DEFAULT_STARTUP_SCENE)
         {
             ImGui::GetIO().IniFilename = nullptr;
+            if (path.empty() || !app.fileIO().exists(path))
+            {
+                const std::string msg =
+                    "Built-in Studio template scene '" + std::string(path) + "' is missing; Demo cannot start.";
+                Log::Registry::get("demo").error("{}", msg);
+                throw Error::Exception(Error::Code::IO, msg);
+            }
             models_ = std::make_unique<Model::ModelManager>(app.renderer());
             auto built = Scene::rebuildScene(Scene::readScene(app.fileIO(), path),
                                              [this](const auto& source) { return models_->resolve(source); });
