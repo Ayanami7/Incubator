@@ -147,7 +147,8 @@ namespace Incubator
                 return {static_cast<uint32_t>(width), static_cast<uint32_t>(height), static_cast<size_t>(pixelBytes)};
             }
 
-            std::unique_ptr<FloatTextureResource> decodeHdr(const ResourceId& id, std::span<const uint8_t> bytes)
+            std::unique_ptr<FloatTextureResource> decodeHdr(const ResourceId& id, std::span<const uint8_t> bytes,
+                                                            ResourceType resourceType)
             {
                 const auto invalid = [] {
                     throw Error::Exception(Error::Code::IO, "Invalid or truncated Radiance RGBE image");
@@ -246,7 +247,8 @@ namespace Incubator
                 }
                 std::vector<FloatTextureMip> mips;
                 mips.push_back(std::move(mip));
-                return std::make_unique<FloatTextureResource>(id, FloatTextureDimension::Texture2D, std::move(mips));
+                return std::make_unique<FloatTextureResource>(id, FloatTextureDimension::Texture2D, std::move(mips),
+                                                              resourceType);
             }
 
             std::string_view formatName(Detail::ImageFormat format)
@@ -264,7 +266,7 @@ namespace Incubator
             }
 
             std::unique_ptr<FloatTextureResource> decodeKtx1(const ResourceId& id, std::string_view pathUtf8,
-                                                             std::span<const uint8_t> bytes)
+                                                             std::span<const uint8_t> bytes, ResourceType resourceType)
             {
                 if (bytes.size() < 64 || !std::equal(KTX1_MAGIC.begin(), KTX1_MAGIC.end(), bytes.begin()))
                     throw Error::Exception(Error::Code::IO, "Not a KTX1 file or incomplete KTX1 header");
@@ -362,7 +364,7 @@ namespace Incubator
                            width, height, faces, mipLevels, bytes.size(), totalBytes);
                 return std::make_unique<FloatTextureResource>(
                     id, faces == 6u ? FloatTextureDimension::CubeMap : FloatTextureDimension::Texture2D,
-                    std::move(mips));
+                    std::move(mips), resourceType);
             }
         }  // namespace
 
@@ -392,7 +394,9 @@ namespace Incubator
             return {header.width, header.height, std::vector<uint8_t>(decoded.get(), decoded.get() + header.pixelBytes)};
         }
 
-        TextureLoader::TextureLoader(AssetSource& source) : source_(source) {}
+        TextureLoader::TextureLoader(AssetSource& source, ResourceType resourceType)
+            : source_(source), resourceType_(resourceType)
+        {}
 
         std::unique_ptr<ResourceObject> TextureLoader::load(const ResourceId& id, std::string_view virtualPath)
         {
@@ -410,14 +414,15 @@ namespace Incubator
                 }
                 const auto bytes = readInput(*file, name);
                 if (isKtx)
-                    return decodeKtx1(id, pathUtf8, bytes);
+                    return decodeKtx1(id, pathUtf8, bytes, resourceType_);
                 if (isHdr)
-                    return decodeHdr(id, bytes);
+                    return decodeHdr(id, bytes, resourceType_);
                 auto image = Detail::decodeRgba8(bytes, format);
                 Log::Registry::get("resource")
                     .debug("Decoded {} '{}': {}x{}, {} input bytes, {} RGBA8 bytes", name, pathUtf8, image.width,
                            image.height, bytes.size(), image.pixels.size());
-                return std::make_unique<TextureResource>(id, image.width, image.height, std::move(image.pixels));
+                return std::make_unique<TextureResource>(id, image.width, image.height, std::move(image.pixels),
+                                                         resourceType_);
             }
             catch (const Error::Exception& ex)
             {

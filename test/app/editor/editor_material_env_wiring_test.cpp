@@ -536,7 +536,7 @@ namespace
                      app.shadowSettings().enabled = true;
                      EXPECT_FALSE(app.iblEnabled());
                      EXPECT_FALSE(ResourceRegistry::instance()
-                                      .lookup(ResourceType::TEXTURE, "ibl/studio_irradiance.ktx")
+                                      .lookup(ResourceType::ENGINE_TEXTURE, "ibl/studio_irradiance.ktx")
                                       .valid());
                  },
                  [&](auto& app, const auto&) {
@@ -557,7 +557,7 @@ namespace
                          case 0:
                              EXPECT_FALSE(app.iblEnabled());
                              EXPECT_FALSE(ResourceRegistry::instance()
-                                              .lookup(ResourceType::TEXTURE, "ibl/studio_irradiance.ktx")
+                                              .lookup(ResourceType::ENGINE_TEXTURE, "ibl/studio_irradiance.ktx")
                                               .valid());
                              baseExtent = app.sceneOutput().extent();
                              Render::Detail::RendererReviewAccess::withSceneOutput(
@@ -578,7 +578,8 @@ namespace
                              for (const char* iblPath :
                                   {"ibl/studio_irradiance.ktx", "ibl/studio_prefiltered.ktx", "ibl/studio_brdf_lut.ktx"})
                              {
-                                 const auto id = ResourceRegistry::instance().lookup(ResourceType::TEXTURE, iblPath);
+                                 const auto id =
+                                     ResourceRegistry::instance().lookup(ResourceType::ENGINE_TEXTURE, iblPath);
                                  ASSERT_TRUE(id.valid());
                                  EXPECT_EQ(ResourceRegistry::instance().refCount(id), 0u);
                              }

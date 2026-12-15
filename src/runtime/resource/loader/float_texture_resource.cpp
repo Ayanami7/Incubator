@@ -10,8 +10,8 @@
 namespace Incubator::Resource
 {
     FloatTextureResource::FloatTextureResource(ResourceId id, FloatTextureDimension dimension,
-                                               std::vector<FloatTextureMip> mips)
-        : ResourceObject(id, ResourceType::TEXTURE), dimension_(dimension), mips_(std::move(mips))
+                                               std::vector<FloatTextureMip> mips, ResourceType type)
+        : ResourceObject(id, type), dimension_(dimension), mips_(std::move(mips))
     {
         if (dimension_ != FloatTextureDimension::Texture2D && dimension_ != FloatTextureDimension::CubeMap)
             throw Error::Exception(Error::Code::CONFIG, "Float texture dimension is invalid");

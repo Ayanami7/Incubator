@@ -44,5 +44,9 @@ namespace Incubator::App
         std::string iblEquirectFragmentShader = "shaders/ibl_equirect_to_cube.frag.spv";
         std::string iblIrradianceFragmentShader = "shaders/ibl_irradiance.frag.spv";
         std::string iblPrefilterFragmentShader = "shaders/ibl_prefilter.frag.spv";
+        /// @brief 引擎内置只读资产目录（Shader、默认 IBL 等），UTF-8 路径。
+        std::string engineAssetRoot = "assets";
+        /// @brief 当前打开项目的资产目录（模型、纹理、自定义 HDRI 等），UTF-8 路径。
+        std::string projectAssetRoot = "assets";
     };
 }  // namespace Incubator::App

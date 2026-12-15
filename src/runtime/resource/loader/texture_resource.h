@@ -18,7 +18,8 @@ namespace Incubator
             static constexpr uint32_t MAX_DIMENSION = 4096;
             static constexpr uint64_t MAX_PIXEL_BYTES = 64u * 1024u * 1024u;
 
-            TextureResource(ResourceId id, uint32_t width, uint32_t height, std::vector<uint8_t> pixels);
+            TextureResource(ResourceId id, uint32_t width, uint32_t height, std::vector<uint8_t> pixels,
+                            ResourceType type = ResourceType::TEXTURE);
 
             uint32_t width() const noexcept
             {

@@ -15,6 +15,8 @@ namespace Incubator
         enum class ResourceType : Utils::Hash
         {
             TEXTURE = Utils::constHash("TEXTURE"),
+            /// @brief 引擎内置只读纹理（如默认 IBL/LUT），与项目纹理 TEXTURE 隔离存储避免同名冲突。
+            ENGINE_TEXTURE = Utils::constHash("ENGINE_TEXTURE"),
             MODEL = Utils::constHash("MODEL"),
             SHADER = Utils::constHash("SHADER"),
             INVALID = 0

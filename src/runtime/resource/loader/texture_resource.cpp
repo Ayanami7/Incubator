@@ -9,8 +9,9 @@ namespace Incubator
 {
     namespace Resource
     {
-        TextureResource::TextureResource(ResourceId id, uint32_t width, uint32_t height, std::vector<uint8_t> pixels)
-            : ResourceObject(id, ResourceType::TEXTURE), width_(width), height_(height), pixels_(std::move(pixels))
+        TextureResource::TextureResource(ResourceId id, uint32_t width, uint32_t height, std::vector<uint8_t> pixels,
+                                         ResourceType type)
+            : ResourceObject(id, type), width_(width), height_(height), pixels_(std::move(pixels))
         {
             if (width == 0 || height == 0 || width > MAX_DIMENSION || height > MAX_DIMENSION)
             {

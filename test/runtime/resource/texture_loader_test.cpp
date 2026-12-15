@@ -824,4 +824,48 @@ namespace
         ASSERT_TRUE(badTrunc.failure().has_value());
         EXPECT_NE(badTrunc.failure()->reason.find("Truncated"), std::string::npos);
     }
+
+    TEST_F(TextureLoaderTest, EngineTextureSlotIsolatesSamePathFromProjectTextures)
+    {
+        const fs::path engineRoot = testDirectory_ / "engine-assets";
+        fs::create_directories(engineRoot / Utils::Utf8::toFsPath("纹理"));
+        {
+            const auto enginePng = storedFixture("direction_rgba");
+            std::ofstream out(engineRoot / Utils::Utf8::toFsPath("纹理/测试.png"), std::ios::binary);
+            out.write(reinterpret_cast<const char*>(enginePng.data()), static_cast<std::streamsize>(enginePng.size()));
+            ASSERT_TRUE(out.good());
+        }
+        {
+            const auto onlyEnginePng = storedFixture("reference_rgba");
+            std::ofstream out(engineRoot / Utils::Utf8::toFsPath("纹理/仅引擎存在.png"), std::ios::binary);
+            out.write(reinterpret_cast<const char*>(onlyEnginePng.data()),
+                      static_cast<std::streamsize>(onlyEnginePng.size()));
+            ASSERT_TRUE(out.good());
+        }
+        writeBytes(storedFixture("reference_rgba"), "纹理/测试.png");
+
+        AssetSource engineSource(*fileIO_, engineRoot);
+        ResourceManager::instance().registerLoader(
+            ResourceType::ENGINE_TEXTURE, std::make_unique<TextureLoader>(engineSource, ResourceType::ENGINE_TEXTURE));
+
+        const auto projectHold = ResourceManager::instance().hold<TextureResource>(ResourceType::TEXTURE, "纹理/测试.png");
+        const auto engineHold =
+            ResourceManager::instance().hold<TextureResource>(ResourceType::ENGINE_TEXTURE, "纹理/测试.png");
+        ASSERT_TRUE(projectHold);
+        ASSERT_TRUE(engineHold);
+
+        const auto* projectTex = projectHold.get<TextureResource>();
+        const auto* engineTex = engineHold.get<TextureResource>();
+        ASSERT_NE(projectTex, nullptr);
+        ASSERT_NE(engineTex, nullptr);
+        EXPECT_EQ(projectTex->type(), ResourceType::TEXTURE);
+        EXPECT_EQ(engineTex->type(), ResourceType::ENGINE_TEXTURE);
+        EXPECT_EQ(projectTex->pixels(), REFERENCE_PIXELS);
+        EXPECT_NE(engineTex->pixels(), REFERENCE_PIXELS);
+
+        // 项目资产根缺失时，不静默回退到引擎资产根加载同名文件。
+        EXPECT_FALSE(ResourceManager::instance().hold<TextureResource>(ResourceType::TEXTURE, "纹理/仅引擎存在.png"));
+        EXPECT_TRUE(
+            ResourceManager::instance().hold<TextureResource>(ResourceType::ENGINE_TEXTURE, "纹理/仅引擎存在.png"));
+    }
 }  // namespace

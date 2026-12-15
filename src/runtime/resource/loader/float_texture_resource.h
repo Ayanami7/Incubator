@@ -30,7 +30,8 @@ namespace Incubator::Resource
         static constexpr uint32_t MAX_DIMENSION = 4096;
         static constexpr uint64_t MAX_PIXEL_BYTES = 64u * 1024u * 1024u;
 
-        FloatTextureResource(ResourceId id, FloatTextureDimension dimension, std::vector<FloatTextureMip> mips);
+        FloatTextureResource(ResourceId id, FloatTextureDimension dimension, std::vector<FloatTextureMip> mips,
+                             ResourceType type = ResourceType::TEXTURE);
 
         FloatTextureDimension dimension() const noexcept
         {

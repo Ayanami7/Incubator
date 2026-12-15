@@ -13,12 +13,14 @@ namespace Incubator
         class TextureLoader final : public LoaderBase
         {
         public:
-            explicit TextureLoader(AssetSource& source);
+            /// @brief 构造绑定到指定资产源及资源槽位类型的纹理加载器。
+            explicit TextureLoader(AssetSource& source, ResourceType resourceType = ResourceType::TEXTURE);
 
             std::unique_ptr<ResourceObject> load(const ResourceId& id, std::string_view virtualPath) override;
 
         private:
             AssetSource& source_;
+            ResourceType resourceType_ = ResourceType::TEXTURE;
         };
     }  // namespace Resource
 }  // namespace Incubator

@@ -85,7 +85,9 @@ namespace Incubator::App
         Render::Renderer& renderer();
         /// @brief 获取当前会话文件服务的借用引用。
         FileIO::FileIO& fileIO();
-        /// @brief 获取会话绑定的资产源，借用期截至会话关闭。
+        /// @brief 获取引擎内置资产源，借用期截至会话关闭。
+        Resource::AssetSource& engineAssetSource();
+        /// @brief 获取会话绑定的项目资产源，借用期截至会话关闭。
         Resource::AssetSource& assetSource();
         /// @brief 获取当前 Scene 的借用引用。
         /// @note 仅在会话打开时有效；调用 setScene 后必须重新获取。
@@ -196,6 +198,7 @@ namespace Incubator::App
         std::string name_;
         SessionOptions options_;
         std::unique_ptr<FileIO::FileIO> fileIO_;
+        std::unique_ptr<Resource::AssetSource> engineAssetSource_;
         std::unique_ptr<Resource::AssetSource> assetSource_;
         std::unique_ptr<Window::Window> window_;
         std::unique_ptr<Render::Renderer> renderer_;

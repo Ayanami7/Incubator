@@ -542,8 +542,8 @@ namespace
             auto state = std::make_shared<Lifetime>();
             EXPECT_THROW(Editor::EditorApp(options(), std::make_unique<TrackedFileIO>(state)), Error::Exception);
             EXPECT_TRUE(state->ioDestroyed && !state->routesEmptyAtIoClose && !*destroyed && manager.hasLoader(type));
-            EXPECT_FALSE(manager.hasLoader(ResourceType::SHADER) || manager.hasLoader(ResourceType::TEXTURE) ||
-                         manager.hasLoader(ResourceType::MODEL));
+            EXPECT_FALSE(manager.hasLoader(ResourceType::SHADER) || manager.hasLoader(ResourceType::ENGINE_TEXTURE) ||
+                         manager.hasLoader(ResourceType::TEXTURE) || manager.hasLoader(ResourceType::MODEL));
             { const auto hold = manager.hold<OriginalResource>(type, "original.txt"); ASSERT_TRUE(hold); EXPECT_EQ(hold.get<OriginalResource>()->type(), type); }
             manager.reset();
             EXPECT_TRUE(*destroyed);

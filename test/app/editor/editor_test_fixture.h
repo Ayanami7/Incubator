@@ -282,7 +282,8 @@ namespace Incubator::Test
         void routes()
         {
             const auto& m = ResourceManager::instance();
-            EXPECT_TRUE(m.hasLoader(ResourceType::SHADER) && m.hasLoader(ResourceType::TEXTURE) && m.hasLoader(ResourceType::MODEL));
+            EXPECT_TRUE(m.hasLoader(ResourceType::SHADER) && m.hasLoader(ResourceType::ENGINE_TEXTURE) &&
+                        m.hasLoader(ResourceType::TEXTURE) && m.hasLoader(ResourceType::MODEL));
         }
         void cleanValidation()
         {

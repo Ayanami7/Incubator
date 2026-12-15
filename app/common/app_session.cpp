@@ -11,6 +11,7 @@
 #include "runtime/core/error/error.h"
 #include "runtime/core/log/logger.h"
 #include "runtime/core/path/path.h"
+#include "runtime/core/utils/utf8.h"
 #include "runtime/render/integration/imgui_renderer.h"
 #include "runtime/resource/loader/model_loader.h"
 #include "runtime/resource/loader/float_texture_resource.h"
@@ -56,13 +57,23 @@ namespace Incubator::App
             throw Error::Exception(Error::Code::CONFIG, name_ + " requires an empty Loader route table");
         if (!fileIO_)
             throw Error::Exception(Error::Code::CONFIG, name_ + " requires FileIO");
-        assetSource_ = std::make_unique<Resource::AssetSource>(*fileIO_);
+        if (options_.engineAssetRoot.empty() || !Utils::Utf8::isValid(options_.engineAssetRoot))
+            throw Error::Exception(Error::Code::CONFIG, name_ + " requires a valid engineAssetRoot");
+        if (options_.projectAssetRoot.empty() || !Utils::Utf8::isValid(options_.projectAssetRoot))
+            throw Error::Exception(Error::Code::CONFIG, name_ + " requires a valid projectAssetRoot");
+        engineAssetSource_ =
+            std::make_unique<Resource::AssetSource>(*fileIO_, Utils::Utf8::toFsPath(options_.engineAssetRoot));
+        assetSource_ =
+            std::make_unique<Resource::AssetSource>(*fileIO_, Utils::Utf8::toFsPath(options_.projectAssetRoot));
         manager.bindAssetSource(assetSource_.get());
         ownsRoutes_ = true;
         try
         {
             manager.registerLoader(Resource::ResourceType::SHADER,
-                                   std::make_unique<Resource::ShaderLoader>(*assetSource_));
+                                   std::make_unique<Resource::ShaderLoader>(*engineAssetSource_));
+            manager.registerLoader(
+                Resource::ResourceType::ENGINE_TEXTURE,
+                std::make_unique<Resource::TextureLoader>(*engineAssetSource_, Resource::ResourceType::ENGINE_TEXTURE));
             manager.registerLoader(Resource::ResourceType::TEXTURE,
                                    std::make_unique<Resource::TextureLoader>(*assetSource_));
             manager.registerLoader(Resource::ResourceType::MODEL,
@@ -119,6 +130,12 @@ namespace Incubator::App
     {
         requireOpen();
         return *fileIO_;
+    }
+
+    Resource::AssetSource& AppSession::engineAssetSource()
+    {
+        requireOpen();
+        return *engineAssetSource_;
     }
 
     Resource::AssetSource& AppSession::assetSource()
@@ -246,11 +263,12 @@ namespace Incubator::App
         if (requestedEnvironmentPath_ && *requestedEnvironmentPath_ == path)
             return;
 
-        const auto type = Resource::ResourceType::TEXTURE;
+        const auto engineTextureType = Resource::ResourceType::ENGINE_TEXTURE;
+        const auto projectTextureType = Resource::ResourceType::TEXTURE;
         if (!brdfLut_.valid())
         {
             const auto lut = requireResources<Resource::FloatTextureResource, 1>(
-                type, {options_.iblBrdfLut}, "Cannot load application IBL BRDF LUT");
+                engineTextureType, {options_.iblBrdfLut}, "Cannot load application IBL BRDF LUT");
             brdfLut_ = renderer_->createTexture(*lut[0].get<Resource::FloatTextureResource>());
         }
 
@@ -261,7 +279,8 @@ namespace Incubator::App
                 if (!Path::hasExtension(path, "hdr"))
                     throw Error::Exception(Error::Code::CONFIG, "Expected a Radiance .hdr environment");
                 // 文件读取和解码错误由 ResourceManager 记录，应用层负责回退。
-                const auto hdr = Resource::ResourceManager::instance().hold<Resource::FloatTextureResource>(type, path);
+                const auto hdr =
+                    Resource::ResourceManager::instance().hold<Resource::FloatTextureResource>(projectTextureType, path);
                 if (hdr)
                 {
                     if (!prepared_.iblPrecompute)
@@ -298,7 +317,7 @@ namespace Incubator::App
             if (!studioIrradiance_.valid())
             {
                 const auto textures = requireResources<Resource::FloatTextureResource, 2>(
-                    type, {options_.iblIrradiance, options_.iblPrefiltered}, "Cannot load studio IBL");
+                    engineTextureType, {options_.iblIrradiance, options_.iblPrefiltered}, "Cannot load studio IBL");
                 studioPrefiltered_ = renderer_->createTexture(*textures[1].get<Resource::FloatTextureResource>());
                 studioIrradiance_ = renderer_->createTexture(*textures[0].get<Resource::FloatTextureResource>());
             }
@@ -523,6 +542,7 @@ namespace Incubator::App
         renderer_.reset();
         window_.reset();
         assetSource_.reset();
+        engineAssetSource_.reset();
         fileIO_.reset();
     }
 }  // namespace Incubator::App
