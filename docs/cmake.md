@@ -7,7 +7,7 @@
 | 约定项 | 值 / 说明 |
 |---|---|
 | CMake 最低版本 | 3.22 |
-| C++ 标准 | C++20（`CMAKE_CXX_STANDARD 20`，强制开启） |
+| C++ 标准 | C++20（`CMAKE_CXX_STANDARD 20`） |
 | 链接方式 | 静态库为主（`BUILD_SHARED_LIBS OFF`） |
 | 构建输出目录 | Ninja 单配置预设 `debug` 和 `release` 分别使用 `build/debug/` 和 `build/release/`，下文以 `<build>` 代表当前配置的构建目录 |
 | 编码环境 | 配置与构建统一使用 UTF-8 代码页（`chcp 65001`），MSVC 目标集中开启 `/utf-8` |
@@ -77,7 +77,7 @@ cmake --build --preset debug --target Incubator demo
 
 | 目标 | 定义位置 | 输出目录 / 产物 | 说明 |
 |---|---|---|---|
-| `incubator_shaders` | `cmake/shaders.cmake` | `<build>/bin/assets/shaders/*.spv` | 使用内置 `glslangValidator.exe` 编译主场景、实心/镂空阴影、显示 Pass、SSAO/模糊、FXAA、天空盒、IBL 预计算、Bloom、3D 调试线与轮廓描边共 22 个 Vulkan 1.3 / SPIR-V 1.6 Shader |
+| `incubator_shaders` | `cmake/shaders.cmake` | `<build>/bin/assets/shaders/*.spv` | 使用内置 `glslangValidator.exe` 将主场景、阴影、显示、后处理、天空盒、IBL、调试线与轮廓等 Shader 编译为 Vulkan 1.3 / SPIR-V 1.6 |
 | `incubator_models` | `cmake/assets.cmake` | `<build>/bin/assets/models/` | 复制 Avocado（glTF/bin/PNG）、Utah Teapot（OBJ）与展示地面（OBJ/MTL） |
 | `incubator_scenes` | `cmake/assets.cmake` | `<build>/bin/assets/scenes/` | 复制 `mixed.json`、`shadows.json`、`pbr-showcase.json`、`lighting-showcase.json` |
 | `incubator_ibl` | `cmake/assets.cmake` | `<build>/bin/assets/ibl/` | 复制内置棚拍 IBL（`studio_irradiance.ktx`、`studio_prefiltered.ktx`、`studio_brdf_lut.ktx`）与来源说明 |
@@ -92,7 +92,7 @@ cmake --build --preset debug --target Incubator demo
 
 ## 测试目标（`test/` 下）
 
-`test/` 按被测层级与运行依赖组织为 **13 个测试可执行目标**（12 个 GoogleTest 目标通过 `gtest_discover_tests()` 逐用例注册到 CTest，另有 1 个独立进程重启验证程序）。共享截图、GPU 回读与程序化几何辅助代码位于 `test/support/`，精确夹具位于 `test/runtime/fixtures/`。
+`test/` 按被测层级与运行依赖划分测试可执行目标：GoogleTest 目标通过 `gtest_discover_tests()` 逐用例注册到 CTest，另有独立的跨进程重启验证程序。共享截图、GPU 回读与程序化几何辅助代码位于 `test/support/`，精确夹具位于 `test/runtime/fixtures/`。
 
 | 目标 | 所属目录 / IDE 分组 | 链接库 | CTest 工作目录 | CTest 属性与标签 | 覆盖范围 |
 |---|---|---|---|---|---|

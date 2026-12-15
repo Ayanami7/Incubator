@@ -36,8 +36,8 @@ scene.setParent(childId, rootId);
 
 ### 实体身份与结构约定
 
-- **`EntityId`**：进程内单调递增的 64 位非零包装（`0` 为无效值）。常规 `createEntity` / `duplicateEntity` 在删除实体、清空或销毁场景后绝不复用旧 ID。`restoreEntities` 专用于编辑历史 Undo/Redo 时按快照还原既有 ID 与父子层级，并自动将分配器推进到已恢复的最大 ID 之后。
-- **只读视图与按 ID 修改**：`entities()` 与 `find(id)` 仅提供只读借用；一切修改必须通过 `Scene` 的 ID 接口完成。在执行 `createEntity`、`duplicateEntity`、`destroyEntity`、`restoreEntities` 或 `clear` 后，调用方应重新获取实体指针或 `span`。
+- **`EntityId`**：进程内单调递增的 64 位非零包装（`0` 为无效值）。常规 `createEntity` / `duplicateEntity` 在删除实体、清空或销毁场景后不复用旧 ID。`restoreEntities` 专用于编辑历史 Undo/Redo 时按快照还原既有 ID 与父子层级，并自动将分配器推进到已恢复的最大 ID 之后。
+- **只读视图与按 ID 修改**：`entities()` 与 `find(id)` 仅提供只读借用，修改统一通过 `Scene` 的 ID 接口完成。在执行 `createEntity`、`duplicateEntity`、`destroyEntity`、`restoreEntities` 或 `clear` 后，调用方应重新获取实体指针或 `span`。
 - **名称与局部真源**：`Entity::name` 允许为空或重复，可通过 `validEntityName(name)`（`entity.h`）校验是否为不含 NUL 的合法 UTF-8；`Transform` 为局部变换真源，`worldMatrix(id)` 按 `parentWorld * localMatrix` 实时计算，不做跨帧脏标记缓存。隐藏父级不连带修改子级的 `visible` 标志。
 
 ### 核心接口一览

@@ -27,13 +27,13 @@ namespace Incubator::Utils::Utf8
 
 ---
 
-## 为什么必须通过 `Utils::Utf8` 桥接
+## 使用 `Utils::Utf8` 桥接的原因
 
 在 Windows 上，`std::filesystem::path::string()` 与 `std::filesystem::path(const char*)` 默认使用系统 ANSI 代码页（中文系统下为 GBK），与引擎内部的 UTF-8 约定不一致，直接混用会导致中文或 Emoji 路径乱码与文件打开失败。
 
-`toUtf8String` 与 `toFsPath` 内部经由 `u8string()` / `char8_t` 在 UTF-8 与 Windows 原生 UTF-16 宽字符之间直连转换，因此全仓代码应遵守：
+`toUtf8String` 与 `toFsPath` 内部经由 `u8string()` / `char8_t` 在 UTF-8 与 Windows 原生 UTF-16 宽字符之间直连转换，常见写法对照如下：
 
-| 场景 | 正确写法 | 禁止写法 |
+| 场景 | 推荐写法 | 应避免 |
 |---|---|---|
 | `std::string` → `std::filesystem::path` | `Utils::Utf8::toFsPath(s)` | `std::filesystem::path(s)` |
 | `std::filesystem::path` → `std::string` | `Utils::Utf8::toUtf8String(p)` | `p.string()` |

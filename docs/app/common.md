@@ -9,7 +9,7 @@
 | 头文件（`app/common/`） | 核心类型 / 接口 | 职责 |
 |---|---|---|
 | `app_session.h` | `AppSession`、`SessionCallbacks`、`FrameTime` | 持有 Window、Renderer、FileIO、AssetSource、Scene 并驱动主循环 |
-| `session_options.h` | `SessionOptions` | 窗口初始尺寸、默认 `clearColor`、Validation 模式与 22 个生产 Shader / 默认 IBL 路径 |
+| `session_options.h` | `SessionOptions` | 窗口初始尺寸、默认 `clearColor`、Validation 模式与生产 Shader / 默认 IBL 路径 |
 | `startup_config.h` | `StartupConfig`、`decodeStartupConfig`、`readStartupConfig` | 解析 cwd 下的 `incubator.json` 启动配置 |
 | `validation_mode.h` | `VALIDATION_MODE` | 编译期选择 Vulkan Validation 策略（Debug `Optional` / Release `Disabled`） |
 | `viewport.h` | `viewportExtent` | 将视口逻辑尺寸按双轴 framebuffer 比例换算为像素尺寸 |
@@ -26,7 +26,7 @@
 
 ### 生命周期与资源拥有顺序
 
-- **启动准备**：按 `FileIO` → `AssetSource`（绑定到 `ResourceManager` 并注册三类 Loader）→ `Window` → `Renderer`（准备默认主场景与显示 Shader）→ 默认空 `Scene` 顺序构造；构造函数默认预设 `shadowSettings().depthBias = 0.003f`。
+- **启动准备**：按 `FileIO` → `AssetSource`（绑定到 `ResourceManager` 并注册三类 Loader）→ `Window` → `Renderer`（准备默认主场景与显示 Shader）→ 默认空 `Scene` 顺序构造；默认 `shadowSettings().depthBias = 0.003f`。
 - **每轮主循环顺序**：
   ```text
   Window::beginInputFrame() → Window::pollEvents()

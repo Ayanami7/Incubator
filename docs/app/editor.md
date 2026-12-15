@@ -25,7 +25,7 @@
 | 场景文件 | 格式版本 | 内容与演示重点 |
 |---|---|---|
 | `shadows.json`（默认） | 1.0 | Avocado（缩放 24）、Utah Teapot（缩放 0.075）与中性灰接收地面（`y = -0.85`，10×10），演示基础阴影投射与轨道观察 |
-| `mixed.json` | 1.0 | 保留无地面双模型与 `(0, 0, 6)` 默认相机，用于基础文件编辑对照 |
+| `mixed.json` | 1.0 | 无地面双模型与 `(0, 0, 6)` 默认相机，用于基础文件编辑演示 |
 | `pbr-showcase.json` | 1.1 | `Avocado Cut`、`Avocado Peel` 与 `Ground`（`PBR` 着色、`FullChain` mip、线性采样），配合侧光与 `Reinhard` 色调映射展示粗糙度/法线细节与接触阴影 |
 | `lighting-showcase.json` | 1.3 | 四个实体配合方向主光、1 盏暖色 `Point` 光、1 盏冷色 `Spot` 光，以及 `ACES Filmic`、`Skybox` 与 `Bloom` 综合展示 |
 
@@ -107,7 +107,8 @@
 - **操作反馈**：保存、导入、截图和热重载结果在视口右下角短暂显示。可关闭通知，点击警告或错误可定位到 Console。状态栏显示当前路径、最近反馈、选中数量、坐标空间和吸附状态。
 - **关于与快捷键**：从 `Help → About Incubator` 查看版本和常用快捷键。
 - **快捷键**：`Ctrl+Z`（撤销）、`Ctrl+Y` / `Ctrl+Shift+Z`（重做，上限 64 步，回到已保存修订号自动清除脏标记）、`Ctrl+S`（保存）、`Ctrl+D`（复制）、`Delete`（删除）、`F`（仅在存在有效选中包围盒时聚焦选中；无选中时不重置相机，需重置时使用工具条 `Reset view` 恢复 `(0,0,6)`）、`W`/`E`/`R`/`X`（Gizmo 模式与坐标系）。文本输入、弹窗与活跃拖拽期间自动屏蔽单键快捷键。
-- **视口诊断与截图**：视口 `Display` 菜单提供 `Grid`、`Selection bounds`、`Light gizmos`、`Wireframe`、`Shadow bounds`、`Stats overlay`（默认关闭，开启后在视口右上角以半透明鼠标穿透浮窗实时展示 0.25s 平滑 CPU/FPS、GPU 耗时、主场景/阴影实例数与批次数、8 个 Pass 细分与显存分类）预览开关，顶层只读展示 `CPU frame`、`GPU viewport`、`Scene draws`、`Shadow draws`（同时标明实例数与实际 `Draw Call` 批次数）与 `GPU memory` 汇总，并在嵌套子菜单 `Pass timings`（8 个离屏 Pass 细分耗时，未执行项显示 `Off`）与 `GPU memory`（网格、纹理、离屏目标、统一/杂项缓冲分类占用、总计及可选设备本地堆预算）中呈现详细诊断信息。`File → Export Screenshot...` 调用 `Renderer::captureLastSceneViewport()` 将最近完成的离屏图像（含后处理与选中轮廓、不含 ImGui UI）导出为标准 PNG。
+- **视口诊断**：视口 `Display` 菜单提供 `Grid`、`Selection bounds`、`Light gizmos`、`Wireframe`、`Shadow bounds` 与 `Stats overlay`（默认关闭，开启后在右上角以鼠标穿透浮窗实时显示 CPU/FPS、GPU 耗时、绘制统计、Pass 耗时与显存占用）开关，并在菜单内汇总 `CPU frame`、`GPU viewport`、绘制计数、`Pass timings` 与 `GPU memory` 明细。
+- **截图导出**：`File → Export Screenshot...` 调用 `Renderer::captureLastSceneViewport()` 将最近完成的离屏图像（含后处理与选中轮廓、不含 ImGui UI）导出为 PNG。
 
 ---
 
