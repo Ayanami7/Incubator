@@ -32,8 +32,14 @@ namespace Incubator::Demo
                 throw Error::Exception(Error::Code::IO, msg);
             }
             models_ = std::make_unique<Model::ModelManager>(app.renderer());
-            auto built = Scene::rebuildScene(Scene::readScene(app.fileIO(), path),
-                                             [this](const auto& source) { return models_->resolve(source); });
+            auto built = Scene::rebuildScene(
+                Scene::readScene(app.fileIO(), path),
+                [this](const auto& source) { return models_->resolve(source); },
+                [&app](const Model::PreparedModel& model, const Scene::MaterialOverride& ov) {
+                    return Model::prepareMaterialOverride(app.renderer(), model, ov.materialSlot, ov.color,
+                                                          ov.roughnessMode, ov.roughness, ov.metallicMode,
+                                                          ov.metallic);
+                });
             initialCamera_ = built.scene->camera();
             app.setScene(std::move(built.scene));
             app.clearColor() = built.clearColor;

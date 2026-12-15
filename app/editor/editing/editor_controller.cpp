@@ -240,7 +240,8 @@ namespace Incubator::Editor
         if (app.assetSource().exists(preset))
             return addModel(app, preset, initialTransform(useObj_)) ? operations_.selected() : Scene::EntityId{};
 
-        const std::string_view studioCandidate = useObj_ ? "models/studio/pedestal.obj" : "models/studio/subject.obj";
+        const std::string_view studioCandidate =
+            useObj_ ? "models/studio/pedestal.obj" : "models/studio/scifi_helmet/SciFiHelmet.gltf";
         if (app.assetSource().exists(studioCandidate))
             return addModel(app, studioCandidate) ? operations_.selected() : Scene::EntityId{};
 

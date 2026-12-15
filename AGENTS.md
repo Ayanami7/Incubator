@@ -42,10 +42,10 @@ Incubator/
 ## 工作约定
 
 - 无明确要求时，不读写 `archived/` 目录下的文件。
-- 构建与测试命令遵循 [WORKFLOW.md](./WORKFLOW.md)，使用 [CMakePresets.json](./CMakePresets.json) 中的小写预设 `debug` 或 `release`，配置和构建统一使用 UTF-8 代码页。
+- 构建与测试命令遵循 [WORKFLOW.md](./WORKFLOW.md)，使用 [CMakePresets.json](./CMakePresets.json) 中的小写 `debug` 预设，配置和构建统一使用 UTF-8 代码页。**开发与验收优先且默认仅使用 `debug` 版本；关闭 `release` 版本的后续常规开发、构建与测试，除非用户有明确需求。**
 - 测试入口分工见 [WORKFLOW.md](./WORKFLOW.md#3-运行测试)：日常调试可用 TestMate，正式回归与验收使用 CTest（默认串行，cwd 与超时由 CMake 属性控制）。
-- 仓库根目录的 `assets/` 保存源资产，`app/editor/assets/` 存放资产浏览与预览代码。构建只单向部署，需入库的场景和依赖应保存到源资产目录并登记部署规则。
-- Editor 和 Demo 启动时将 cwd 设为可执行文件所在目录（`build/debug/bin/` 或 `build/release/bin/`），布局与资产部署约定见 [CMake 结构](./docs/cmake.md#正式应用目标appeditor)。
+- 仓库根目录的 `assets/` 保存引擎运行资产与内置 Studio 模板源文件，`test/fixtures/` 保存自动化测试场景与静态夹具，`app/editor/assets/` 存放资产浏览与预览代码。构建只单向部署，需入库的模板或资产变更应保存到源目录并登记部署规则；测试夹具不进入正式应用运行目录。
+- Editor 和 Demo 启动时将 cwd 设为可执行文件所在目录（默认使用 `build/debug/bin/`，仅在用户明确要求 Release 时使用 `build/release/bin/`），布局与资产部署约定见 [CMake 结构](./docs/cmake.md#正式应用目标appeditor)。
 - `.agents/` 下的文件不纳入 Git 跟踪；如无明确要求，不修改 `README.md`。
 - 遵循**克制设计**原则：以实际需求和现有职责为依据，优先复用现有实现并保留必要校验，避免过度设计和冗余的防御性代码。
 - 日志遵循[调用约定](./docs/runtime/log.md#调用约定)：记录有诊断价值的事件，错误在承担处理责任的边界记录并附带必要上下文，稳定帧和高频操作保持静默。

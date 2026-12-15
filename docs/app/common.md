@@ -10,7 +10,7 @@
 |---|---|---|
 | `app_session.h` | `AppSession`、`SessionCallbacks`、`FrameTime` | 持有 Window、Renderer、FileIO、AssetSource、Scene 并驱动主循环 |
 | `session_options.h` | `SessionOptions` | 窗口初始尺寸、默认 `clearColor`、Validation 模式与生产 Shader / 默认 IBL 路径 |
-| `startup_config.h` | `StartupConfig`、`decodeStartupConfig`、`readStartupConfig` | 解析 cwd 下的 `incubator.json` 启动配置 |
+| `startup_config.h` | `StartupConfig`、`EditorLaunchTarget`、`decodeStartupConfig`、`readStartupConfig`、`parseEditorLaunchArgs` | 解析 cwd 下的 `incubator.json` 启动配置与 `--project`/`--scene` 启动参数 |
 | `validation_mode.h` | `VALIDATION_MODE` | 编译期选择 Vulkan Validation 策略（Debug `Optional` / Release `Disabled`） |
 | `viewport.h` | `viewportExtent` | 将视口逻辑尺寸按双轴 framebuffer 比例换算为像素尺寸 |
 | `viewport_input.h` | `UiInput`、`ViewportRegion`、`viewportInput` | 零 ImGui 依赖的视口输入数据结构与坐标映射 |
@@ -26,7 +26,7 @@
 
 ### 生命周期与资源拥有顺序
 
-- **启动准备**：按 `FileIO` → `AssetSource`（绑定到 `ResourceManager` 并注册三类 Loader）→ `Window` → `Renderer`（准备默认主场景与显示 Shader）→ 默认空 `Scene` 顺序构造；默认 `shadowSettings().depthBias = 0.003f`。
+- **启动准备**：按 `FileIO` → 引擎只读 `AssetSource`（`engineAssetRoot`，注册 `SHADER` 与 `ENGINE_TEXTURE` Loader）与项目可写/项目级 `AssetSource`（`projectAssetRoot`，注册 `TEXTURE` 与 `MODEL` Loader 并绑定到 `ResourceManager`）→ `Window` → `Renderer`（准备默认主场景与显示 Shader）→ 默认空 `Scene`（初始化 `Scene::defaultSceneShadows()`，`enabled = true`、`depthBias = 0.003f`）顺序构造。
 - **每轮主循环顺序**：
   ```text
   Window::beginInputFrame() → Window::pollEvents()
@@ -50,8 +50,8 @@
 | 类别 | 接口 |
 |---|---|
 | **运行与关闭** | `run(app, callbacks)`、`requestExit()`、`isOpen()`、`requireOpen()` |
-| **子系统与场景访问** | `window()`、`renderer()`、`fileIO()`、`assetSource()`、`scene()`、`setScene(std::unique_ptr<Scene>)` |
-| **预览与背景配置** | `clearColor()`、`shadowSettings()`、`fxaaEnabled()`、`wireframeEnabled()`、`iblEnabled()` |
+| **子系统与场景访问** | `window()`、`renderer()`、`fileIO()`、`engineAssetSource()`、`assetSource()`、`scene()`、`setScene(std::unique_ptr<Scene>)` |
+| **场景只读转发与调试开关** | `clearColor()`、`shadowSettings()`（转发 `scene.shadows()`）、`fxaaEnabled()`（转发 `scene.fxaaEnabled()`）、`iblEnabled()`（转发 `scene.iblEnabled()`）、`wireframeEnabled()` |
 | **离屏视口与扩展回调** | `setDebugLineBuilder(...)`、`setGpuCleanup(...)`、`setSelectedEntitiesProvider(...)`、`sceneOutput()`、`drawSceneImage()`、`viewportRegion()`、`sceneExtent()`、`sceneDrawList()` |
 | **状态与统计** | `lastFrameTime()`、`viewportStats()`、`gpuMemoryStats()` |
 
@@ -71,13 +71,13 @@
 ```json
 {
   "window": {"title": "Incubator Engine", "width": 1920, "height": 1080},
-  "startupScene": "assets/scenes/shadows.json"
+  "startupScene": "assets/templates/studio/scenes/studio.json"
 }
 ```
 
 | 规则 | 说明 |
 |---|---|
-| **缺省回退** | 文件不存在或字段省略时采用默认值（`1920×1080`、`"Incubator Engine"`、`"assets/scenes/shadows.json"`）；未知字段忽略 |
+| **缺省回退** | 文件不存在或字段省略时采用默认值（`1920×1080`、`"Incubator Engine"`、`"assets/templates/studio/scenes/studio.json"`）；未知字段忽略 |
 | **校验要求** | `width` / `height` 须为正的 32 位整数；`title` 与 `startupScene` 须为非空且不含 NUL 的合法 UTF-8 字符串；解析或读取失败抛出 `IO` / `CONFIG` 并终止启动 |
 | **路径基准** | Editor 和 Demo 在入口将工作目录设为可执行文件所在目录。配置读取函数自身不改变工作目录，配置文件和 `startupScene` 的相对路径以工作目录为准 |
 

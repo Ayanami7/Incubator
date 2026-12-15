@@ -16,7 +16,9 @@ namespace
     {
         // 验证内置 Studio 模板部署就位，且不再部署四个技术场景与默认配置指向 Studio 模板。
         ASSERT_TRUE(fs::is_regular_file(appDir_ / "assets/templates/studio/scenes/studio.json"));
-        ASSERT_TRUE(fs::is_regular_file(appDir_ / "assets/templates/studio/assets/models/studio/subject.obj"));
+        ASSERT_TRUE(
+            fs::is_regular_file(appDir_ / "assets/templates/studio/assets/models/studio/scifi_helmet/SciFiHelmet.gltf"));
+        ASSERT_TRUE(fs::is_regular_file(appDir_ / "assets/templates/studio/assets/models/studio/backdrop.obj"));
         ASSERT_TRUE(fs::exists(appDir_ / "incubator.json"));
         {
             auto buildIo = NativeIO::createPlatformFileIO();

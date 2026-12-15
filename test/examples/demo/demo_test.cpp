@@ -16,6 +16,7 @@
 #include "runtime/core/utils/utf8.h"
 #include "runtime/resource/resource_manager.h"
 #include "runtime/resource/resource_registry.h"
+#include "test/support/window_capture.h"
 
 namespace
 {
@@ -217,6 +218,8 @@ namespace
         const bool hadUserConfig = !realUserConfig.empty() && fs::exists(realUserConfig, ec);
 
         auto cfg = options();
+        cfg.window.width = 1280;
+        cfg.window.height = 720;
         cfg.engineAssetRoot = Utils::Utf8::toUtf8String(appDir / "assets");
         cfg.projectAssetRoot =
             Utils::Utf8::toUtf8String(App::deriveProjectRootFromSceneFile(templateScene) / "assets");
@@ -225,14 +228,25 @@ namespace
         auto callbacks = Demo::makeCallbacks(Utils::Utf8::toUtf8String(templateScene));
         int frames = 0;
         callbacks.update = [&](auto& session, const auto&) {
-            if (++frames == 3)
+            if (++frames >= 5)
             {
-                EXPECT_EQ(session.scene().entities().size(), 2u);
+                EXPECT_EQ(session.scene().entities().size(), 3u);
+                EXPECT_TRUE(session.scene().iblEnabled());
+                EXPECT_TRUE(session.scene().fxaaEnabled());
+                EXPECT_TRUE(session.shadowSettings().enabled);
+                const auto captured = session.renderer().captureLastSceneViewport();
+                ASSERT_TRUE(captured.has_value());
+                EXPECT_GT(captured->extent.width, 0u);
+                EXPECT_GT(captured->extent.height, 0u);
+                WindowCapture::save(
+                    {int(captured->extent.width), int(captured->extent.height), captured->rgba8},
+                    "review/demo-studio-1280x720.ppm");
                 session.requestExit();
             }
         };
         app.run(std::move(callbacks));
-        EXPECT_GE(frames, 3);
+        EXPECT_GE(frames, 4);
+        EXPECT_TRUE(fs::is_regular_file(fs::current_path() / "review/demo-studio-1280x720.ppm"));
         EXPECT_EQ(fs::last_write_time(templateScene), templateTimeBefore);
         if (!realUserConfig.empty() && !hadUserConfig)
             EXPECT_FALSE(fs::exists(realUserConfig, ec));

@@ -13,27 +13,23 @@
 
 ## 构建与启动
 
-按 [开发工作流](../../WORKFLOW.md) 完成编译后，程序启动时将工作目录设为可执行文件所在目录（运行目录与 `incubator-editor-layout.ini` 约定详见 [CMake 构建结构](../cmake.md#正式应用目标appeditor)）：
+按 [开发工作流](../../WORKFLOW.md) 完成编译后，程序启动时将工作目录设为可执行文件所在目录（运行目录与用户配置隔离约定详见 [CMake 构建结构](../cmake.md#正式应用目标appeditor)）：
 
 ```powershell
 ./build/debug/bin/Incubator.exe
 ```
 
-- **启动配置**：从 `<cwd>/incubator.json` 读取窗口尺寸、标题与初始场景（详见 [common.md](./common.md#启动配置)）；配置、初始场景或模型准备失败时干净关闭并返回退出码 `1`。
-- **内置部署场景**（位于 `<build>/bin/assets/scenes/`，均可通过 `File → Open` 打开）：
-
-| 场景文件 | 格式版本 | 内容与演示重点 |
-|---|---|---|
-| `shadows.json`（默认） | 1.0 | Avocado（缩放 24）、Utah Teapot（缩放 0.075）与中性灰接收地面（`y = -0.85`，10×10），演示基础阴影投射与轨道观察 |
-| `mixed.json` | 1.0 | 无地面双模型与 `(0, 0, 6)` 默认相机，用于基础文件编辑演示 |
-| `pbr-showcase.json` | 1.1 | `Avocado Cut`、`Avocado Peel` 与 `Ground`（`PBR` 着色、`FullChain` mip、线性采样），配合侧光与 `Reinhard` 色调映射展示粗糙度/法线细节与接触阴影 |
-| `lighting-showcase.json` | 1.3 | 四个实体配合方向主光、1 盏暖色 `Point` 光、1 盏冷色 `Spot` 光，以及 `ACES Filmic`、`Skybox` 与 `Bloom` 综合展示 |
+- **启动配置与默认 Studio 副本**：从 `<cwd>/incubator.json` 读取窗口尺寸、标题与 `startupScene`（默认 `assets/templates/studio/scenes/studio.json`，详见 [common.md](./common.md#启动配置)）；支持通过 `--project <目录>` 或 `--scene <场景文件>` 指定独立项目/场景启动。无显式参数与最近记录时，首次启动将 `<cwd>/assets/templates/studio/` 完整复制至用户文档目录 `Documents/Incubator/Studio/` 并加载该用户副本；若现有副本部分缺失、复制冲突或模板缺失，则进入空白可编辑状态并提示通过 `File → Create Studio Copy from Template...`（命令面板亦提供入口）另选目录恢复，绝不覆盖用户原有作品；配置、显式目标或必需资产失败时记录日志并返回非零退出码。
+- **内置模板资产**（随构建单向部署至 `<build>/bin/assets/templates/studio/`，仅包含一份初始作品 `scenes/studio.json`）：
+  - 主体模型：`assets/models/studio/scifi_helmet/SciFiHelmet.gltf`（CC0-1.0 PBR 头盔，含基色、法线与金属粗糙度贴图）
+  - 展台与背景：`assets/models/studio/pedestal.obj`（双阶倒角深灰展台）与 `assets/models/studio/backdrop.obj`（中性灰弧形无缝棚拍背景）
+  - 默认展示参数：默认开启棚拍 IBL（`Poly Haven Studio Small 09`）、`ACES Filmic` 色调映射、方向光 3 级联阴影（`2048`）、冷色轮廓与柔光补光、`SSAO`、`FXAA` 及柔和 `Bloom`（旧版测试场景 `mixed`、`shadows`、`pbr-showcase` 与 `lighting-showcase` 仅保留在 `test/fixtures/` 供自动化测试消费，不进入正式构建目录）
 
 ---
 
 ## 停靠工作区与面板布局
 
-默认主窗口尺寸为 `1920×1080`，采用基于 ImGui Docking 的单窗口五面板布局，布局状态保存在 `<cwd>/incubator-editor-layout.ini`：
+默认主窗口尺寸为 `1920×1080`，采用基于 ImGui Docking 的单窗口五面板布局，布局状态保存在用户配置目录 `%LOCALAPPDATA%/Incubator/layout.ini`（测试或只读目录场景自动回退而不写工作目录）：
 
 ```text
 ┌──────────┬──────────────────────────────┬────────────┐
@@ -48,7 +44,7 @@
 - **排版自适应**：窄窗口下自动约束左右侧栏（保留至少 30% 中央宽度）与底栏比例（不超过 42% 高度）；面板拖出为独立浮窗时按当前 DPI 字号自动适配紧凑初始大小。
 - **面板恢复**：可通过关闭按钮或 `View` 菜单独立开关五个面板；执行 `View → Restore default layout` 可一键恢复全部面板与默认停靠比例（不会自动覆盖用户既有布局配置）。
 - **字体与缩放**：`Render::Integration::ImGuiRenderer` 将 Lucide 图标合并到 Noto Sans SC 界面字体。DPI 变化时重建字体图集，图标字体缺失时使用文字标签。
-- **窗口图标**：启动时从运行目录的 `editor_resources/app_icon.png` 加载图标。Assets 面板的浏览根是 `assets/`。
+- **窗口图标与资产根**：启动时从运行目录的 `editor_resources/app_icon.png` 加载图标。`Assets` 面板的浏览根绑定当前活动项目根下的 `assets/`（默认 Studio 用户副本的 `assets/`，不再扫描引擎只读目录或旧测试残留）。
 
 ---
 
@@ -86,21 +82,21 @@
 - **`Scene` 页**：
   - **Lighting**：编辑方向主光（Yaw/Pitch、线性 RGB、强度 `[0, 4]`、环境 `[0, 1]`）与 `Local Lights (N / 16)`（增删 `Point` / `Spot`、单灯启用、`castShadow` 开关、位置/颜色/强度/范围与内外锥角）。
   - **Display & Environment**：设置背景色、`Tone mapping`（`Off` / `Reinhard` / `ACES Filmic`）、`Exposure (EV)`（`[-8, +8]`）、`Skybox`、`Bloom`（开关/阈值/强度）、`Environment (HDRI)`（按需递归枚举 `.hdr`、支持 `Refresh HDRI` 与 `Restore studio`）以及 `SSAO`（开关/半径/偏移/强度）。
-  - **会话预览开关（不写入场景 JSON）**：`FXAA`、`IBL` 开关、`Shadows`（默认开启）、`3-cascade CSM`、`Cascade Blend`（仅开启 `3-cascade CSM` 时显示，范围 `[0, 0.5]`）、`Shadow size`（`1024`/`2048`）、`Spot shadow size`（仅存在 `Spot` 光源时显示，范围 `256`–`2048`）、`Fit scene bounds`、`Depth bias`（继承 `AppSession` 默认 `0.003`，范围 `[0, 0.01]`）与 `Normal bias`（`[0, 0.1]`）。
+  - **渲染与阴影设置（随场景 JSON 1.5 持久化并接入历史）**：`FXAA`、`IBL` 开关、`Shadows`（全局开关与参数组，兼容 1.0–1.4 旧场景的默认开启与 `depthBias = 0.003`）、`3-cascade CSM`、`Cascade Blend`（仅开启多级联 CSM 时显示，范围 `[0, 0.5]`）、`Shadow size`（`512`–`4096`）、`Spot shadow size`（存在 `Spot` 光源时显示，范围 `256`–`2048`）、`Fit scene bounds`、`Depth bias`（`[0, 0.01]`）与 `Normal bias`（`[0, 0.1]`）；连续滑块拖动经 `PanelTransactionKind::Shadows` 折叠为单步撤销。
 
 ### 4. 资产浏览、导入与热重载（`Assets` & `Console`）
 
 - **目录浏览与缩略图**：可通过面包屑跳到上级，从列表切换到自适应列数的网格，并按名称或资产类型筛选。悬停可查看完整虚拟路径，右键可复制路径或执行对应资产操作。每帧最多为可视区域内 1 个模型或纹理条目生成缩略图，缓存上限 64 张。
 - **拖放到场景**：把模型拖入场景图像会在鼠标射线与地面的交点创建并选中实体。射线与地面平行、交点在射线后方或距离过远时，实体放在相机正前方。把 HDRI 拖到 `Properties → Scene → Environment` 可切换场景环境。两种改动均可撤销、重做和保存。
-- **外部导入（`Import...`）**：弹出系统文件框选择外部 `.gltf`、`.glb` 或 `.obj`，调用 `Resource::importExternalModel` 将模型及依赖复制到当前目录（根目录导入至 `models/`）下的独立子目录并自动定位高亮。导入文件写入 `<cwd>/assets/`（即 `build/<配置>/bin/assets/`），清理构建目录会同步清除它们。
+- **外部导入（`Import...`）**：弹出系统文件框选择外部 `.gltf`、`.glb` 或 `.obj`，调用 `Resource::importExternalModel` 将模型及依赖复制到当前活动项目 `assets/` 目录（根目录导入至 `models/`）下的独立子目录并自动定位高亮。导入文件归当前项目所有（清理构建目录不会清除用户文档目录下的 Studio 作品与导入资产）。
 - **热重载（`Reload`）**：从磁盘重新读取对应模型及依赖贴图，通过 `ModelManager::reloadByPath` 两阶段原子替换全部已缓存变体、当前场景实体与 64 步历史快照中的模型与材质覆盖，并失效关联缩略图；存在未结算事务、活跃 CPU 持有或新模型与现有材质覆盖不兼容时拒绝替换并保持原状。
 - **显式清理（`More... → Clear unused models`）**：调用 `ModelManager::collectUnused()` 移出无外部持有的缓存模型并清空缩略图缓存。
 - **`Console` 日志面板**：与 `Assets` 共用底栏标签组，保留最近 512 条日志。级别按钮显示各组数量，可按模块名或消息内容搜索。点击消息可展开长文本，右键可复制消息。
 
 ### 5. 文件工作流、快捷键与截图
 
-- **持久化与安全写盘**：支持 `Open...`、`Save`（`Ctrl+S`）、`Save As...` 与 `Recent Scenes`（最近 8 个路径保存至 `incubator-editor-recent.txt`）。保存先写同目录临时文件、刷盘关闭后再原子替换目标，按使用特性写出 JSON `1.1`–`1.4`。
-  > **构建副本提示**：从 `build/<配置>/bin/` 运行时，相对路径打开/保存的是部署副本；需长期入库的场景应显式保存回仓库 `assets/scenes/` 并配置部署规则。
+- **持久化与安全写盘**：支持 `Open...`、`Save`（`Ctrl+S`）、`Save As...`、`Create Studio Copy from Template...` 与 `Recent Scenes`（最近 8 个非模板场景路径保存至 `%LOCALAPPDATA%/Incubator/recent.txt`）。保存先写同目录临时文件、刷盘关闭后再原子替换目标，按使用特性写出 JSON `1.1`–`1.5`。
+  > **构建副本提示**：从 `build/<配置>/bin/` 运行且未指定 `--project` / `--scene` 时，默认编辑用户文档目录 `Documents/Incubator/Studio/` 下的工作副本（Debug 与 Release 共用，模板更新与增量构建不覆盖）；如需修改内置模板源资产，应编辑仓库 `assets/templates/studio/` 并登记部署规则。
 - **顶部工具栏**：提供新建、打开、保存、另存和导入，以及撤销、重做。新建后开启未命名文档并清空文档历史。
 - **未保存保护**：状态栏圆点表示文档存在未保存修改。此时新建、打开、清空或退出会弹出居中确认框，提供 `Save`、`Discard` 与 `Cancel`。文件对话框和确认框均可用 `Esc` 取消。
 - **命令面板**：按 `Ctrl+K` 或点击状态栏入口，按标题或类别搜索当前可执行的命令。用方向键选中，`Enter` 执行，`Esc` 关闭。
@@ -127,9 +123,9 @@ Editor 的视口相机控制由 [OrbitCamera](./common.md#轨道相机) 与 `UiI
    - `EditorApp`（`editor_app.h`）负责组合 `AppSession` 与回调接线；`Workspace`（`ui/workspace.h`）管理停靠布局恢复与面板可见性；`AssetThumbnailCache`（`assets/asset_thumbnail_cache.h`）按帧同步生成缩略图并维护 LRU 缓存；`EditorView` 与 `EditorTheme` 作为薄 ImGui 视图层，负责面板绘制、暗灰工作室主题应用、输入采集及在 `sceneDrawList()` 上绘制选框与 Gizmo 叠加线段。
 2. **渲染管线与状态划分**：
    - 场景图像尺寸跟随 `Scene` 面板剩余内容区，由 `App::viewportExtent` 换算像素尺寸，并通过 `Renderer::drawSceneTarget` 执行完整的离屏 HDR 与后处理管线（阶段流程见 [Render 模块文档](../runtime/render.md#离屏视口与多阶段管线)）。
-   - 场景实体、相机、`clearColor`、`Lighting`、`DisplaySettings`（含 SSAO 参数）与 `environmentPath`（自定义 HDRI 路径）随场景持久化；选中集、脏标记、Undo 栈、吸附设置、`ShadowSettings`、辅助线开关、`Wireframe`、`Shadow bounds` 以及 `FXAA`/`IBL` 预览开关属于当前编辑会话状态。
+   - 场景实体、相机、`clearColor`、`Lighting`、`DisplaySettings`（含 SSAO 参数）、`environmentPath`（自定义 HDRI 路径）以及渲染开关/阴影参数（`shadows`、`iblEnabled`、`fxaaEnabled`）随场景持久化；选中集、脏标记、Undo 栈、吸附设置、3D 调试辅助线（`Grid` / `Selection bounds` / `Light gizmos` / `Shadow bounds`）、`Wireframe` 与 `Stats overlay` 属于当前编辑会话状态。
 3. **测试分层覆盖**：
    - `editor_cpu_test`：纯 CPU 操作、历史栈、控制器、Gizmo 与 PNG 编码验证。
    - `editor_test`：真实窗口/Vulkan/ImGui 输入批次集成与工作流验证。
-   - `editor_showcase_test`：内置展示场景端到端视觉与截图回归。
+   - `editor_showcase_test`：测试夹具展示场景与内置 Studio 模板端到端视觉回归。
    - `editor_scene_restart`：跨进程场景持久化与父子层级恢复验证。

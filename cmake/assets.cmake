@@ -3,10 +3,17 @@ set(APP_STUDIO_TEMPLATE_OUTPUTS)
 foreach(TEMPLATE_FILE IN ITEMS
     scenes/studio.json
     assets/models/studio/README.md
+    assets/models/studio/backdrop.obj
+    assets/models/studio/backdrop.mtl
     assets/models/studio/pedestal.obj
     assets/models/studio/pedestal.mtl
-    assets/models/studio/subject.obj
-    assets/models/studio/subject.mtl)
+    assets/models/studio/scifi_helmet/README.md
+    assets/models/studio/scifi_helmet/SciFiHelmet.gltf
+    assets/models/studio/scifi_helmet/SciFiHelmet.bin
+    assets/models/studio/scifi_helmet/SciFiHelmet_BaseColor.png
+    assets/models/studio/scifi_helmet/SciFiHelmet_MetallicRoughness.png
+    assets/models/studio/scifi_helmet/SciFiHelmet_Normal.png
+    assets/models/studio/scifi_helmet/SciFiHelmet_AmbientOcclusion.png)
     set(TEMPLATE_SOURCE "${ASSETS_DIR}/templates/studio/${TEMPLATE_FILE}")
     set(TEMPLATE_OUTPUT "${INCUBATOR_RUN_DIR}/assets/templates/studio/${TEMPLATE_FILE}")
     get_filename_component(TEMPLATE_OUTPUT_DIRECTORY "${TEMPLATE_OUTPUT}" DIRECTORY)

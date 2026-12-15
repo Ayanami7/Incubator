@@ -34,7 +34,7 @@ add_executable(editor_test
 target_link_libraries(editor_test PRIVATE GTest::gtest_main IncubatorEditorSupport vulkan)
 target_include_directories(editor_test PRIVATE "${CMAKE_SOURCE_DIR}" "${CMAKE_SOURCE_DIR}/test")
 target_compile_definitions(editor_test PRIVATE RUNTIME_TEST_ASSET_DIR="${TEST_FIXTURE_ASSET_DIR}")
-add_dependencies(editor_test test_fixtures test_shaders editor_resources incubator_studio_template incubator_config)
+add_dependencies(editor_test test_fixtures test_shaders editor_resources incubator_assets)
 set_target_properties(editor_test PROPERTIES FOLDER "UnitTest/app/editor")
 gtest_discover_tests(editor_test WORKING_DIRECTORY "${CMAKE_BINARY_DIR}" PROPERTIES RUN_SERIAL TRUE TIMEOUT 120 LABELS "gpu\\;editor")
 

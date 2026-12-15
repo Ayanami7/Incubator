@@ -1,10 +1,12 @@
 {
   "version": 1,
+  "minorVersion": 5,
   "entities": [
     {
-      "name": "Studio Subject",
+      "name": "SciFi Helmet",
+      "parent": null,
       "model": {
-        "path": "models/studio/subject.obj",
+        "path": "models/studio/scifi_helmet/SciFiHelmet.gltf",
         "prepare": {
           "mipMode": "fullChain",
           "sampler": {
@@ -17,26 +19,27 @@
       },
       "transform": {
         "position": [
-          0,
-          0,
-          0
+          0.0,
+          0.781836,
+          -0.02
         ],
         "rotation": [
-          0,
-          0,
-          0,
-          1
+          0.0,
+          0.0,
+          0.0,
+          1.0
         ],
         "scale": [
-          1,
-          1,
-          1
+          0.44,
+          0.44,
+          0.44
         ]
       },
       "visible": true
     },
     {
       "name": "Studio Pedestal",
+      "parent": null,
       "model": {
         "path": "models/studio/pedestal.obj",
         "prepare": {
@@ -51,65 +54,214 @@
       },
       "transform": {
         "position": [
-          0,
-          0,
-          0
+          0.0,
+          0.0,
+          0.0
         ],
         "rotation": [
-          0,
-          0,
-          0,
-          1
+          0.0,
+          0.0,
+          0.0,
+          1.0
         ],
         "scale": [
-          1,
-          1,
-          1
+          1.0,
+          1.0,
+          1.0
         ]
       },
-      "visible": true
+      "visible": true,
+      "materialOverrides": [
+        {
+          "materialSlot": 1,
+          "color": [
+            0.022,
+            0.024,
+            0.028
+          ],
+          "roughnessMode": "fixed",
+          "roughness": 0.72,
+          "metallicMode": "fixed",
+          "metallic": 0.06
+        }
+      ]
+    },
+    {
+      "name": "Studio Backdrop",
+      "parent": null,
+      "model": {
+        "path": "models/studio/backdrop.obj",
+        "prepare": {
+          "mipMode": "fullChain",
+          "sampler": {
+            "minFilter": "linear",
+            "magFilter": "linear",
+            "mipFilter": "linear"
+          },
+          "shading": "pbr"
+        }
+      },
+      "transform": {
+        "position": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "rotation": [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ],
+        "scale": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      },
+      "visible": true,
+      "materialOverrides": [
+        {
+          "materialSlot": 1,
+          "color": [
+            0.16,
+            0.165,
+            0.175
+          ],
+          "roughnessMode": "fixed",
+          "roughness": 0.94,
+          "metallicMode": "fixed",
+          "metallic": 0.0
+        }
+      ]
     }
   ],
   "camera": {
     "position": [
-      3.4,
-      2.2,
-      4.6
+      1.58,
+      1.24,
+      2.78
     ],
     "rotation": [
-      -0.17863546028704871,
-      0.30373933574327433,
-      0.05808936021889234,
-      0.934054288828882
+      -0.092437929,
+      0.254372318,
+      0.024433107,
+      0.96236842
     ],
     "perspective": {
-      "verticalFov": 0.7853982,
-      "nearPlane": 0.1,
-      "farPlane": 100
+      "verticalFov": 0.6108652,
+      "nearPlane": 0.08,
+      "farPlane": 80.0
     }
   },
   "lighting": {
     "direction": [
-      -0.6,
-      -1,
-      -0.4
+      0.550744,
+      -0.720974,
+      -0.420568
     ],
     "color": [
-      1,
+      1.0,
       0.96,
-      0.92
+      0.91
     ],
-    "intensity": 1.15,
-    "ambient": 0.18
+    "intensity": 2.15,
+    "ambient": 0.03,
+    "localLights": [
+      {
+        "type": "point",
+        "enabled": true,
+        "position": [
+          -2.35,
+          2.35,
+          -2.15
+        ],
+        "direction": [
+          0.66749,
+          -0.426057,
+          0.610682
+        ],
+        "color": [
+          0.78,
+          0.88,
+          1.0
+        ],
+        "intensity": 12.0,
+        "range": 9.0,
+        "innerConeAngle": 0.22,
+        "outerConeAngle": 0.44,
+        "castShadow": false
+      },
+      {
+        "type": "point",
+        "enabled": true,
+        "position": [
+          2.65,
+          1.35,
+          2.15
+        ],
+        "direction": [
+          -0.76595,
+          -0.164752,
+          -0.621431
+        ],
+        "color": [
+          0.78,
+          0.86,
+          1.0
+        ],
+        "intensity": 2.8,
+        "range": 8.0,
+        "innerConeAngle": 0.35,
+        "outerConeAngle": 0.85,
+        "castShadow": false
+      }
+    ]
   },
   "display": {
-    "toneMapping": "reinhard",
-    "exposureEv": 0
+    "toneMapping": "aces",
+    "exposureEv": -0.15,
+    "skyboxEnabled": false,
+    "bloomEnabled": true,
+    "bloomThreshold": 1.45,
+    "bloomIntensity": 0.1,
+    "environmentPath": "",
+    "ssaoEnabled": true,
+    "ssaoRadius": 0.28,
+    "ssaoBias": 0.012,
+    "ssaoIntensity": 1.25,
+    "iblEnabled": true,
+    "fxaaEnabled": true
+  },
+  "shadows": {
+    "enabled": true,
+    "center": [
+      0.0,
+      0.5,
+      0.0
+    ],
+    "halfExtent": [
+      3.0,
+      3.0
+    ],
+    "nearPlane": 0.1,
+    "farPlane": 16.0,
+    "depthBias": 0.0018,
+    "resolution": 2048,
+    "normalBias": 0.012,
+    "fitToBounds": true,
+    "cascadeCount": 3,
+    "cascadeSplitLambda": 0.72,
+    "maxDistance": 12.0,
+    "cascadeBlendRatio": 0.25,
+    "spotShadowResolution": 1024,
+    "spotShadowDepthBias": 0.0015,
+    "spotShadowNormalBias": 0.015
   },
   "clearColor": [
-    0.12,
     0.16,
-    0.22,
-    1
+    0.17,
+    0.19,
+    1.0
   ]
 }

@@ -123,7 +123,7 @@ resources.reset();
 
 ### 阴影帧参数与硬约束（`shadow.h`）
 
-`ShadowSettings`（消费者提供，不参与场景持久化）主要字段与硬约束：
+`ShadowSettings`（`Render` 层不直接负责序列化，由调用方按帧通过 `FrameInput::shadow` 注入；`Scene` 层支持随 JSON `1.5` 持久化）主要字段与硬约束：
 - **方向光 CSM**：`cascadeCount` 位于 `[1, MAX_SHADOW_CASCADES]`（`4`）；`resolution` 须为 `[512, 4096]` 范围内的 2 的幂次；`maxDistance > 0`；`cascadeSplitLambda` 位于 `[0, 1]`；`cascadeBlendRatio` 位于 `[0, 0.5]`；`depthBias >= 0`、`normalBias >= 0`；支持单级固定范围（`fitToBounds = false`）或包围盒自适应（`fitToBounds = true`）。
 - **聚光灯阴影**：每帧最多 `MAX_SPOT_SHADOWS = 4` 盏可分配阴影层的聚光灯（超出上限的投影聚光灯仅参与照亮而静默不投阴影）；`spotShadowResolution` 须为 `[256, 2048]` 范围内的 2 的幂次；独立持有 `spotShadowDepthBias` 与 `spotShadowNormalBias`（均须有限非负）。
 

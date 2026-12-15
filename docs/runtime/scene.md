@@ -14,7 +14,7 @@ Scene 模块负责管理场景实体及其父子层级、世界空间相机与�
 | `frustum.h` | `Frustum` | 从最终 `projection * view` 提取 6 平面视锥执行保守 AABB 裁剪 |
 | `scene.h` | `Scene`、`PickHit` | 实体容器、父子层级、相机/光照/显示状态与射线拾取 |
 | `scene_description.h` | `SceneDescription`、`EntityDescription`、`captureScene` | 独立于 ID 与 GPU 引用的场景内容快照 |
-| `scene_file.h` | `encodeScene` / `decodeScene`、`readScene` / `writeScene` | UTF-8 JSON（v1.0–1.4）编解码与文件读写 |
+| `scene_file.h` | `encodeScene` / `decodeScene`、`readScene` / `writeScene` | UTF-8 JSON（v1.0–1.5）编解码与文件读写 |
 | `scene_rebuild.h` | `rebuildScene`、`RebuiltScene` | 校验快照并通过解析器重建完整运行场景 |
 | `scene_frame.h` | `SceneFrame`、`extractSceneFrame` | 按帧裁剪与展开主绘制、阴影与选中轮廓列表 |
 
@@ -51,12 +51,14 @@ scene.setParent(childId, rootId);
 | `setMaterialOverride` / `clearMaterialOverride` / `clearMaterialOverrides` | 为 PBR 模型的指定源材质槽设置或移除 `MaterialOverride`（非 PBR 或无效槽位抛 `CONFIG`） |
 | `setReloadedModel(id, model, overrides)` | 模型热重载后原地原子替换实体的模型与已预编译的材质覆盖 |
 | `setParent(id, parent)` / `hasChildren(id)` / `worldMatrix(id)` | 挂接或解除父级（保留局部变换，拦截自指与循环）；查询子级与计算世界矩阵 |
-| `destroyEntity(id)` / `clear()` | 删除叶节点实体（有直接子级时返回 `false`）或清空全部实体（保留 `Camera`、光照、显示设置与 `environmentPath`） |
+| `destroyEntity(id)` / `clear()` | 删除叶节点实体（有直接子级时返回 `false`）或清空全部实体（保留 `Camera`、光照、显示设置、`environmentPath`、全局阴影、`iblEnabled` 与 `fxaaEnabled`） |
 | `restoreEntities(span<const Entity>)` | 校验并整批还原实体列表（专供编辑历史恢复） |
 | `camera()` / `setCamera(Camera)` | 访问或替换场景相机 |
 | `lighting()` / `setLighting(Render::Lighting)` | 访问或替换光照（校验失败抛 `CONFIG` 并保留原值） |
 | `display()` / `setDisplay(Render::DisplaySettings)` | 访问或替换显示管线设置（校验失败抛 `CONFIG` 并保留原值） |
 | `environmentPath()` / `setEnvironmentPath(path)` | 访问或设置规范化的环境 HDRI 虚拟路径（内部调用 `normalizeEnvironmentPath(path)`，空串选择内置棚拍环境，非法路径抛 `CONFIG`） |
+| `defaultSceneShadows()` / `shadows()` / `setShadows(...)` | 获取场景缺省阴影（开启阴影、`depthBias = 0.003f`）与访问/设置全局阴影配置（校验失败抛 `CONFIG` 并保留原值） |
+| `iblEnabled()` / `setIblEnabled(bool)` / `fxaaEnabled()` / `setFxaaEnabled(bool)` | 访问或设置随场景持久化的 IBL 与 FXAA 开关 |
 
 ---
 
@@ -137,13 +139,13 @@ const bool visible = frustum.intersects(worldBounds);
 
 ### 快照与重建（`scene_description.h`、`scene_rebuild.h`）
 
-- **`SceneDescription` 与层级校验**：`SceneDescription::valid()` 校验 `environmentPath` 规范化幂等性、`lighting.valid()`、`display.valid()`、`clearColor` 分量位于 `[0, 1]`、全部实体名称与 `materialOverrides`（非空须有 `model`、参数合法且槽位不重复）以及父级层级合法性；`findInvalidParentHierarchy(entities)` 返回首个非法父级索引、自指或循环的 `HierarchyValidationError{entityIndex, reason}`。
-- **`captureScene(scene, clearColor)`**：按创建顺序复制全部实体（含隐藏、无模型及离屏实体）、相机、原始光照、显示设置、环境路径与 `clearColor`（sRGB RGB + 线性 alpha，分量均在 `[0, 1]`）。结果纯数据化，不含 `EntityId` 或 GPU 引用。
+- **`SceneDescription` 与层级校验**：`SceneDescription::valid()` 校验 `environmentPath` 规范化幂等性、`lighting.valid()`、`display.valid()`、`shadows.valid()`、`clearColor` 分量位于 `[0, 1]`、全部实体名称与 `materialOverrides`（非空须有 `model`、参数合法且槽位不重复）以及父级层级合法性；`findInvalidParentHierarchy(entities)` 返回首个非法父级索引、自指或循环的 `HierarchyValidationError{entityIndex, reason}`。
+- **`captureScene(scene, clearColor)`**：按创建顺序复制全部实体（含隐藏、无模型及离屏实体）、相机、原始光照、显示设置、环境路径、`shadows`、`iblEnabled`、`fxaaEnabled` 与 `clearColor`（sRGB RGB + 线性 alpha，分量均在 `[0, 1]`）。结果纯数据化，不含 `EntityId` 或 GPU 引用。
 - **`rebuildScene(description, resolveModel, resolveMaterialOverride)`**：前置校验描述合法性，通过调用方回调解析共享模型并按需重建各槽位 `PreparedMaterialOverride`，返回 `RebuiltScene{scene, clearColor}`。任一环节失败抛出异常，不产生半成品场景。
 
 ### 版本化 JSON 规范（`scene_file.h`）
 
-提供 `encodeScene` / `decodeScene` 与接收 `FileIO` 的 `readScene` / `writeScene`。使用无 BOM 的 UTF-8 JSON，读取兼容 `1.0` 至 `1.4`，编码时按场景实际用到的最小特性集在 `1.1` 至 `1.4` 之间自动选择最低 `minorVersion`（写出最低版本为 `1.1`；JSON 中 `environmentPath` 序列化于 `display` 对象下，在 `SceneDescription` 与 `Scene` 中作为独立成员保存）：
+提供 `encodeScene` / `decodeScene` 与接收 `FileIO` 的 `readScene` / `writeScene`。使用无 BOM 的 UTF-8 JSON，读取兼容 `1.0` 至 `1.5`（读入 `1.0–1.4` 旧文件时保持原有默认生效行为：`shadows = defaultSceneShadows()` 且 `iblEnabled = false`、`fxaaEnabled = false`，不改写原文件），编码时按场景实际用到的最小特性集在 `1.1` 至 `1.5` 之间自动选择最低 `minorVersion`（写出最低版本为 `1.1`；JSON 中 `environmentPath`、`iblEnabled` 与 `fxaaEnabled` 序列化于 `display` 对象下，`shadows` 为根对象成员并保存全部 16 项参数且不写派生矩阵与 GPU 句柄）：
 
 | 版本 | 新增字段与特性 |
 |---|---|
@@ -152,6 +154,7 @@ const bool visible = frustum.intersects(worldBounds);
 | **1.2** | 实体 PBR 材质覆盖 `entities[].materialOverrides` |
 | **1.3** | `lighting.localLights`（最多 16 盏 `"point"` / `"spot"`）、`display.toneMapping: "aces"`、`skyboxEnabled`、`bloomEnabled`、`bloomThreshold`、`bloomIntensity` |
 | **1.4** | `display.environmentPath`（空串代表内置棚拍）、`ssaoEnabled`、`ssaoRadius`、`ssaoBias`、`ssaoIntensity`，以及局部光源 `castShadow` |
+| **1.5** | `display.iblEnabled`、`display.fxaaEnabled` 以及根 `shadows` 对象（`enabled`、观察体 `center`/`halfExtent`/`nearPlane`/`farPlane`、`resolution`、偏移/拟合、级联 CSM 与聚光灯阴影参数） |
 
 ```json
 {
@@ -187,8 +190,8 @@ const bool visible = frustum.intersects(worldBounds);
 ```cpp
 if (const auto extent = renderer.beginUiFrame())
 {
-    // 在 UI 阶段完成场景编辑后提取本帧快照：
-    auto frame = Incubator::Scene::extractSceneFrame(scene, *extent, true, shadowSettings, iblEnabled, selection);
+    // 在 UI 阶段完成场景编辑后直接从 Scene 提取本帧快照（或使用显式覆写重载）：
+    auto frame = Incubator::Scene::extractSceneFrame(scene, *extent, true, selectedEntities);
     renderer.imgui().endFrame();
     if (frame)
     {
@@ -198,7 +201,12 @@ if (const auto extent = renderer.beginUiFrame())
 ```
 
 ```cpp
-// 单选与多选两个重载（尺寸任一为零时返回 std::nullopt）
+// 推荐重载：直接读取 scene.shadows() 与 scene.iblEnabled()（尺寸任一为零时返回 std::nullopt）
+std::optional<SceneFrame> extractSceneFrame(
+    const Scene& scene, Render::FrameExtent extent,
+    bool frustumCulling, std::span<const EntityId> selectedEntities);
+
+// 显式参数覆写重载（单选与多选）
 std::optional<SceneFrame> extractSceneFrame(
     const Scene& scene, Render::FrameExtent extent,
     bool frustumCulling = true, const Render::ShadowSettings& shadows = {},

@@ -66,7 +66,7 @@ cmake --build --preset debug --target Incubator demo
 ```
 
 - 两个应用进入 `main` 后将工作目录切换到可执行文件所在目录（`INCUBATOR_RUN_DIR` 指定部署位置），资产与默认配置按 `<cwd>/assets/` 和 `<cwd>/incubator.json` 解析。
-- **配置隔离**：`Incubator` 的窗口停靠布局保存在 `<cwd>/incubator-editor-layout.ini`，由 ImGui 自动管理；`demo` 不读取也不持久化布局文件。
+- **配置隔离**：`Incubator` 的窗口停靠布局与最近场景保存在用户配置目录 `%LOCALAPPDATA%/Incubator/{layout.ini,recent.txt}`（测试传入隔离目录），用户 Studio 默认副本位于系统文档目录 `Documents/Incubator/Studio/`；`demo` 只读加载内置模板 `assets/templates/studio/`，不读取也不持久化任何用户配置或项目副本。
 - **编辑器资源**：`Incubator` 依赖独立的 `editor_resources` 目标，将应用图标和来源说明部署到 `<cwd>/editor_resources/`。窗口和 About 对话框共用这份图标。About 的版本取自 CMake 项目版本。
 
 ---
@@ -78,15 +78,14 @@ cmake --build --preset debug --target Incubator demo
 | 目标 | 定义位置 | 输出目录 / 产物 | 说明 |
 |---|---|---|---|
 | `incubator_shaders` | `cmake/shaders.cmake` | `<build>/bin/assets/shaders/*.spv` | 使用内置 `glslangValidator.exe` 将主场景、阴影、显示、后处理、天空盒、IBL、调试线与轮廓等 Shader 编译为 Vulkan 1.3 / SPIR-V 1.6 |
-| `incubator_models` | `cmake/assets.cmake` | `<build>/bin/assets/models/` | 复制 Avocado（glTF/bin/PNG）、Utah Teapot（OBJ）与展示地面（OBJ/MTL） |
-| `incubator_scenes` | `cmake/assets.cmake` | `<build>/bin/assets/scenes/` | 复制 `mixed.json`、`shadows.json`、`pbr-showcase.json`、`lighting-showcase.json` |
+| `incubator_studio_template` | `cmake/assets.cmake` | `<build>/bin/assets/templates/studio/` | 部署内置 CC0 Studio 模板：`scenes/studio.json`、`scifi_helmet/`（glTF/bin/PNG）、`pedestal.{obj,mtl}`、`backdrop.{obj,mtl}` 与来源授权说明 |
 | `incubator_ibl` | `cmake/assets.cmake` | `<build>/bin/assets/ibl/` | 复制内置棚拍 IBL（`studio_irradiance.ktx`、`studio_prefiltered.ktx`、`studio_brdf_lut.ktx`）与来源说明 |
-| `incubator_config` | `cmake/assets.cmake` | `<build>/bin/incubator.json` | 复制仓库根目录的默认启动配置 |
+| `incubator_config` | `cmake/assets.cmake` | `<build>/bin/incubator.json` | 复制仓库根目录的默认启动配置（`startupScene` 指向内置 Studio 模板） |
 | `runtime_ui_fonts` | `cmake/assets.cmake` | `<build>/bin/assets/fonts/` | 复制 Noto Sans SC、Lucide 字体及各自许可 |
 | `editor_resources` | `app/editor/CMakeLists.txt` | `<build>/bin/editor_resources/` | 部署 Editor 窗口图标与来源说明 |
-| `incubator_assets` | `cmake/assets.cmake` | 聚合目标 | 汇聚 Shader、模型、场景、IBL、启动配置与界面字体部署，供 `Incubator`、`demo` 与相关集成测试统一依赖 |
-| `runtime_test_fixtures` | `test/runtime/CMakeLists.txt` | `<build>/test-fixtures/assets/` | 部署测试专用字体、场景、最小模型、阴影投射/接收模型、精确纹理样本及 Avocado 模型副本 |
-| `runtime_test_shaders` | `test/runtime/CMakeLists.txt` | `<build>/test-fixtures/assets/shaders/` | 将 `incubator_shaders` 编译出的全部生产 SPIR-V 复制到独立测试资产根 |
+| `incubator_assets` | `cmake/assets.cmake` | 聚合目标 | 汇聚 Shader、内置 Studio 模板、IBL、启动配置与界面字体部署，供 `Incubator`、`demo` 与相关集成测试统一依赖 |
+| `test_fixtures` | `test/fixtures/CMakeLists.txt` | `<build>/test-fixtures/` | 部署测试专用场景（`scenes/`：`serialization.json`、`invalid-camera.json`）与资产（`assets/`：字体、IBL、四个技术测试场景、最小模型、阴影投射/接收模型、精确纹理及展示模型副本） |
+| `test_shaders` | `test/fixtures/CMakeLists.txt` | `<build>/test-fixtures/assets/shaders/` | 将 `incubator_shaders` 编译出的全部生产 SPIR-V 复制到独立测试资产根 |
 
 ---
 
@@ -98,17 +97,18 @@ cmake --build --preset debug --target Incubator demo
 |---|---|---|---|---|---|
 | `runtime_core_cpu_test` | `UnitTest/runtime` | `IncubatorRuntime` | `<build>/test/runtime/` | `cpu;runtime;core;platform` | Core 与 Platform 纯 CPU 测试（零 Assimp/Vulkan/窗口包含） |
 | `runtime_asset_cpu_test` | `UnitTest/runtime` | `IncubatorRuntime`, `assimp` | `<build>/test/runtime/` | `cpu;runtime;resource;model` | AssetSource、ResourceRegistry/Manager、Loader、Importer、ModelResource |
-| `runtime_scene_cpu_test` | `UnitTest/runtime` | `IncubatorRuntime`, `vulkan` | `<build>/test/runtime/` | `cpu;runtime;scene;render` | Frustum、Transform、Camera、Scene、SceneFile/Frame 与渲染输入校验 |
+| `runtime_scene_cpu_test` | `UnitTest/runtime` | `IncubatorRuntime`, `vulkan` | `<build>/test/runtime/` | `cpu;runtime;scene;render` | Frustum、Transform、Camera、Scene、SceneFile（含 v1.5）/Frame 与渲染输入校验 |
 | `window_test` | `UnitTest/runtime` | `IncubatorRuntime` | `<build>/test/runtime/` | `RUN_SERIAL TRUE`, `TIMEOUT 120`, `window;runtime;platform` | 原生 GLFW 窗口生命周期与输入回调 |
 | `vulkan_review_test` | `UnitTest/runtime` | `IncubatorRuntime`, `vulkan`, `imgui` | `<build>/test-fixtures/` | `RUN_SERIAL TRUE`, `TIMEOUT 120`, `gpu;runtime;render` | Vulkan 生命周期、着色、阴影、IBL 与后处理像素数值验证 |
 | `model_preparation_test` | `UnitTest/runtime` | `IncubatorRuntime`, `vulkan`, `imgui` | `<build>/` | `RUN_SERIAL TRUE`, `TIMEOUT 120`, `gpu;runtime;model;scene` | 真实模型 GPU 准备生命周期与 Scene 帧提取集成 |
 | `imgui_integration_test` | `UnitTest/runtime` | `IncubatorRuntime`, `vulkan`, `imgui` | `<build>/test-fixtures/` | `RUN_SERIAL TRUE`, `TIMEOUT 120`, `gpu;runtime;render;ui` | ImGui 集成、DPI 缩放与字体重建 |
-| `app_common_cpu_test` | `UnitTest/app/common` | `IncubatorAppCommon` | `<build>/` | `cpu;common` | 轨道相机、启动配置、UI 输入与光照控件纯 CPU 测试 |
-| `editor_cpu_test` | `UnitTest/app/editor` | `IncubatorEditorSupport` | `<build>/` | `cpu;editor` | 编辑器操作、历史栈、控制器、Gizmo 与选框纯 CPU 测试 |
-| `editor_test` | `UnitTest/app/editor` | `IncubatorEditorSupport`, `vulkan` | `<build>/` | `RUN_SERIAL TRUE`, `TIMEOUT 120`, `gpu;editor` | 编辑器工作区、交互手势、工作流与渲染接线集成测试 |
-| `editor_showcase_test` | `UnitTest/app/editor` | `IncubatorEditorSupport`, `vulkan` | `<build>/` | `RUN_SERIAL TRUE`, `TIMEOUT 120`, `gpu;editor;showcase` | 内置展示场景端到端对照与截图回归（可用 `-LE showcase` 跳过） |
-| `editor_scene_restart` | `UnitTest/app/editor` | `IncubatorEditorSupport`, `vulkan` | `<build>/`（在隔离临时目录执行） | `RUN_SERIAL TRUE`, `TIMEOUT 120`, `gpu;editor` | 由 `run_scene_restart.cmake` 驱动的跨进程场景保存/恢复测试（`EditorSceneRestart.PersistenceAndHierarchy`） |
-| `demo_test` | `UnitTest/examples/demo` | `IncubatorAppCommon`, `vulkan` | `<build>/` | `RUN_SERIAL TRUE`, `TIMEOUT 120`, `gpu;demo` | 最小 Demo 启动、相机/光照/阴影控制与尺寸恢复 |
+| `app_common_cpu_test` | `UnitTest/app/common` | `IncubatorAppCommon` | `<build>/` | `cpu;common` | 轨道相机、启动配置与命令行解析、UI 输入与光照控件纯 CPU 测试 |
+| `app_common_test` | `UnitTest/app/common` | `IncubatorAppCommon`, `vulkan` | `<build>/` | `RUN_SERIAL TRUE`, `TIMEOUT 120`, `gpu;common` | `AppSession` 会话、双资产根隔离与直接交换链路径验证 |
+| `editor_cpu_test` | `UnitTest/app/editor` | `IncubatorEditorSupport` | `<build>/` | `cpu;editor` | 编辑器操作、历史栈、控制器、Gizmo、选框、用户配置与 Studio 恢复纯 CPU 测试 |
+| `editor_test` | `UnitTest/app/editor` | `IncubatorEditorSupport`, `vulkan` | `<build>/` | `RUN_SERIAL TRUE`, `TIMEOUT 120`, `gpu;editor` | 编辑器工作区、交互手势、渲染设置持久化、Studio 副本恢复与渲染接线集成测试 |
+| `editor_showcase_test` | `UnitTest/app/editor` | `IncubatorEditorSupport`, `vulkan` | `<build>/` | `RUN_SERIAL TRUE`, `TIMEOUT 120`, `gpu;editor;showcase` | 展示场景端到端对照与截图回归（可用 `-LE showcase` 跳过） |
+| `editor_scene_restart` | `UnitTest/app/editor` | `IncubatorEditorSupport`, `vulkan` | `<build>/`（在隔离临时目录执行） | `RUN_SERIAL TRUE`, `TIMEOUT 120`, `gpu;editor` | 由 `run_scene_restart.cmake` 驱动的跨进程场景/层级恢复测试，另附跨配置 Studio CLI 校验模式 |
+| `demo_test` | `UnitTest/examples/demo` | `IncubatorAppCommon`, `vulkan` | `<build>/` | `RUN_SERIAL TRUE`, `TIMEOUT 120`, `gpu;demo` | 最小 Demo 启动、内置 Studio 只读加载、缺失模板报错、相机/光照/阴影控制与尺寸恢复 |
 
 > **测试入口与隔离要点**：
 > - TestMate 通过 `build/debug/test/{runtime,app/editor,app/common,examples/demo}/*_test.exe` 模式发现测试程序，工作目录为 `build/debug/`（不匹配独立重启程序 `editor_scene_restart.exe`）。

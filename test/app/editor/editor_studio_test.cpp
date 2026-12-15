@@ -31,8 +31,9 @@ namespace Incubator::Test
                 Utils::Utf8::toUtf8String(templateScene), tempTemplateRoot, studioRoot);
             ASSERT_EQ(target.studioStatus, Editor::StudioProjectStatus::CreatedFromTemplate);
             ASSERT_TRUE(fs::is_regular_file(studioRoot / "scenes/studio.json"));
-            ASSERT_TRUE(fs::is_regular_file(studioRoot / "assets/models/studio/subject.obj"));
+            ASSERT_TRUE(fs::is_regular_file(studioRoot / "assets/models/studio/scifi_helmet/SciFiHelmet.gltf"));
             ASSERT_TRUE(fs::is_regular_file(studioRoot / "assets/models/studio/pedestal.obj"));
+            ASSERT_TRUE(fs::is_regular_file(studioRoot / "assets/models/studio/backdrop.obj"));
 
             auto cfg = options(false, 1280, 720);
             cfg.engineAssetRoot = Utils::Utf8::toUtf8String(appDir_ / "assets");
@@ -51,7 +52,7 @@ namespace Incubator::Test
                          [&](auto& app, const auto&) {
                              if (++frame == 3)
                              {
-                                 ASSERT_EQ(app.scene().entities().size(), 2u);
+                                 ASSERT_EQ(app.scene().entities().size(), 3u);
                                  editor.controller().refreshSceneFiles(app);
                                  const std::vector<std::string> expectedScenes{"scenes/studio.json"};
                                  EXPECT_EQ(editor.controller().sceneFiles(), expectedScenes);
@@ -98,7 +99,7 @@ namespace Incubator::Test
                          [&](auto& app, const auto&) {
                              if (++frame == 3)
                              {
-                                 EXPECT_EQ(app.scene().entities().size(), 3u);
+                                 EXPECT_EQ(app.scene().entities().size(), 4u);
                                  EXPECT_TRUE(app.iblEnabled());
                                  verified = true;
                                  app.requestExit();
@@ -292,6 +293,102 @@ namespace Incubator::Test
 
         EXPECT_GE(frame, 2);
         EXPECT_FALSE(fs::exists(missingStudioRoot));
+        cleanValidation();
+    }
+
+    TEST_F(EditorAppTest, RelocatedStudioTemplateRendersHelmetAndBackdrop)
+    {
+        const fs::path deployedTemplate = appDir_ / "assets/templates/studio";
+        ASSERT_TRUE(Editor::isValidStudioTemplate(deployedTemplate));
+
+        const fs::path studioSceneFile = deployedTemplate / "scenes/studio.json";
+        {
+            std::ifstream in(studioSceneFile, std::ios::binary);
+            ASSERT_TRUE(in.is_open());
+            const std::string text((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+            EXPECT_EQ(text.find(":\\"), std::string::npos);
+            EXPECT_EQ(text.find(":/"), std::string::npos);
+            for (const char* forbidden :
+                 {"avocado", "utah_teapot", "ground.obj", "mixed.json", "shadows.json", "pbr-showcase",
+                  "lighting-showcase"})
+            {
+                EXPECT_EQ(text.find(forbidden), std::string::npos) << forbidden;
+            }
+        }
+
+        // 将部署后的模板与引擎只读资产分别复制到沙盒独立目录（不含 test-fixtures 模型/贴图/场景）。
+        const fs::path isolatedEngine = sandbox_ / "engine";
+        const fs::path isolatedStudio = sandbox_ / "user/StudioCopy";
+        for (const char* sub : {"shaders", "fonts", "ibl"})
+        {
+            fs::create_directories(isolatedEngine / sub);
+            fs::copy(appDir_ / "assets" / sub, isolatedEngine / sub, fs::copy_options::recursive);
+        }
+        fs::create_directories(isolatedStudio);
+        fs::copy(deployedTemplate, isolatedStudio, fs::copy_options::recursive);
+        fs::create_directories(sandbox_ / "review");
+
+        auto cfg = options(true, 1600, 900);
+        cfg.engineAssetRoot = Utils::Utf8::toUtf8String(isolatedEngine);
+        cfg.projectAssetRoot = Utils::Utf8::toUtf8String(isolatedStudio / "assets");
+
+        Editor::EditorApp session(cfg, userConfigDir());
+        Editor::EditorView editor;
+        int frame = 0;
+        int settleFrames = 0;
+        bool verified = false;
+        session.run({[&](auto& app) {
+                         Editor::EditorLaunchConfig initCfg;
+                         initCfg.startupScene = Utils::Utf8::toUtf8String(isolatedStudio / "scenes/studio.json");
+                         initCfg.projectRoot = isolatedStudio;
+                         initCfg.defaultStudioRoot = isolatedStudio;
+                         initCfg.studioTemplateRoot = isolatedEngine / "templates/studio";
+                         editor.initialize(app, initCfg);
+                     },
+                     [&](auto& app, const auto&) {
+                         if (++frame > 180)
+                         {
+                             ADD_FAILURE() << "Relocated studio template test timeout";
+                             app.requestExit();
+                             return;
+                         }
+                         const auto stats = app.viewportStats();
+                         const auto extent = app.sceneOutput().extent();
+                         if (!stats.hasCompletedSample || extent.width == 0 || extent.height == 0)
+                             return;
+                         if (++settleFrames < 4)
+                             return;
+
+                         ASSERT_EQ(app.scene().entities().size(), 3u);
+                         const auto& helmet = app.scene().entities()[0];
+                         ASSERT_TRUE(helmet.model);
+                         EXPECT_TRUE(helmet.model->bounds().has_value());
+                         EXPECT_GE(helmet.model->meshes().size(), 1u);
+                         EXPECT_GE(helmet.model->materials().size(), 1u);
+                         EXPECT_GE(helmet.model->textures().size(), 3u);
+
+                         EXPECT_TRUE(app.iblEnabled());
+                         EXPECT_TRUE(app.fxaaEnabled());
+                         EXPECT_TRUE(app.sceneOutput().fxaaEnabled());
+                         EXPECT_TRUE(app.shadowSettings().enabled);
+                         EXPECT_GT(stats.shadowDrawCount, 0u);
+                         EXPECT_EQ(app.scene().display().toneMapping, Render::ToneMappingMode::AcesFilmic);
+                         EXPECT_TRUE(app.scene().display().ssaoEnabled);
+
+                         WindowCapture::save(WindowCapture::capture(app.window()),
+                                             "review/studio-template-relocated-window.ppm");
+                         EXPECT_TRUE(
+                             editor.exportScreenshot(app, "review/studio-template-relocated-1600x900.png"));
+                         verified = true;
+                         app.requestExit();
+                     },
+                     [&](auto& app) { editor.ui(app); },
+                     [&](auto& app) { editor.controller().cancelInteraction(app); },
+                     [&](auto& app, auto extent, const auto& input) { editor.input(app, extent, input); },
+                     [&](auto& app) { editor.layout(app); },
+                     [&](auto& app) { editor.controller().requestClose(app); }});
+
+        EXPECT_TRUE(verified);
         cleanValidation();
     }
 }  // namespace Incubator::Test
