@@ -285,4 +285,46 @@ namespace
         EXPECT_EQ(Utils::Utf8::toFsPath(recents.front()).lexically_normal(),
                   (expectedCopy2 / "scenes/studio.json").lexically_normal());
     }
+
+    TEST(EditorStudioRecoveryCpuTest, RejectsDestinationInsideTemplateResolvesRelativeCopyAndHandlesReadOnlyRecent)
+    {
+        RecoveryTempGuard guard("incubator_studio_edge_");
+        auto fileIO = FileIO::createPlatformFileIO();
+        const fs::path templateRoot = guard.root / "templates";
+        const fs::path studioTemplate = templateRoot / "studio";
+        const fs::path defaultStudio = guard.root / "Documents/Incubator/Studio";
+
+        createSampleStudioTemplate(studioTemplate, "# subject\nv 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n");
+
+        // 禁止把副本创建到模板目录自身或子目录内，防止递归自复制。
+        std::string copyError;
+        EXPECT_FALSE(Editor::copyStudioTemplateToDirectory(studioTemplate, studioTemplate, copyError));
+        EXPECT_FALSE(copyError.empty());
+        copyError.clear();
+        EXPECT_FALSE(Editor::copyStudioTemplateToDirectory(studioTemplate / "nested_copy", studioTemplate, copyError));
+        EXPECT_FALSE(copyError.empty());
+        EXPECT_FALSE(fs::exists(studioTemplate / "nested_copy"));
+
+        // 自定义非模板 startupScene 时，resolveStudioTemplateRoot 仍应回退到有效的内置模板目录。
+        const fs::path customProject = guard.root / "custom_proj";
+        writeTextFile(customProject / "scenes/demo.json", "{}");
+        const fs::path resolvedTemplate =
+            Editor::resolveStudioTemplateRoot(Utils::Utf8::toUtf8String(customProject / "scenes/demo.json"), templateRoot);
+        EXPECT_EQ(resolvedTemplate.lexically_normal(), studioTemplate.lexically_normal());
+
+        // 相对副本路径应相对 defaultStudioRoot 的父目录解析；只读 recent.txt 不应吞掉成功状态。
+        const fs::path recentFile = guard.root / "config/recent.txt";
+        Editor::EditorController controller;
+        controller.setRecentStoragePath(Utils::Utf8::toUtf8String(recentFile), false);
+        controller.setTemplateRoot(templateRoot);
+        controller.setStudioPaths(defaultStudio, studioTemplate);
+        controller.beginCreateStudioCopy("", false);
+        controller.setStudioCopyPath("MyCustomStudio");
+        ASSERT_TRUE(controller.confirmCreateStudioCopy(fileIO.get()));
+        EXPECT_FALSE(controller.messageError());
+        EXPECT_NE(controller.message().find("Created Studio copy"), std::string::npos);
+        const fs::path expectedCopy = (guard.root / "Documents/Incubator/MyCustomStudio").lexically_normal();
+        EXPECT_TRUE(fs::is_regular_file(expectedCopy / "scenes/studio.json"));
+        EXPECT_FALSE(fs::exists(recentFile));
+    }
 }  // namespace

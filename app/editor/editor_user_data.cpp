@@ -70,6 +70,20 @@ namespace Incubator::Editor
             return parts;
         }
 
+        bool isSamePath(const fs::path& lhs, const fs::path& rhs)
+        {
+            const auto leftParts = splitParts(lhs);
+            const auto rightParts = splitParts(rhs);
+            if (leftParts.size() != rightParts.size())
+                return false;
+            for (size_t i = 0; i < leftParts.size(); ++i)
+            {
+                if (!componentEquals(leftParts[i], rightParts[i]))
+                    return false;
+            }
+            return true;
+        }
+
         bool isSubPath(const fs::path& base, const fs::path& target)
         {
             const auto baseParts = splitParts(base);
@@ -253,6 +267,14 @@ namespace Incubator::Editor
             return false;
         }
 
+        if (isSamePath(absTemplate, absTarget) || isSubPath(absTemplate, absTarget))
+        {
+            errorMessage = fmt::format("Destination '{}' cannot be inside the built-in Studio template",
+                                       toNormalizedUtf8(absTarget));
+            return false;
+        }
+
+        bool createdTargetDir = false;
         if (fs::exists(absTarget, ec))
         {
             if (!fs::is_directory(absTarget, ec))
@@ -274,6 +296,25 @@ namespace Incubator::Editor
                 fmt::format("Cannot create Studio directory '{}': {}", toNormalizedUtf8(absTarget), ec.message());
             return false;
         }
+        else
+        {
+            createdTargetDir = true;
+        }
+
+        const auto cleanupPartial = [&]() {
+            std::error_code cleanupEc;
+            if (createdTargetDir)
+            {
+                fs::remove_all(absTarget, cleanupEc);
+                return;
+            }
+            for (fs::directory_iterator it(absTarget, cleanupEc); !cleanupEc && it != fs::directory_iterator();
+                 it.increment(cleanupEc))
+            {
+                std::error_code removeEc;
+                fs::remove_all(it->path(), removeEc);
+            }
+        };
 
         for (fs::recursive_directory_iterator it(absTemplate, ec); !ec && it != fs::recursive_directory_iterator();
              it.increment(ec))
@@ -282,26 +323,32 @@ namespace Incubator::Editor
             if (rel.empty())
                 continue;
             const fs::path dest = absTarget / rel;
-            if (it->is_directory(ec))
+            std::error_code entryEc;
+            if (it->is_directory(entryEc))
             {
-                if (!fs::create_directories(dest, ec) && !fs::is_directory(dest, ec))
+                if (!fs::create_directories(dest, entryEc) && !fs::is_directory(dest, entryEc))
                 {
-                    errorMessage = fmt::format("Cannot create directory '{}': {}", toNormalizedUtf8(dest), ec.message());
+                    errorMessage =
+                        fmt::format("Cannot create directory '{}': {}", toNormalizedUtf8(dest), entryEc.message());
+                    cleanupPartial();
                     return false;
                 }
             }
-            else if (it->is_regular_file(ec))
+            else if (!entryEc && it->is_regular_file(entryEc))
             {
-                if (!fs::create_directories(dest.parent_path(), ec) && !fs::is_directory(dest.parent_path(), ec))
+                if (!fs::create_directories(dest.parent_path(), entryEc) &&
+                    !fs::is_directory(dest.parent_path(), entryEc))
                 {
                     errorMessage = fmt::format("Cannot create directory '{}': {}", toNormalizedUtf8(dest.parent_path()),
-                                               ec.message());
+                                               entryEc.message());
+                    cleanupPartial();
                     return false;
                 }
-                if (!fs::copy_file(it->path(), dest, fs::copy_options::none, ec) || ec)
+                if (!fs::copy_file(it->path(), dest, fs::copy_options::none, entryEc) || entryEc)
                 {
                     errorMessage = fmt::format("Cannot copy template file to '{}': {}", toNormalizedUtf8(dest),
-                                               ec.message());
+                                               entryEc.message());
+                    cleanupPartial();
                     return false;
                 }
             }
@@ -309,6 +356,7 @@ namespace Incubator::Editor
         if (ec)
         {
             errorMessage = fmt::format("Failed while copying Studio template: {}", ec.message());
+            cleanupPartial();
             return false;
         }
         return true;
@@ -377,7 +425,8 @@ namespace Incubator::Editor
             for (fs::recursive_directory_iterator it(scenesDir, fs::directory_options::skip_permission_denied, ec);
                  !ec && it != fs::recursive_directory_iterator(); it.increment(ec))
             {
-                if (!it->is_regular_file(ec))
+                std::error_code entryEc;
+                if (!it->is_regular_file(entryEc) || entryEc)
                     continue;
                 std::string ext = Utils::Utf8::toUtf8String(it->path().extension());
                 std::transform(ext.begin(), ext.end(), ext.begin(),
@@ -719,7 +768,9 @@ namespace Incubator::Editor
             {
                 try
                 {
-                    studioTemplateRoot = App::deriveProjectRootFromSceneFile(absDefault);
+                    const fs::path candidate = App::deriveProjectRootFromSceneFile(absDefault);
+                    if (isValidStudioTemplate(candidate))
+                        studioTemplateRoot = candidate;
                 }
                 catch (const Error::Exception&)
                 {

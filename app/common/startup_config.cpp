@@ -210,7 +210,8 @@ namespace Incubator::App
                 if (candidateRoot.empty() || candidateRoot == cursor)
                     break;
                 // 拒绝把旧版 .../assets/scenes/foo.json 扁平结构误判成以 assets 为项目根。
-                if (isAssetsDirName(candidateRoot.filename()) && !fs::is_directory(candidateRoot / "assets"))
+                std::error_code assetsEc;
+                if (isAssetsDirName(candidateRoot.filename()) && !fs::is_directory(candidateRoot / "assets", assetsEc))
                 {
                     throw Error::Exception(
                         Error::Code::CONFIG,
@@ -297,8 +298,9 @@ namespace Incubator::App
 
         if (projectArg)
         {
-            const fs::path projectRoot = normalizeCleanPath(baseDir / Utils::Utf8::toFsPath(*projectArg));
-            if (!fs::exists(projectRoot, ec) || !fs::is_directory(projectRoot, ec))
+            const fs::path rawProject = baseDir / Utils::Utf8::toFsPath(*projectArg);
+            const fs::path projectRoot = normalizeCleanPath(fs::absolute(rawProject, ec));
+            if (ec || !fs::exists(projectRoot, ec) || !fs::is_directory(projectRoot, ec))
             {
                 throw Error::Exception(
                     Error::Code::CONFIG,
@@ -322,7 +324,8 @@ namespace Incubator::App
                          scenesDir, fs::directory_options::skip_permission_denied, ec);
                      !ec && it != fs::recursive_directory_iterator(); it.increment(ec))
                 {
-                    if (!it->is_regular_file(ec))
+                    std::error_code entryEc;
+                    if (!it->is_regular_file(entryEc) || entryEc)
                         continue;
                     if (!isJsonPath(it->path()))
                         continue;
@@ -337,8 +340,9 @@ namespace Incubator::App
             return target;
         }
 
-        const fs::path sceneFile = normalizeCleanPath(baseDir / Utils::Utf8::toFsPath(*sceneArg));
-        if (!fs::exists(sceneFile, ec) || !fs::is_regular_file(sceneFile, ec))
+        const fs::path rawScene = baseDir / Utils::Utf8::toFsPath(*sceneArg);
+        const fs::path sceneFile = normalizeCleanPath(fs::absolute(rawScene, ec));
+        if (ec || !fs::exists(sceneFile, ec) || !fs::is_regular_file(sceneFile, ec))
         {
             throw Error::Exception(
                 Error::Code::CONFIG, fmt::format("Scene file '{}' does not exist", toNormalizedUtf8(sceneFile)));

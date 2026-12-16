@@ -352,15 +352,26 @@ namespace Incubator::Editor
             }
             rows.label("Shadow size");
             ImGui::SetNextItemWidth(rows.controlWidth);
-            int resIdx = shadows.resolution >= 2048u ? 1 : 0;
-            if (ImGui::Combo("##shadow-res", &resIdx, "1024\0" "2048\0"))
+            int resIdx = 2;
+            if (shadows.resolution <= 512u)
+                resIdx = 0;
+            else if (shadows.resolution <= 1024u)
+                resIdx = 1;
+            else if (shadows.resolution <= 2048u)
+                resIdx = 2;
+            else
+                resIdx = 3;
+            if (ImGui::Combo("##shadow-res", &resIdx, "512\0" "1024\0" "2048\0" "4096\0"))
             {
-                shadows.resolution = resIdx == 1 ? 2048u : 1024u;
+                constexpr uint32_t RESOLUTIONS[] = {512u, 1024u, 2048u, 4096u};
+                shadows.resolution = RESOLUTIONS[resIdx];
                 discreteShadowEdit = true;
             }
             rows.label("Fit scene bounds");
+            ImGui::BeginDisabled(csmEnabled);
             if (ImGui::Checkbox("##shadow-fit", &shadows.fitToBounds))
                 discreteShadowEdit = true;
+            ImGui::EndDisabled();
             rows.label("Normal bias");
             ImGui::SetNextItemWidth(rows.controlWidth);
             shadowSliderChanged |= ImGui::SliderFloat("##shadow-normal-bias", &shadows.normalBias, 0.0f, 0.1f, "%.4f",

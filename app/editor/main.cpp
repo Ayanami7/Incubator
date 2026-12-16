@@ -56,18 +56,15 @@ int main(int argc, char** argv)
 
         if (studioRecoveryNeeded)
         {
-            if (target.studioStatus == Editor::StudioProjectStatus::PartialMissing && !target.projectRoot.empty())
+            const std::filesystem::path recoveryRoot =
+                !target.projectRoot.empty() ? Utils::Utf8::toFsPath(target.projectRoot) : defaultStudioRoot;
+            if (!recoveryRoot.empty())
             {
-                const std::filesystem::path studioProjectRoot = Utils::Utf8::toFsPath(target.projectRoot);
-                const std::filesystem::path studioAssets = studioProjectRoot / "assets";
-                if (std::filesystem::is_directory(studioAssets))
-                {
-                    config.options.projectAssetRoot = Utils::Utf8::toUtf8String(studioAssets);
-                    launchConfig.projectRoot = studioProjectRoot;
-                }
-                launchConfig.offerStudioRestorePrompt = Editor::isValidStudioTemplate(studioTemplateRoot);
+                config.options.projectAssetRoot = Utils::Utf8::toUtf8String(recoveryRoot / "assets");
+                launchConfig.projectRoot = recoveryRoot;
             }
-            else if (target.studioStatus == Editor::StudioProjectStatus::CopyFailed)
+            if (target.studioStatus == Editor::StudioProjectStatus::PartialMissing ||
+                target.studioStatus == Editor::StudioProjectStatus::CopyFailed)
             {
                 launchConfig.offerStudioRestorePrompt = Editor::isValidStudioTemplate(studioTemplateRoot);
             }

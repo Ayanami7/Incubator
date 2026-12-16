@@ -200,7 +200,8 @@ namespace Incubator::Editor
                         const auto entryPath = currentDir / Utils::Utf8::toFsPath(entry.name);
                         if (entry.directory)
                         {
-                            pendingDirs.push_back(entryPath);
+                            if (!entry.reparsePoint)
+                                pendingDirs.push_back(entryPath);
                             continue;
                         }
                         std::string ext = Utils::Utf8::toUtf8String(entryPath.extension());

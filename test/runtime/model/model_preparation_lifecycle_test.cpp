@@ -442,7 +442,7 @@ namespace
             EXPECT_EQ(desc.roughnessMode, MaterialParameterMode::FixedValue);
             EXPECT_EQ(desc.metallicMode, MaterialParameterMode::TextureFactor);
 
-            // 显式传入 doubleSided 时覆盖源槽位设置，其余继承属性保持不变。
+            // 显式传入 doubleSided 时覆盖源槽位设置，其余继承属性保持不变，且阴影提取同样生效。
             const auto singleSided = Model::prepareMaterialOverride(
                 renderer, *model, slot.sourceMaterialIndex, {0.75f, 0.5f, 0.25f}, MaterialParameterMode::FixedValue,
                 0.25f, MaterialParameterMode::TextureFactor, 0.75f, false);
@@ -450,6 +450,32 @@ namespace
             EXPECT_FALSE(singleSidedDesc.doubleSided);
             EXPECT_EQ(singleSidedDesc.alphaMode, Render::AlphaMode::Mask);
             EXPECT_FLOAT_EQ(singleSidedDesc.alphaCutoff, 0.625f);
+
+            Scene::Scene shadowScene;
+            const auto entityId = shadowScene.createEntity(model, Scene::Transform{}, true, "OverriddenCaster");
+            ASSERT_TRUE(shadowScene.setMaterialOverride(
+                entityId,
+                {slot.sourceMaterialIndex, {0.75f, 0.5f, 0.25f}, MaterialParameterMode::FixedValue, 0.25f,
+                 MaterialParameterMode::TextureFactor, 0.75f, false},
+                singleSided));
+            Render::ShadowSettings shadows;
+            shadows.enabled = true;
+            const auto extracted = Scene::extractSceneFrame(shadowScene, {128, 128}, false, shadows);
+            ASSERT_TRUE(extracted.has_value());
+            ASSERT_EQ(extracted->draws.size(), model->draws().size());
+            ASSERT_EQ(extracted->shadowDraws.size(), model->draws().size());
+            size_t overriddenShadowCount = 0u;
+            for (const auto& shadowDraw : extracted->shadowDraws)
+            {
+                const auto shadowDesc = Detail::RendererReviewAccess::materialDescription(shadowDraw.material);
+                if (shadowDesc.alphaMode == Render::AlphaMode::Mask)
+                {
+                    EXPECT_EQ(shadowDesc.color, (std::array<float, 3>{0.75f, 0.5f, 0.25f}));
+                    EXPECT_FALSE(shadowDesc.doubleSided);
+                    ++overriddenShadowCount;
+                }
+            }
+            EXPECT_GT(overriddenShadowCount, 0u);
 
             auto bad = desc;
             bad.alphaMode = static_cast<Render::AlphaMode>(99);

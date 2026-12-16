@@ -11,6 +11,7 @@
 #include "demo_app.h"
 #include "runtime/core/error/error.h"
 #include "runtime/core/log/logger.h"
+#include "runtime/core/utils/utf8.h"
 #include "runtime/model/model_manager.h"
 #include "runtime/scene/scene_file.h"
 #include "runtime/scene/scene_rebuild.h"
@@ -24,7 +25,7 @@ namespace Incubator::Demo
         void initialize(DemoApp& app, std::string_view path = App::DEFAULT_STARTUP_SCENE)
         {
             ImGui::GetIO().IniFilename = nullptr;
-            if (path.empty() || !app.fileIO().exists(path))
+            if (path.empty() || !app.fileIO().exists(Utils::Utf8::toFsPath(path)))
             {
                 const std::string msg =
                     "Built-in Studio template scene '" + std::string(path) + "' is missing; Demo cannot start.";
@@ -94,7 +95,8 @@ namespace Incubator::Demo
                 {
                     ImGui::TextWrapped("Receiver depth bias");
                     ImGui::SetNextItemWidth(-1);
-                    shadowChanged |= ImGui::SliderFloat("##depthBias", &shadows.depthBias, 0, 0.01f, "%.4f");
+                    shadowChanged |= ImGui::SliderFloat("##depthBias", &shadows.depthBias, 0, 0.01f, "%.4f",
+                                                        ImGuiSliderFlags_AlwaysClamp);
                 }
                 if (shadowChanged)
                     app.scene().setShadows(shadows);

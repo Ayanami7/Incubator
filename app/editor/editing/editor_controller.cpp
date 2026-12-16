@@ -144,7 +144,8 @@ namespace Incubator::Editor
 
         const fs::path root = *projectRoot_;
         const fs::path scenesRoot = normalizeCleanPath(root / "scenes");
-        const fs::path input = normalizeCleanPath(Utils::Utf8::toFsPath(rawPath));
+        const fs::path rawFsPath = Utils::Utf8::toFsPath(rawPath);
+        const fs::path input = normalizeCleanPath(rawFsPath);
         if (input.empty() || input == "." || input == "..")
         {
             errorMessage = "Scene path cannot be empty";
@@ -164,25 +165,34 @@ namespace Incubator::Editor
                     "Cannot access scene outside the active project directory; restart with --project or --scene to switch projects.";
                 return std::nullopt;
             }
+            fs::path rawFirst;
+            for (const auto& part : rawFsPath)
+            {
+                if (!part.empty() && part != ".")
+                {
+                    rawFirst = part;
+                    break;
+                }
+            }
             const auto first = *input.begin();
-            if (first == "..")
+            if (first == ".." || rawFirst == "..")
             {
                 errorMessage =
                     "Cannot access scene outside the active project directory; restart with --project or --scene to switch projects.";
                 return std::nullopt;
             }
-            if (pathComponentEquals(first, "scenes"))
+            if (pathComponentEquals(rawFirst, "scenes"))
             {
-                candidate = normalizeCleanPath(root / input);
+                candidate = normalizeCleanPath(root / rawFsPath);
             }
-            else if (pathComponentEquals(first, "assets"))
+            else if (pathComponentEquals(rawFirst, "assets"))
             {
                 if (forSave)
                 {
                     errorMessage = "Scenes must be saved inside '<project>/scenes/' rather than 'assets/'.";
                     return std::nullopt;
                 }
-                candidate = normalizeCleanPath(root / input);
+                candidate = normalizeCleanPath(root / rawFsPath);
             }
             else
             {
@@ -359,9 +369,10 @@ namespace Incubator::Editor
         return true;
     }
 
-    void EditorController::setRecentStoragePath(std::string storagePath)
+    void EditorController::setRecentStoragePath(std::string storagePath, bool writable)
     {
         recentStoragePath_ = std::move(storagePath);
+        recentStorageWritable_ = writable;
     }
 
     void EditorController::setTemplateRoot(std::filesystem::path templateRoot)
@@ -451,7 +462,14 @@ namespace Incubator::Editor
             return false;
         }
 
-        const fs::path targetDir = Utils::Utf8::toFsPath(raw);
+        fs::path targetDir = Utils::Utf8::toFsPath(raw);
+        if (!targetDir.is_absolute() && !targetDir.has_root_name() && !targetDir.has_root_directory() &&
+            !defaultStudioRoot_.empty())
+        {
+            const fs::path baseParent = defaultStudioRoot_.parent_path();
+            if (!baseParent.empty())
+                targetDir = baseParent / targetDir;
+        }
         std::string copyError;
         if (!copyStudioTemplateToDirectory(targetDir, studioTemplateRoot_, copyError))
         {
@@ -468,22 +486,27 @@ namespace Incubator::Editor
         createStudioCopyOpen_ = false;
 
         bool recentSaved = true;
-        if (!recentStoragePath_.empty() && isRecentSceneRecordable(newScenePath, templateRoot_))
+        if (isRecentSceneRecordable(newScenePath, templateRoot_))
         {
             recordRecentScene(sceneUtf8);
-            recentSaved = saveRecentScenes(fileIO);
-        }
-        else
-        {
-            recordRecentScene(sceneUtf8);
+            if (!recentStoragePath_.empty() && recentStorageWritable_)
+                recentSaved = saveRecentScenes(fileIO);
         }
 
+        const std::string createdDir = toNormalizedUtf8(ec ? targetDir : absTarget);
         if (recentSaved)
         {
             operations_.setStatus(
-                fmt::format("Created Studio copy at '{}'. Restart the Editor to open the new copy.",
-                            toNormalizedUtf8(ec ? targetDir : absTarget)),
+                fmt::format("Created Studio copy at '{}'. Restart the Editor to open the new copy.", createdDir),
                 NoticeLevel::Success);
+        }
+        else
+        {
+            operations_.setStatus(
+                fmt::format(
+                    "Created Studio copy at '{}' (recent list could not be updated). Restart the Editor to open it.",
+                    createdDir),
+                NoticeLevel::Warning);
         }
         return true;
     }
@@ -546,7 +569,7 @@ namespace Incubator::Editor
 
     bool EditorController::saveRecentScenes(FileIO::FileIO* fileIO)
     {
-        if (!fileIO || recentStoragePath_.empty() || recentScenes_.empty())
+        if (!fileIO || recentStoragePath_.empty() || !recentStorageWritable_ || recentScenes_.empty())
             return true;
         if (!Utils::Utf8::isValid(recentStoragePath_))
             return false;

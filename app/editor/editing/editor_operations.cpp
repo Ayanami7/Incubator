@@ -234,6 +234,7 @@ namespace Incubator::Editor
     bool EditorOperations::setEntityShading(Scene::Scene& scene, const std::array<float, 4>& clearColor,
                                             Render::ShadingMode shading)
     {
+        commitTransaction(scene, clearColor);
         const auto* entity = scene.find(selection_.selected());
         if (!entity || !entity->model)
             return false;

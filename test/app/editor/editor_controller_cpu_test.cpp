@@ -1284,6 +1284,12 @@ namespace
         EXPECT_TRUE(controller.messageError());
         EXPECT_FALSE(fs::exists(projA / "assets" / "escaped.json"));
 
+        // scenes/../escaped.json 折叠后位于项目根目录而非 scenes/ 下，保存时必须拒绝而不是静默落入 scenes/。
+        EXPECT_FALSE(controller.save(*loadedScene, loadedColor, fileIO.get(), "scenes/../escaped.json"));
+        EXPECT_TRUE(controller.messageError());
+        EXPECT_FALSE(fs::exists(projA / "escaped.json"));
+        EXPECT_FALSE(fs::exists(projA / "scenes" / "escaped.json"));
+
         // 通过弹窗 Open 流程尝试打开跨项目场景：拒绝且不触发 Unsaved changes，保留 Open 弹窗错误提示。
         controller.beginOpen();
         controller.operationPath(otherAbs);

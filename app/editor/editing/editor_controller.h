@@ -307,8 +307,8 @@ namespace Incubator::Editor
             return sceneFiles_;
         }
 
-        /// @brief 配置最近场景持久化文件路径（默认为空，不向工作目录写文件）。
-        void setRecentStoragePath(std::string storagePath);
+        /// @brief 配置最近场景持久化文件路径与可写状态（默认为空，不向工作目录写文件）。
+        void setRecentStoragePath(std::string storagePath, bool writable = true);
         const std::string& recentStoragePath() const noexcept
         {
             return recentStoragePath_;
@@ -594,6 +594,7 @@ namespace Incubator::Editor
         std::filesystem::path defaultStudioRoot_;
         std::filesystem::path studioTemplateRoot_;
         std::string recentStoragePath_;
+        bool recentStorageWritable_ = true;
         bool createStudioCopyOpen_ = false;
         std::vector<char> studioCopyPath_ = pathBuffer("");
         std::optional<std::string> lastCreatedStudioScene_;

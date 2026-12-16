@@ -45,7 +45,7 @@ namespace Incubator::Editor
         applyEditorWindowIcon(app.fileIO(), app.window());
         app.renderer().setUiStyleCallback(EditorTheme::applyEditorTheme);
         workspace_.setIniPath(app.layoutIniFilename(), app.readableLayoutIniPath());
-        controller_.setRecentStoragePath(app.recentStoragePath());
+        controller_.setRecentStoragePath(app.userConfig().recentFilePath, app.userConfig().recentWritable);
         const auto templateRoot = app.engineAssetSource().root() / "templates";
         controller_.setTemplateRoot(templateRoot);
         const auto studioTemplateRoot =

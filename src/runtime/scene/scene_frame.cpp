@@ -123,7 +123,7 @@ namespace Incubator::Scene
                 {
                     if (drawAlphaMode(model, i) == Render::AlphaMode::Blend)
                         continue;
-                    shadowDraws.push_back(makeEntityDraw(model, i, transform, {}));
+                    shadowDraws.push_back(makeEntityDraw(model, i, transform, entity.materialOverrides));
                     hasShadowCasterDraw = true;
                 }
                 if (shadow && hasShadowCasterDraw && model.bounds())

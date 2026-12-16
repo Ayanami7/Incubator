@@ -149,8 +149,11 @@ namespace Incubator::Editor
             ImGui::SeparatorText("Alpha");
             rowLabel("Mode");
             ImGui::TextUnformatted(alphaSummary().c_str());
-            rowLabel("Double-sided");
-            ImGui::TextUnformatted(slot.sourceDesc.doubleSided ? "Yes" : "No");
+            if (slot.sourceDesc.shading != Render::ShadingMode::Pbr)
+            {
+                rowLabel("Double-sided");
+                ImGui::TextUnformatted(slot.sourceDesc.doubleSided ? "Yes" : "No");
+            }
             rowLabel("Emissive");
             ImGui::TextUnformatted(hasEmissive ? "Yes" : "No");
             rowLabel("Normal");
