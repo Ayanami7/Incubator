@@ -19,7 +19,7 @@
 ./build/debug/bin/Incubator.exe
 ```
 
-- **启动配置与默认 Studio 副本**：从 `<cwd>/incubator.json` 读取窗口尺寸、标题与 `startupScene`（默认 `assets/templates/studio/scenes/studio.json`，详见 [common.md](./common.md#启动配置)）；支持通过 `--project <目录>` 或 `--scene <场景文件>` 指定独立项目/场景启动。无显式参数与最近记录时，首次启动将 `<cwd>/assets/templates/studio/` 完整复制至用户文档目录 `Documents/Incubator/Studio/` 并加载该用户副本；若现有副本部分缺失、复制冲突或模板缺失，则进入空白可编辑状态并提示通过 `File → Create Studio Copy from Template...`（命令面板亦提供入口）另选目录恢复，绝不覆盖用户原有作品；配置、显式目标或必需资产失败时记录日志并返回非零退出码。
+- **启动配置与默认 Studio 副本**：从 `<cwd>/incubator.json` 读取窗口尺寸、标题与 `startupScene`（默认 `assets/templates/studio/scenes/studio.json`，详见 [common.md](./common.md#启动配置)）；支持通过 `--project <目录>` 或 `--scene <场景文件>` 指定独立项目/场景启动。无显式参数与最近记录时，首次启动将 `<cwd>/assets/templates/studio/` 完整复制至默认项目根目录下的 `Studio/`（优先读取 `%LOCALAPPDATA%/Incubator/projects_root.txt` 配置的绝对路径，未配置时回退至系统文档目录 `Documents/Incubator/Studio/`）并加载该用户副本；若现有副本部分缺失、复制冲突或模板缺失，则进入空白可编辑状态并提示通过 `File → Create Studio Copy from Template...`（命令面板亦提供入口）另选目录恢复，绝不覆盖用户原有作品；配置、显式目标或必需资产失败时记录日志并返回非零退出码。
 - **内置模板资产**（随构建单向部署至 `<build>/bin/assets/templates/studio/`，仅包含一份初始作品 `scenes/studio.json`）：
   - 主体模型：`assets/models/studio/scifi_helmet/SciFiHelmet.gltf`（CC0-1.0 PBR 头盔，含基色、法线与金属粗糙度贴图）
   - 展台与背景：`assets/models/studio/pedestal.obj`（双阶倒角深灰展台）与 `assets/models/studio/backdrop.obj`（中性灰弧形无缝棚拍背景）
@@ -96,7 +96,7 @@
 ### 5. 文件工作流、快捷键与截图
 
 - **持久化与安全写盘**：支持 `Open...`、`Save`（`Ctrl+S`）、`Save As...`、`Create Studio Copy from Template...` 与 `Recent Scenes`（最近 8 个非模板场景路径保存至 `%LOCALAPPDATA%/Incubator/recent.txt`）。保存先写同目录临时文件、刷盘关闭后再原子替换目标，按使用特性写出 JSON `1.1`–`1.5`。
-  > **构建副本提示**：从 `build/<配置>/bin/` 运行且未指定 `--project` / `--scene` 时，默认编辑用户文档目录 `Documents/Incubator/Studio/` 下的工作副本（Debug 与 Release 共用，模板更新与增量构建不覆盖）；如需修改内置模板源资产，应编辑仓库 `assets/templates/studio/` 并登记部署规则。
+  > **构建副本提示**：从 `build/<配置>/bin/` 运行且未指定 `--project` / `--scene` 时，默认编辑 `<默认项目根目录>/Studio/` 下的工作副本（优先由 `%LOCALAPPDATA%/Incubator/projects_root.txt` 指定，未配置时回退至 `Documents/Incubator/Studio/`；模板更新与增量构建不覆盖）；如需修改内置模板源资产，应编辑仓库 `assets/templates/studio/` 并登记部署规则。
 - **顶部工具栏**：提供新建、打开、保存、另存和导入，以及撤销、重做。新建后开启未命名文档并清空文档历史。
 - **未保存保护**：状态栏圆点表示文档存在未保存修改。此时新建、打开、清空或退出会弹出居中确认框，提供 `Save`、`Discard` 与 `Cancel`。文件对话框和确认框均可用 `Esc` 取消。
 - **命令面板**：按 `Ctrl+K` 或点击状态栏入口，按标题或类别搜索当前可执行的命令。用方向键选中，`Enter` 执行，`Esc` 关闭。

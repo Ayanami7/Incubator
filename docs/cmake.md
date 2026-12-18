@@ -66,7 +66,7 @@ cmake --build --preset debug --target Incubator demo
 ```
 
 - 两个应用进入 `main` 后将工作目录切换到可执行文件所在目录（`INCUBATOR_RUN_DIR` 指定部署位置），资产与默认配置按 `<cwd>/assets/` 和 `<cwd>/incubator.json` 解析。
-- **配置隔离**：`Incubator` 的窗口停靠布局与最近场景保存在用户配置目录 `%LOCALAPPDATA%/Incubator/{layout.ini,recent.txt}`（测试传入隔离目录），用户 Studio 默认副本位于系统文档目录 `Documents/Incubator/Studio/`；`demo` 只读加载内置模板 `assets/templates/studio/`，不读取也不持久化任何用户配置或项目副本。
+- **配置隔离**：`Incubator` 的窗口停靠布局、最近场景与可选默认项目根目录保存在用户配置目录 `%LOCALAPPDATA%/Incubator/{layout.ini,recent.txt,projects_root.txt}`（测试传入隔离目录），用户 Studio 默认副本位于 `<默认项目根目录>/Studio/`（未配置 `projects_root.txt` 时回退至系统文档目录 `Documents/Incubator/Studio/`）；`demo` 只读加载内置模板 `assets/templates/studio/`，不读取也不持久化任何用户配置或项目副本。
 - **编辑器资源**：`Incubator` 依赖独立的 `editor_resources` 目标，将应用图标和来源说明部署到 `<cwd>/editor_resources/`。窗口和 About 对话框共用这份图标。About 的版本取自 CMake 项目版本。
 
 ---

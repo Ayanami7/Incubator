@@ -20,8 +20,10 @@ namespace Incubator::Editor
         std::filesystem::path directory;
         std::string layoutIniPath;
         std::string recentFilePath;
+        std::string projectsRootFilePath;
         bool layoutWritable = false;
         bool recentWritable = false;
+        bool projectsRootWritable = false;
         std::string warning;
     };
 
@@ -61,8 +63,11 @@ namespace Incubator::Editor
     /// @brief 获取系统默认个人配置目录（Windows 为 `%LOCALAPPDATA%/Incubator`，Debug 与 Release 共用）。
     std::filesystem::path defaultUserConfigDirectory();
 
-    /// @brief 获取系统文档目录下的默认 Studio 用户副本目录（如 `Documents/Incubator/Studio`）。
-    std::filesystem::path defaultStudioProjectDirectory();
+    /// @brief 获取默认项目根目录；显式配置有效时优先使用，否则回退至系统文档目录 `Documents/Incubator`。
+    std::filesystem::path defaultProjectsDirectory(const std::filesystem::path& configuredProjectsRoot = {});
+
+    /// @brief 获取默认 Studio 用户副本目录（`<默认项目根目录>/Studio`）。
+    std::filesystem::path defaultStudioProjectDirectory(const std::filesystem::path& configuredProjectsRoot = {});
 
     /// @brief 判断目录是否包含完整可读的内置 Studio 模板（`scenes/studio.json` 与 `assets/`）。
     bool isValidStudioTemplate(const std::filesystem::path& templateRoot);
@@ -84,6 +89,13 @@ namespace Incubator::Editor
     /// @brief 检查场景路径是否可记入用户 `recent.txt`（需可定位独立项目且排除内置模板与测试夹具输入）。
     bool isRecentSceneRecordable(const std::filesystem::path& scenePath,
                                  const std::filesystem::path& templateRoot = {});
+
+    /// @brief 从 `projects_root.txt` 读取用户配置的项目根目录（仅接受绝对路径，缺失或无效时返回空路径）。
+    std::filesystem::path readProjectsRootDirectory(FileIO::FileIO& fileIO, const std::filesystem::path& configPath);
+
+    /// @brief 将用户配置的项目根目录写入 `projects_root.txt`；失败时写入可选错误说明并返回 false。
+    bool writeProjectsRootDirectory(FileIO::FileIO& fileIO, const std::filesystem::path& configPath,
+                                    const std::filesystem::path& projectsRoot, std::string* errorMessage = nullptr);
 
     /// @brief 从 `recent.txt` 读取原始记录条目（去空白并规范斜杠）。
     std::vector<std::string> readRecentSceneList(FileIO::FileIO& fileIO, const std::filesystem::path& recentPath);

@@ -52,8 +52,11 @@ namespace Incubator::Editor
             !launch.studioTemplateRoot.empty()
                 ? launch.studioTemplateRoot
                 : resolveStudioTemplateRoot(launch.startupScene, templateRoot);
-        const auto defaultStudioRoot =
-            !launch.defaultStudioRoot.empty() ? launch.defaultStudioRoot : defaultStudioProjectDirectory();
+        const auto configuredProjectsRoot = readProjectsRootDirectory(
+            app.fileIO(), Utils::Utf8::toFsPath(app.userConfig().projectsRootFilePath));
+        const auto defaultStudioRoot = !launch.defaultStudioRoot.empty()
+                                           ? launch.defaultStudioRoot
+                                           : defaultStudioProjectDirectory(configuredProjectsRoot);
         controller_.setStudioPaths(defaultStudioRoot, studioTemplateRoot);
         if (launch.projectRoot)
             controller_.setProjectRoot(*launch.projectRoot);

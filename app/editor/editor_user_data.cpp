@@ -196,13 +196,19 @@ namespace Incubator::Editor
 #endif
     }
 
-    std::filesystem::path defaultStudioProjectDirectory()
+    std::filesystem::path defaultProjectsDirectory(const std::filesystem::path& configuredProjectsRoot)
     {
+        if (!configuredProjectsRoot.empty())
+        {
+            const fs::path normalized = normalizeCleanPath(configuredProjectsRoot);
+            if (normalized.is_absolute())
+                return normalized;
+        }
 #ifdef _WIN32
         PWSTR knownPath = nullptr;
         if (SUCCEEDED(SHGetKnownFolderPath(FOLDERID_Documents, 0, nullptr, &knownPath)) && knownPath)
         {
-            fs::path result = fs::path(knownPath) / "Incubator" / "Studio";
+            fs::path result = fs::path(knownPath) / "Incubator";
             CoTaskMemFree(knownPath);
             return normalizeCleanPath(result);
         }
@@ -211,14 +217,22 @@ namespace Incubator::Editor
         if (const wchar_t* userProfile = _wgetenv(L"USERPROFILE"))
         {
             if (*userProfile != L'\0')
-                return normalizeCleanPath(fs::path(userProfile) / "Documents" / "Incubator" / "Studio");
+                return normalizeCleanPath(fs::path(userProfile) / "Documents" / "Incubator");
         }
         return {};
 #else
         if (const char* home = std::getenv("HOME"); home && *home != '\0')
-            return normalizeCleanPath(Utils::Utf8::toFsPath(home) / "Documents" / "Incubator" / "Studio");
+            return normalizeCleanPath(Utils::Utf8::toFsPath(home) / "Documents" / "Incubator");
         return {};
 #endif
+    }
+
+    std::filesystem::path defaultStudioProjectDirectory(const std::filesystem::path& configuredProjectsRoot)
+    {
+        const fs::path projectsRoot = defaultProjectsDirectory(configuredProjectsRoot);
+        if (projectsRoot.empty())
+            return {};
+        return normalizeCleanPath(projectsRoot / "Studio");
     }
 
     bool isValidStudioTemplate(const std::filesystem::path& templateRoot)
@@ -561,6 +575,18 @@ namespace Incubator::Editor
                                       toNormalizedUtf8(recentFile)));
         }
 
+        const fs::path projectsRootFile = absDir / "projects_root.txt";
+        bool projectsRootExists = false;
+        if (probeFileWritable(projectsRootFile, projectsRootExists))
+        {
+            layout.projectsRootFilePath = toNormalizedUtf8(projectsRootFile);
+            layout.projectsRootWritable = true;
+        }
+        else if (projectsRootExists && fs::is_regular_file(projectsRootFile, ec))
+        {
+            layout.projectsRootFilePath = toNormalizedUtf8(projectsRootFile);
+        }
+
         return layout;
     }
 
@@ -596,6 +622,107 @@ namespace Incubator::Editor
             return false;
         }
         return true;
+    }
+
+    std::filesystem::path readProjectsRootDirectory(FileIO::FileIO& fileIO, const std::filesystem::path& configPath)
+    {
+        if (configPath.empty())
+            return {};
+        try
+        {
+            if (!fileIO.exists(configPath) || fileIO.directoryExists(configPath))
+                return {};
+            auto handle = fileIO.open(configPath, FileIO::OpenMode::Read, FileIO::ShareMode::Read);
+            if (!handle)
+                return {};
+            const uint64_t fileSize = handle->size();
+            if (fileSize == 0 || fileSize > 65536u)
+                return {};
+            std::string content(static_cast<size_t>(fileSize), '\0');
+            const size_t bytesRead = handle->read(
+                std::span<uint8_t>(reinterpret_cast<uint8_t*>(content.data()), content.size()));
+            content.resize(bytesRead);
+            if (!Utils::Utf8::isValid(content))
+                return {};
+
+            size_t pos = 0;
+            while (pos < content.size())
+            {
+                const size_t newline = content.find('\n', pos);
+                std::string_view line = (newline == std::string::npos)
+                                            ? std::string_view(content).substr(pos)
+                                            : std::string_view(content).substr(pos, newline - pos);
+                pos = (newline == std::string::npos) ? content.size() : newline + 1;
+                while (!line.empty() && std::isspace(static_cast<unsigned char>(line.front())))
+                    line.remove_prefix(1);
+                while (!line.empty() && std::isspace(static_cast<unsigned char>(line.back())))
+                    line.remove_suffix(1);
+                if (line.empty())
+                    continue;
+                const fs::path candidate = normalizeCleanPath(Utils::Utf8::toFsPath(line));
+                return candidate.is_absolute() ? candidate : fs::path{};
+            }
+        }
+        catch (const std::exception& error)
+        {
+            Log::Registry::get("editor").warn("Cannot read projects root config '{}': {}", toNormalizedUtf8(configPath),
+                                              error.what());
+        }
+        return {};
+    }
+
+    bool writeProjectsRootDirectory(FileIO::FileIO& fileIO, const std::filesystem::path& configPath,
+                                    const std::filesystem::path& projectsRoot, std::string* errorMessage)
+    {
+        if (configPath.empty())
+        {
+            if (errorMessage)
+                *errorMessage = "Projects root config path is empty";
+            return false;
+        }
+        const fs::path normalizedRoot = normalizeCleanPath(projectsRoot);
+        if (normalizedRoot.empty() || !normalizedRoot.is_absolute())
+        {
+            if (errorMessage)
+                *errorMessage = "Projects root directory must be an absolute path";
+            return false;
+        }
+
+        try
+        {
+            std::error_code ec;
+            const fs::path parent = configPath.parent_path();
+            if (!parent.empty())
+                fs::create_directories(parent, ec);
+
+            const auto mode = static_cast<FileIO::OpenMode>(static_cast<uint8_t>(FileIO::OpenMode::Write) |
+                                                            static_cast<uint8_t>(FileIO::OpenMode::Create) |
+                                                            static_cast<uint8_t>(FileIO::OpenMode::Truncate));
+            auto handle = fileIO.open(configPath, mode, FileIO::ShareMode::Exclusive);
+            if (!handle)
+            {
+                if (errorMessage)
+                    *errorMessage = fmt::format("Cannot open '{}' for writing", toNormalizedUtf8(configPath));
+                return false;
+            }
+            const std::string payload = toNormalizedUtf8(normalizedRoot) + "\n";
+            const auto written = handle->write(
+                std::span<const uint8_t>(reinterpret_cast<const uint8_t*>(payload.data()), payload.size()));
+            handle->flush();
+            if (written != payload.size())
+            {
+                if (errorMessage)
+                    *errorMessage = fmt::format("Incomplete write to '{}'", toNormalizedUtf8(configPath));
+                return false;
+            }
+            return true;
+        }
+        catch (const std::exception& error)
+        {
+            if (errorMessage)
+                *errorMessage = error.what();
+            return false;
+        }
     }
 
     std::vector<std::string> readRecentSceneList(FileIO::FileIO& fileIO, const std::filesystem::path& recentPath)

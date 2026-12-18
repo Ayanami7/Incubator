@@ -327,4 +327,29 @@ namespace
         EXPECT_TRUE(fs::is_regular_file(expectedCopy / "scenes/studio.json"));
         EXPECT_FALSE(fs::exists(recentFile));
     }
+
+    TEST(EditorStudioRecoveryCpuTest, ProjectsRootConfigOverridesDefaultStudioDirectory)
+    {
+        RecoveryTempGuard guard("projects_root");
+        auto fileIO = FileIO::createPlatformFileIO();
+        const fs::path configDir = guard.root / "config";
+        const auto layout = Editor::prepareUserConfigLayout(configDir);
+        ASSERT_TRUE(layout.projectsRootWritable);
+        ASSERT_FALSE(layout.projectsRootFilePath.empty());
+
+        const fs::path configPath = Utils::Utf8::toFsPath(layout.projectsRootFilePath);
+        EXPECT_TRUE(Editor::readProjectsRootDirectory(*fileIO, configPath).empty());
+
+        std::string error;
+        EXPECT_FALSE(Editor::writeProjectsRootDirectory(*fileIO, configPath, fs::path("relative/projects"), &error));
+        EXPECT_FALSE(error.empty());
+
+        const fs::path customRoot = (guard.root / "IncubatorProjects").lexically_normal();
+        ASSERT_TRUE(Editor::writeProjectsRootDirectory(*fileIO, configPath, customRoot, &error));
+        const fs::path loadedRoot = Editor::readProjectsRootDirectory(*fileIO, configPath);
+        EXPECT_EQ(loadedRoot.lexically_normal(), customRoot);
+        EXPECT_EQ(Editor::defaultProjectsDirectory(loadedRoot).lexically_normal(), customRoot);
+        EXPECT_EQ(Editor::defaultStudioProjectDirectory(loadedRoot).lexically_normal(),
+                  (customRoot / "Studio").lexically_normal());
+    }
 }  // namespace

@@ -36,7 +36,9 @@ int main(int argc, char** argv)
         const auto userConfig = Editor::prepareUserConfigLayout(Editor::defaultUserConfigDirectory());
         const auto templateRoot = Utils::Utf8::toFsPath(config.options.engineAssetRoot) / "templates";
         const auto studioTemplateRoot = Editor::resolveStudioTemplateRoot(config.startupScene, templateRoot);
-        const auto defaultStudioRoot = Editor::defaultStudioProjectDirectory();
+        const auto configuredProjectsRoot =
+            Editor::readProjectsRootDirectory(*fileIO, Utils::Utf8::toFsPath(userConfig.projectsRootFilePath));
+        const auto defaultStudioRoot = Editor::defaultStudioProjectDirectory(configuredProjectsRoot);
         const auto target = Editor::resolveStartupTarget(
             launch, *fileIO, Utils::Utf8::toFsPath(userConfig.recentFilePath), config.startupScene, templateRoot,
             defaultStudioRoot);
