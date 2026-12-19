@@ -106,6 +106,8 @@ namespace Incubator::Editor
         bool dDown = false;
         bool deleteDown = false;
         bool endDown = false;
+        bool hDown = false;
+        bool f2Down = false;
         bool wPressed = false;
         bool ePressed = false;
         bool rPressed = false;
@@ -116,6 +118,8 @@ namespace Incubator::Editor
         bool dPressed = false;
         bool deletePressed = false;
         bool endPressed = false;
+        bool hPressed = false;
+        bool f2Pressed = false;
     };
 
     /// @brief 零 ImGui 依赖的编辑器纯 C++ 控制器。
@@ -158,6 +162,13 @@ namespace Incubator::Editor
         Scene::EntityId createEntity(EditorApp& app);
         /// @brief 按需将内置基础几何体复制到当前项目并以 PBR 模式创建贴地实体。
         Scene::EntityId createPrimitive(EditorApp& app, PrimitiveKind kind);
+        /// @brief 创建一个无模型的空节点并选中，记入 1 步撤销。
+        Scene::EntityId createEmptyObject(Scene::Scene& scene, const std::array<float, 4>& clearColor,
+                                          std::string name = "Empty Object");
+        Scene::EntityId createEmptyObject(EditorApp& app, std::string name = "Empty Object");
+        /// @brief 纯 CPU 校验：将 `childId` 挂接到 `newParentId`（无效表示解绑为根节点）是否合法且无循环。
+        static bool canReparentEntity(const Scene::Scene& scene, Scene::EntityId childId,
+                                      Scene::EntityId newParentId) noexcept;
 
         /// @brief 列出虚拟目录；失败显示独立错误，不将访问失败当作空目录。
         bool browseDirectory(std::string_view path = {});
@@ -566,7 +577,17 @@ namespace Incubator::Editor
         bool setVisible(Scene::Scene& scene, const std::array<float, 4>& clearColor, Scene::EntityId id, bool visible);
         bool setVisible(EditorApp& app, Scene::EntityId id, bool visible);
         /// @brief 结束当前手势并统一变更全部选中实体的可见性。
+        bool setSelectedVisible(Scene::Scene& scene, const std::array<float, 4>& clearColor, bool visible);
         bool setSelectedVisible(EditorApp& app, bool visible);
+        /// @brief 显示场景内全部隐藏实体并折叠为单步撤销；无隐藏实体时不入栈、不置脏。
+        bool showAll(Scene::Scene& scene, const std::array<float, 4>& clearColor);
+        bool showAll(EditorApp& app);
+        /// @brief 重命名指定实体并记入 1 步撤销；名称未变化时不入栈、不置脏。
+        bool renameEntity(Scene::Scene& scene, const std::array<float, 4>& clearColor, Scene::EntityId id,
+                          std::string name);
+        bool renameEntity(EditorApp& app, Scene::EntityId id, std::string name);
+        /// @brief 消费由 `F2` 等快捷键触发的行内重命名请求。
+        bool consumeRenameRequested() noexcept;
         /// @brief 先结算 Gizmo 与面板事务，再设置或解除实体的父级（保留局部变换）。
         bool setParent(Scene::Scene& scene, std::array<float, 4>& clearColor, Scene::EntityId id,
                        Scene::EntityId parent);
@@ -746,6 +767,7 @@ namespace Incubator::Editor
         std::string assetError_;
         bool useObj_ = false;
         bool saveRequested_ = false;
+        bool renameRequested_ = false;
         std::vector<char> scenePath_ = pathBuffer("");
         std::vector<std::string> sceneFiles_;
         std::vector<std::string> recentScenes_;

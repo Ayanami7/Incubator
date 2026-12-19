@@ -15,6 +15,21 @@
 
 namespace Incubator::Editor
 {
+    namespace
+    {
+        constexpr const char* kOutlinerEntityPayload = "INCUBATOR_OUTLINER_ENTITY";
+
+        Scene::EntityId findEntityIdByValue(const Scene::Scene& scene, uint64_t rawValue)
+        {
+            for (const auto& entity : scene.entities())
+            {
+                if (entity.id.value() == rawValue)
+                    return entity.id;
+            }
+            return {};
+        }
+    }  // namespace
+
     void EditorView::objects(Editor::EditorApp& app)
     {
         if (!objectsOpen_)
@@ -24,19 +39,34 @@ namespace Incubator::Editor
             ImGui::End();
             return;
         }
-        ImGui::TextUnformatted("New model");
-        ImGui::SetNextItemWidth(-1);
-        int modelIndex = controller_.useObjModel() ? 1 : 0;
-        const bool hasLegacyPresets = app.assetSource().exists("models/avocado/glTF/Avocado.gltf") ||
-                                      app.assetSource().exists("models/utah_teapot/utah_teapot.obj");
-        const char* modelLabels = hasLegacyPresets ? "Avocado\0Teapot\0" : "SciFi Helmet\0Pedestal\0";
-        if (ImGui::Combo("##model", &modelIndex, modelLabels))
-            controller_.selectModel(modelIndex == 1);
-        if (ImGui::Button("Create object", {-1, 0}))
-            controller_.createEntity(app);
-        if (ImGui::Button("More..."))
-            ImGui::OpenPopup("Object actions");
-        if (ImGui::BeginPopup("Object actions"))
+
+        // 若由 F2 快捷键触发，且当前恰好单选一个有效实体，启动该行原地重命名。
+        if (controller_.consumeRenameRequested() && controller_.selectedEntities().size() == 1u)
+        {
+            if (const auto* selectedEntity = app.scene().find(controller_.selected()))
+            {
+                inlineRenameEntity_ = selectedEntity->id;
+                inlineRenameBuffer_.fill('\0');
+                std::copy_n(selectedEntity->name.begin(),
+                            std::min(selectedEntity->name.size(), inlineRenameBuffer_.size() - 1),
+                            inlineRenameBuffer_.begin());
+                inlineRenameFocusPending_ = true;
+                inlineRenameWasActive_ = false;
+            }
+        }
+        if (inlineRenameEntity_.valid() && !app.scene().find(inlineRenameEntity_))
+        {
+            inlineRenameEntity_ = {};
+            inlineRenameFocusPending_ = false;
+            inlineRenameWasActive_ = false;
+        }
+
+        // 单行紧凑顶部工具栏：左侧 "+" 创建菜单，中间自适应搜索框，右侧 "More..." 菜单。
+        const auto& style = ImGui::GetStyle();
+        const float moreWidth = EditorWidgets::iconButtonWidth(EditorIcons::SETTINGS, "...");
+        if (EditorWidgets::iconButton("outliner-add", EditorIcons::ADD, "+", "Create object or primitive"))
+            ImGui::OpenPopup("Outliner create menu");
+        if (ImGui::BeginPopup("Outliner create menu"))
         {
             if (ImGui::BeginMenu("Create Primitive"))
             {
@@ -47,30 +77,35 @@ namespace Incubator::Editor
                 }
                 ImGui::EndMenu();
             }
+            if (ImGui::MenuItem("Empty Object"))
+                controller_.createEmptyObject(app);
             ImGui::Separator();
+            if (ImGui::MenuItem("Import Model...", nullptr, false, static_cast<bool>(pickExternalModel_)) &&
+                importModel(app))
+            {
+                assetsOpen_ = true;
+                revealLocatedAsset_ = true;
+            }
+            ImGui::EndPopup();
+        }
+        ImGui::SameLine(0.0f, style.ItemInnerSpacing.x);
+        const float searchWidth = std::max(40.0f, ImGui::GetContentRegionAvail().x - moreWidth - style.ItemInnerSpacing.x);
+        ImGui::SetNextItemWidth(searchWidth);
+        EditorWidgets::searchInput("outline-filter", "Filter by name or #id...", outlineFilter_);
+        ImGui::SameLine(0.0f, style.ItemInnerSpacing.x);
+        if (EditorWidgets::iconButton("outliner-more", EditorIcons::SETTINGS, "...", "Object actions"))
+            ImGui::OpenPopup("Object actions");
+        if (ImGui::BeginPopup("Object actions"))
+        {
             const auto selectedId = controller_.selected();
             const auto* selectedEntity = controller_.selectedEntities().size() == 1 ? app.scene().find(selectedId)
                                                                                    : nullptr;
-            const auto isDescendantOrSelf = [&](Scene::EntityId candidateId) {
-                if (!selectedEntity || !candidateId.valid())
-                    return true;
-                Scene::EntityId cursor = candidateId;
-                const auto total = app.scene().entities().size();
-                for (size_t steps = 0; cursor.valid() && steps <= total; ++steps)
-                {
-                    if (cursor == selectedId)
-                        return true;
-                    const auto* node = app.scene().find(cursor);
-                    cursor = node ? node->parent : Scene::EntityId{};
-                }
-                return false;
-            };
             if (ImGui::BeginMenu("Parent selected to... (keep local)", selectedEntity != nullptr))
             {
                 bool anyTarget = false;
                 for (const auto& candidate : app.scene().entities())
                 {
-                    if (isDescendantOrSelf(candidate.id))
+                    if (!EditorController::canReparentEntity(app.scene(), selectedId, candidate.id))
                         continue;
                     anyTarget = true;
                     const std::string label =
@@ -88,20 +123,19 @@ namespace Incubator::Editor
             if (ImGui::MenuItem("Unparent selected (keep local)", nullptr, false,
                                 selectedEntity != nullptr && selectedEntity->parent.valid()))
                 controller_.setParent(app, selectedId, {});
+            if (ImGui::MenuItem("Show All Hidden", "Alt+H"))
+                controller_.showAll(app);
             ImGui::Separator();
             if (ImGui::MenuItem("Clear scene", nullptr, false, !app.scene().entities().empty()))
                 controller_.requestClear(app);
             ImGui::EndPopup();
         }
-        ImGui::Separator();
+
         const auto entities = app.scene().entities();
-        ImGui::Text("Objects: %zu", entities.size());
-        ImGui::SameLine();
-        ImGui::Text("Selected: %zu", controller_.selectedEntities().size());
-        EditorWidgets::searchInput("outline-filter", "Filter by name or #id...", outlineFilter_);
+        ImGui::TextDisabled("Objects: %zu  |  Selected: %zu", entities.size(), controller_.selectedEntities().size());
         if (entities.empty())
         {
-            EditorWidgets::emptyState(EditorIcons::BOX, "No objects", "Create an object or add a model from Assets.");
+            EditorWidgets::emptyState(EditorIcons::BOX, "No objects", "Click + to create an object or drag from Assets.");
             ImGui::End();
             return;
         }
@@ -157,10 +191,15 @@ namespace Incubator::Editor
             visibleRows.reserve(entities.size());
             Scene::EntityId clicked;
             Scene::EntityId contextEntity;
+            Scene::EntityId startRenameEntity;
+            std::optional<std::pair<Scene::EntityId, std::string>> commitRename;
+            bool cancelRename = false;
+            std::optional<std::pair<Scene::EntityId, Scene::EntityId>> pendingReparent;
             std::optional<PrimitiveKind> pendingPrimitive;
             enum class Action { None, Rename, Duplicate, Focus, SnapToGround, ToggleVisibility, Unparent, Delete };
             Action action = Action::None;
             auto* drawList = ImGui::GetWindowDrawList();
+
             const auto renderNode = [&](auto& self, size_t index, int depth) -> void {
                 if (!nodeVisible[index])
                     return;
@@ -204,56 +243,131 @@ namespace Incubator::Editor
                 const float gap = ImGui::GetStyle().ItemSpacing.x;
                 const float visibilityWidth = EditorWidgets::iconButtonWidth(eye, visibilityText);
                 const float rowWidth = std::max(1.0f, ImGui::GetContentRegionAvail().x - visibilityWidth - gap);
-                if (ImGui::Selectable("##entity", controller_.operations().isSelected(entity.id), 0,
-                                      {rowWidth, ImGui::GetFrameHeight()}))
-                    clicked = entity.id;
-                const auto pos = ImGui::GetItemRectMin();
-                const auto max = ImGui::GetItemRectMax();
-                const float textY = pos.y + (max.y - pos.y - ImGui::GetFontSize()) * 0.5f;
-                const ImU32 nameColor = entity.visible ? ImGui::GetColorU32(ImGuiCol_Text)
-                                                      : ImGui::GetColorU32(EditorTheme::mutedTextColor());
-                float textX = pos.x + 2.0f;
-                drawList->PushClipRect(pos, max, true);
-                if (const auto* glyph = EditorIcons::iconLabel(entity.model ? EditorIcons::BOX : EditorIcons::PANEL,
-                                                              nullptr))
-                {
-                    drawList->AddText({textX, textY}, nameColor, glyph);
-                    textX += ImGui::CalcTextSize(glyph).x + ImGui::GetStyle().ItemInnerSpacing.x;
-                }
-                drawList->AddText({textX, textY}, nameColor, displayName.c_str());
-                drawList->AddText({textX + ImGui::CalcTextSize(displayName.c_str()).x, textY},
-                                  ImGui::GetColorU32(EditorTheme::mutedTextColor()), idSuffix.c_str());
-                drawList->PopClipRect();
-                ImGui::SetItemTooltip("%s%s", displayName.c_str(), idSuffix.c_str());
 
-                if (ImGui::BeginPopupContextItem("entity-context"))
+                if (inlineRenameEntity_ == entity.id)
                 {
-                    const auto item = [&](const char* label, Action next, bool enabled = true) {
-                        if (ImGui::MenuItem(label, nullptr, false, enabled))
-                        {
-                            action = next;
-                            contextEntity = entity.id;
-                        }
-                    };
-                    item("Rename", Action::Rename);
-                    item("Duplicate", Action::Duplicate);
-                    item("Focus Camera", Action::Focus, entity.visible);
-                    item("Snap to Ground", Action::SnapToGround);
-                    item("Toggle Visibility", Action::ToggleVisibility);
-                    item("Unparent", Action::Unparent, entity.parent.valid());
-                    if (ImGui::BeginMenu("Create Primitive"))
+                    if (inlineRenameFocusPending_)
                     {
-                        for (const auto& spec : builtinPrimitives())
-                        {
-                            if (ImGui::MenuItem(spec.displayName.data()))
-                                pendingPrimitive = spec.kind;
-                        }
-                        ImGui::EndMenu();
+                        ImGui::SetKeyboardFocusHere();
+                        inlineRenameFocusPending_ = false;
                     }
-                    ImGui::Separator();
-                    item("Delete", Action::Delete);
-                    ImGui::EndPopup();
+                    ImGui::SetNextItemWidth(rowWidth);
+                    const bool enter = ImGui::InputText("##inline-rename", inlineRenameBuffer_.data(),
+                                                        inlineRenameBuffer_.size(),
+                                                        ImGuiInputTextFlags_AutoSelectAll |
+                                                            ImGuiInputTextFlags_EnterReturnsTrue);
+                    const bool active = ImGui::IsItemActive();
+                    const bool escape = ImGui::IsKeyPressed(ImGuiKey_Escape, false);
+                    if (escape)
+                    {
+                        cancelRename = true;
+                    }
+                    else if (enter || (inlineRenameWasActive_ && !active))
+                    {
+                        commitRename = {entity.id, std::string(inlineRenameBuffer_.data())};
+                    }
+                    inlineRenameWasActive_ = active;
                 }
+                else
+                {
+                    if (ImGui::Selectable("##entity", controller_.operations().isSelected(entity.id),
+                                          ImGuiSelectableFlags_AllowDoubleClick, {rowWidth, ImGui::GetFrameHeight()}))
+                    {
+                        if (ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left))
+                            startRenameEntity = entity.id;
+                        else
+                            clicked = entity.id;
+                    }
+                    const auto pos = ImGui::GetItemRectMin();
+                    const auto max = ImGui::GetItemRectMax();
+                    const float textY = pos.y + (max.y - pos.y - ImGui::GetFontSize()) * 0.5f;
+                    const ImU32 nameColor = entity.visible ? ImGui::GetColorU32(ImGuiCol_Text)
+                                                          : ImGui::GetColorU32(EditorTheme::mutedTextColor());
+                    float textX = pos.x + 2.0f;
+                    drawList->PushClipRect(pos, max, true);
+                    if (const auto* glyph = EditorIcons::iconLabel(entity.model ? EditorIcons::BOX : EditorIcons::PANEL,
+                                                                  nullptr))
+                    {
+                        drawList->AddText({textX, textY}, nameColor, glyph);
+                        textX += ImGui::CalcTextSize(glyph).x + ImGui::GetStyle().ItemInnerSpacing.x;
+                    }
+                    drawList->AddText({textX, textY}, nameColor, displayName.c_str());
+                    drawList->AddText({textX + ImGui::CalcTextSize(displayName.c_str()).x, textY},
+                                      ImGui::GetColorU32(EditorTheme::mutedTextColor()), idSuffix.c_str());
+                    drawList->PopClipRect();
+                    ImGui::SetItemTooltip("%s%s", displayName.c_str(), idSuffix.c_str());
+
+                    // 拖拽源：允许将实体拖到其他实体上设父级，或拖到列表空白区解绑。
+                    if (ImGui::BeginDragDropSource(ImGuiDragDropFlags_SourceAllowNullID))
+                    {
+                        const uint64_t payloadId = entity.id.value();
+                        ImGui::SetDragDropPayload(kOutlinerEntityPayload, &payloadId, sizeof(payloadId));
+                        if (const auto* glyph = EditorIcons::iconLabel(
+                                entity.model ? EditorIcons::BOX : EditorIcons::PANEL, nullptr))
+                        {
+                            ImGui::TextUnformatted(glyph);
+                            ImGui::SameLine();
+                        }
+                        ImGui::TextUnformatted(displayName.c_str());
+                        ImGui::EndDragDropSource();
+                    }
+
+                    // 放置目标：防循环校验通过时高亮边框并在释放时提交重挂。
+                    if (ImGui::BeginDragDropTarget())
+                    {
+                        if (const auto* payload = ImGui::AcceptDragDropPayload(
+                                kOutlinerEntityPayload,
+                                ImGuiDragDropFlags_AcceptBeforeDelivery | ImGuiDragDropFlags_AcceptNoDrawDefaultRect))
+                        {
+                            if (payload->Data && payload->DataSize == sizeof(uint64_t))
+                            {
+                                const Scene::EntityId draggedId =
+                                    findEntityIdByValue(app.scene(), *static_cast<const uint64_t*>(payload->Data));
+                                if (EditorController::canReparentEntity(app.scene(), draggedId, entity.id))
+                                {
+                                    if (payload->IsPreview())
+                                    {
+                                        drawList->AddRect(pos, max, ImGui::GetColorU32(EditorTheme::accentHoverColor()),
+                                                          2.0f, 0, 2.0f);
+                                    }
+                                    if (payload->IsDelivery())
+                                        pendingReparent = {draggedId, entity.id};
+                                }
+                            }
+                        }
+                        ImGui::EndDragDropTarget();
+                    }
+
+                    if (ImGui::BeginPopupContextItem("entity-context"))
+                    {
+                        const auto item = [&](const char* label, Action next, bool enabled = true) {
+                            if (ImGui::MenuItem(label, nullptr, false, enabled))
+                            {
+                                action = next;
+                                contextEntity = entity.id;
+                            }
+                        };
+                        item("Rename", Action::Rename);
+                        item("Duplicate", Action::Duplicate);
+                        item("Focus Camera", Action::Focus, entity.visible);
+                        item("Snap to Ground", Action::SnapToGround);
+                        item("Toggle Visibility", Action::ToggleVisibility);
+                        item("Unparent", Action::Unparent, entity.parent.valid());
+                        if (ImGui::BeginMenu("Create Primitive"))
+                        {
+                            for (const auto& spec : builtinPrimitives())
+                            {
+                                if (ImGui::MenuItem(spec.displayName.data()))
+                                    pendingPrimitive = spec.kind;
+                            }
+                            ImGui::EndMenu();
+                        }
+                        ImGui::Separator();
+                        item("Delete", Action::Delete);
+                        ImGui::EndPopup();
+                    }
+                }
+
                 ImGui::SameLine();
                 bool visible = entity.visible;
                 if (EditorWidgets::iconToggleButton("vis", eye, visibilityText, visible, visibilityText))
@@ -268,25 +382,95 @@ namespace Incubator::Editor
             };
             for (const size_t rootIdx : rootIndices)
                 renderNode(renderNode, rootIdx, 0);
+
+            if (visibleRows.empty())
+                EditorWidgets::emptyState(EditorIcons::SEARCH, "No matching objects", "Try another name or object ID.");
+
+            // 列表底部空白放置区：将有父级的实体拖至此处即可解绑为根节点。
+            const float dropHeight = std::max(ImGui::GetFrameHeight() * 1.5f, ImGui::GetContentRegionAvail().y);
+            const ImVec2 dropMin = ImGui::GetCursorScreenPos();
+            const ImVec2 dropSize(std::max(1.0f, ImGui::GetContentRegionAvail().x), dropHeight);
+            ImGui::Dummy(dropSize);
+            if (ImGui::BeginDragDropTarget())
+            {
+                if (const auto* payload = ImGui::AcceptDragDropPayload(
+                        kOutlinerEntityPayload,
+                        ImGuiDragDropFlags_AcceptBeforeDelivery | ImGuiDragDropFlags_AcceptNoDrawDefaultRect))
+                {
+                    if (payload->Data && payload->DataSize == sizeof(uint64_t))
+                    {
+                        const Scene::EntityId draggedId =
+                            findEntityIdByValue(app.scene(), *static_cast<const uint64_t*>(payload->Data));
+                        if (EditorController::canReparentEntity(app.scene(), draggedId, {}))
+                        {
+                            if (payload->IsPreview())
+                            {
+                                drawList->AddLine({dropMin.x, dropMin.y + 1.0f},
+                                                  {dropMin.x + dropSize.x, dropMin.y + 1.0f},
+                                                  ImGui::GetColorU32(EditorTheme::accentHoverColor()), 2.0f);
+                            }
+                            if (payload->IsDelivery())
+                                pendingReparent = {draggedId, Scene::EntityId{}};
+                        }
+                    }
+                }
+                ImGui::EndDragDropTarget();
+            }
+
+            ImGui::EndListBox();
+
             if (clicked.valid())
             {
                 const auto& input = ImGui::GetIO();
                 controller_.selectInOutliner(app.scene(), app.clearColor(), clicked, visibleRows,
                                              input.KeyCtrl, input.KeyShift);
             }
-            if (visibleRows.empty())
-                EditorWidgets::emptyState(EditorIcons::SEARCH, "No matching objects", "Try another name or object ID.");
-            ImGui::EndListBox();
+            if (cancelRename)
+            {
+                inlineRenameEntity_ = {};
+                inlineRenameFocusPending_ = false;
+                inlineRenameWasActive_ = false;
+            }
+            else if (commitRename)
+            {
+                controller_.renameEntity(app, commitRename->first, std::move(commitRename->second));
+                inlineRenameEntity_ = {};
+                inlineRenameFocusPending_ = false;
+                inlineRenameWasActive_ = false;
+            }
+            if (startRenameEntity.valid())
+            {
+                if (const auto* entity = app.scene().find(startRenameEntity))
+                {
+                    controller_.select(app, startRenameEntity);
+                    inlineRenameEntity_ = startRenameEntity;
+                    inlineRenameBuffer_.fill('\0');
+                    std::copy_n(entity->name.begin(),
+                                std::min(entity->name.size(), inlineRenameBuffer_.size() - 1),
+                                inlineRenameBuffer_.begin());
+                    inlineRenameFocusPending_ = true;
+                    inlineRenameWasActive_ = false;
+                }
+            }
+            if (pendingReparent)
+                controller_.setParent(app, pendingReparent->first, pendingReparent->second);
 
             // 会调整实体数组的操作在遍历结束后执行。
             switch (action)
             {
                 case Action::None: break;
                 case Action::Rename:
-                    controller_.select(app, contextEntity);
-                    propertiesOpen_ = true;
-                    focusObjectName_ = true;
-                    ImGui::SetWindowFocus("Properties");
+                    if (const auto* entity = app.scene().find(contextEntity))
+                    {
+                        controller_.select(app, contextEntity);
+                        inlineRenameEntity_ = contextEntity;
+                        inlineRenameBuffer_.fill('\0');
+                        std::copy_n(entity->name.begin(),
+                                    std::min(entity->name.size(), inlineRenameBuffer_.size() - 1),
+                                    inlineRenameBuffer_.begin());
+                        inlineRenameFocusPending_ = true;
+                        inlineRenameWasActive_ = false;
+                    }
                     break;
                 case Action::Duplicate:
                     controller_.select(app, contextEntity);

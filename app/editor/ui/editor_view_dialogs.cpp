@@ -78,6 +78,10 @@ namespace Incubator::Editor
             [this, &app] { controller_.duplicateSelected(app); }, selected);
         add("Edit", "Delete Selected", EditorIcons::DELETE, "Del",
             [this, &app] { controller_.deleteSelected(app); }, selected);
+        add("Edit", "Hide Selected", EditorIcons::EYE_OFF, "H",
+            [this, &app] { controller_.setSelectedVisible(app, false); }, selected);
+        add("Edit", "Show All Hidden", EditorIcons::EYE, "Alt+H",
+            [this, &app] { controller_.showAll(app); });
         const auto canAlign = [this, &app] {
             return filterTopLevelSelectedEntities(app.scene(), controller_.selectedEntities()).size() >= 2u;
         };
@@ -99,6 +103,8 @@ namespace Incubator::Editor
             [this, &app] { controller_.distributeSelected(app, AlignAxis::Y); }, canDistribute);
         add("Edit", "Distribute Along Z", EditorIcons::MOVE, "",
             [this, &app] { controller_.distributeSelected(app, AlignAxis::Z); }, canDistribute);
+        add("Create", "Create Empty Object", EditorIcons::PANEL, "",
+            [this, &app] { controller_.createEmptyObject(app); });
         add("Create", "Create Cube", EditorIcons::BOX, "",
             [this, &app] { controller_.createPrimitive(app, PrimitiveKind::Cube); });
         add("Create", "Create Sphere", EditorIcons::BOX, "",

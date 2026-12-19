@@ -173,6 +173,10 @@ namespace Incubator::Editor
         glm::quat rotationDraftQuat_{1.0f, 0.0f, 0.0f, 0.0f};
         glm::vec3 rotationDraftDegrees_{0.0f};
         std::array<char, 128> outlineFilter_{};
+        Scene::EntityId inlineRenameEntity_;
+        std::array<char, 128> inlineRenameBuffer_{};
+        bool inlineRenameFocusPending_ = false;
+        bool inlineRenameWasActive_ = false;
         DocumentDialog documentDialog_ = DocumentDialog::None;
         bool studioCopyModalOpen_ = false;
         bool newProjectModalOpen_ = false;

@@ -69,10 +69,15 @@ namespace Incubator::Editor
         /// @brief 以 PBR 模式准备并添加基础几何体模型，自动使其世界底面贴合 `y = 0` 并记 1 步撤销。
         bool addPrimitiveModel(Scene::Scene& scene, const std::array<float, 4>& clearColor, std::string_view path,
                                std::string_view entityName);
+        /// @brief 创建一个无模型的空节点并选中，压入一条撤销记录。
+        Scene::EntityId createEmpty(Scene::Scene& scene, const std::array<float, 4>& clearColor,
+                                    std::string name = "Empty Object");
         bool rename(Scene::Scene& scene, const std::array<float, 4>& clearColor, std::string name);
         bool setVisible(Scene::Scene& scene, const std::array<float, 4>& clearColor, bool visible);
         /// @brief 统一设置选中实体的可见性，有实际修改时记为一次编辑。
         bool setSelectedVisible(Scene::Scene& scene, const std::array<float, 4>& clearColor, bool visible);
+        /// @brief 显示场景内全部隐藏实体并折叠为单步撤销；无隐藏实体时不入栈、不置脏。
+        bool showAll(Scene::Scene& scene, const std::array<float, 4>& clearColor);
         bool setVisible(Scene::Scene& scene, const std::array<float, 4>& clearColor, Scene::EntityId id, bool visible);
         /// @brief 为选中实体切换模型准备着色模式，成功替换后压入一条撤销记录；失败保留原模型与历史。
         bool setEntityShading(Scene::Scene& scene, const std::array<float, 4>& clearColor, Render::ShadingMode shading);

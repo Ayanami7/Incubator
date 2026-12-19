@@ -1298,4 +1298,91 @@ namespace
         EXPECT_EQ(controller.pendingAction(), Editor::PendingAction::None);
         EXPECT_TRUE(controller.messageError());
     }
+
+    TEST(EditorControllerTest, OutlinerReparentValidationShowAllAndShortcuts)
+    {
+        Scene::Scene scene;
+        std::array<float, 4> clearColor{0.1f, 0.1f, 0.1f, 1.0f};
+        Editor::EditorController controller;
+
+        const auto root = controller.createEmptyObject(scene, clearColor, "Root");
+        const auto child = controller.createEmptyObject(scene, clearColor, "Child");
+        const auto grandChild = controller.createEmptyObject(scene, clearColor, "GrandChild");
+        ASSERT_TRUE(controller.setParent(scene, clearColor, child, root));
+        ASSERT_TRUE(controller.setParent(scene, clearColor, grandChild, child));
+
+        // 1. 拖拽防循环校验。
+        EXPECT_FALSE(Editor::EditorController::canReparentEntity(scene, root, root));        // 自身
+        EXPECT_FALSE(Editor::EditorController::canReparentEntity(scene, root, child));       // 子代
+        EXPECT_FALSE(Editor::EditorController::canReparentEntity(scene, root, grandChild));  // 孙代
+        EXPECT_FALSE(Editor::EditorController::canReparentEntity(scene, child, root));       // 已是当前父级
+        EXPECT_FALSE(Editor::EditorController::canReparentEntity(scene, root, {}));          // 已是根节点
+        EXPECT_TRUE(Editor::EditorController::canReparentEntity(scene, child, {}));          // 可解绑为根
+        EXPECT_TRUE(Editor::EditorController::canReparentEntity(scene, grandChild, root));   // 可提升挂接到祖父
+
+        // 2. showAll 单步撤销与无隐藏实体时零脏标记保护。
+        ASSERT_TRUE(controller.operations().save(*FileIO::createPlatformFileIO(), scene, clearColor,
+                                                 Utils::Utf8::toUtf8String(fs::temp_directory_path() /
+                                                                           "outliner_show_all_tmp.json")));
+        std::error_code ec;
+        fs::remove(fs::temp_directory_path() / "outliner_show_all_tmp.json", ec);
+        ASSERT_FALSE(controller.isDirty());
+        EXPECT_FALSE(controller.showAll(scene, clearColor));
+        EXPECT_FALSE(controller.isDirty());
+
+        // 3. 快捷键：H 隐藏选中、Alt+H 全部显示、F2 触发重命名；文本输入与弹窗下屏蔽。
+        controller.select(scene, clearColor, child);
+        Editor::ShortcutInput textState;
+        textState.focused = true;
+        textState.wantTextInput = true;
+        textState.hPressed = true;
+        textState.f2Pressed = true;
+        controller.handleShortcuts(scene, clearColor, textState);
+        EXPECT_TRUE(scene.find(child)->visible);
+        EXPECT_FALSE(controller.consumeRenameRequested());
+
+        Editor::ShortcutInput popupState;
+        popupState.focused = true;
+        popupState.popupOpen = true;
+        popupState.hPressed = true;
+        popupState.f2Pressed = true;
+        controller.handleShortcuts(scene, clearColor, popupState);
+        EXPECT_TRUE(scene.find(child)->visible);
+        EXPECT_FALSE(controller.consumeRenameRequested());
+
+        // 正常按下 H 隐藏 child。
+        Editor::ShortcutInput hideState;
+        hideState.focused = true;
+        hideState.hPressed = true;
+        controller.handleShortcuts(scene, clearColor, hideState);
+        EXPECT_FALSE(scene.find(child)->visible);
+
+        // 正常按下 F2 请求行内重命名。
+        Editor::ShortcutInput renameState;
+        renameState.focused = true;
+        renameState.f2Pressed = true;
+        controller.handleShortcuts(scene, clearColor, renameState);
+        EXPECT_TRUE(controller.consumeRenameRequested());
+        EXPECT_FALSE(controller.consumeRenameRequested());
+
+        // 名称未改变时 renameEntity 不入 Undo 栈。
+        EXPECT_FALSE(controller.renameEntity(scene, clearColor, child, "Child"));
+        EXPECT_TRUE(controller.renameEntity(scene, clearColor, child, "ChildRenamed"));
+        EXPECT_EQ(scene.find(child)->name, "ChildRenamed");
+        ASSERT_TRUE(controller.undo(scene, clearColor));
+        EXPECT_EQ(scene.find(child)->name, "Child");
+
+        // 隐藏多个实体后 Alt+H 单步恢复全部可见。
+        ASSERT_TRUE(controller.setVisible(scene, clearColor, grandChild, false));
+        Editor::ShortcutInput showAllState;
+        showAllState.focused = true;
+        showAllState.keyAlt = true;
+        showAllState.hPressed = true;
+        controller.handleShortcuts(scene, clearColor, showAllState);
+        EXPECT_TRUE(scene.find(child)->visible);
+        EXPECT_TRUE(scene.find(grandChild)->visible);
+        ASSERT_TRUE(controller.undo(scene, clearColor));
+        EXPECT_FALSE(scene.find(child)->visible);
+        EXPECT_FALSE(scene.find(grandChild)->visible);
+    }
 }  // namespace

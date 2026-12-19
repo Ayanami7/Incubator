@@ -247,6 +247,8 @@ namespace Incubator::Editor
         state.dDown = raw.key(Input::KeyCode::D).down || ImGui::IsKeyDown(ImGuiKey_D);
         state.deleteDown = raw.key(Input::KeyCode::Delete).down || ImGui::IsKeyDown(ImGuiKey_Delete);
         state.endDown = raw.key(Input::KeyCode::End).down || ImGui::IsKeyDown(ImGuiKey_End);
+        state.hDown = raw.key(Input::KeyCode::H).down || ImGui::IsKeyDown(ImGuiKey_H);
+        state.f2Down = raw.key(Input::KeyCode::F2).down || ImGui::IsKeyDown(ImGuiKey_F2);
         state.wPressed = ImGui::IsKeyPressed(ImGuiKey_W, false);
         state.ePressed = ImGui::IsKeyPressed(ImGuiKey_E, false);
         state.rPressed = ImGui::IsKeyPressed(ImGuiKey_R, false);
@@ -257,6 +259,8 @@ namespace Incubator::Editor
         state.dPressed = ImGui::IsKeyPressed(ImGuiKey_D, false);
         state.deletePressed = ImGui::IsKeyPressed(ImGuiKey_Delete, false);
         state.endPressed = ImGui::IsKeyPressed(ImGuiKey_End, false);
+        state.hPressed = ImGui::IsKeyPressed(ImGuiKey_H, false);
+        state.f2Pressed = ImGui::IsKeyPressed(ImGuiKey_F2, false);
         controller_.handleShortcuts(app, state);
         if (state.focused && !state.focusLost && !state.wantTextInput && !state.popupOpen && !state.keySuper &&
             !state.keyShift && state.keyCtrl != state.keyAlt)

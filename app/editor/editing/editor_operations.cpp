@@ -205,6 +205,20 @@ namespace Incubator::Editor
         }
     }
 
+    Scene::EntityId EditorOperations::createEmpty(Scene::Scene& scene, const std::array<float, 4>& clearColor,
+                                                  std::string name)
+    {
+        commitTransaction(scene, clearColor);
+        auto before = captureSnapshot(scene, clearColor, currentRevision_);
+        const auto id = scene.createEntity(nullptr, Scene::Transform{}, true, std::move(name));
+        selection_.select(id);
+        pushUndoSnapshot(std::move(before));
+        messageError_ = false;
+        message_ = fmt::format("Created empty object #{}", id.value());
+        Log::Registry::get("editor").info("{}", message_);
+        return id;
+    }
+
     bool EditorOperations::rename(Scene::Scene& scene, const std::array<float, 4>& clearColor, std::string name)
     {
         const auto* entity = scene.find(selection_.selected());
@@ -248,6 +262,31 @@ namespace Incubator::Editor
             scene.setVisible(id, visible);
         if (ownsTransaction)
             commitTransaction(scene, clearColor);
+        return true;
+    }
+
+    bool EditorOperations::showAll(Scene::Scene& scene, const std::array<float, 4>& clearColor)
+    {
+        size_t hiddenCount = 0;
+        for (const auto& entity : scene.entities())
+        {
+            if (!entity.visible)
+                ++hiddenCount;
+        }
+        if (hiddenCount == 0)
+            return false;
+
+        commitTransaction(scene, clearColor);
+        auto before = captureSnapshot(scene, clearColor, currentRevision_);
+        for (const auto& entity : scene.entities())
+        {
+            if (!entity.visible)
+                scene.setVisible(entity.id, true);
+        }
+        pushUndoSnapshot(std::move(before));
+        setStatus(hiddenCount == 1u ? "Showed 1 hidden object"
+                                    : fmt::format("Showed {} hidden objects", hiddenCount),
+                  NoticeLevel::Info);
         return true;
     }
 

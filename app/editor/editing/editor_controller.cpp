@@ -1032,11 +1032,101 @@ namespace Incubator::Editor
         return setVisible(app.scene(), app.clearColor(), id, visible);
     }
 
+    bool EditorController::setSelectedVisible(Scene::Scene& scene, const std::array<float, 4>& clearColor, bool visible)
+    {
+        auto mutableColor = clearColor;
+        cancelGizmoDrag(scene, mutableColor);
+        commitPanelTransactions(scene, clearColor);
+        return operations_.setSelectedVisible(scene, clearColor, visible);
+    }
+
     bool EditorController::setSelectedVisible(EditorApp& app, bool visible)
     {
-        cancelGizmoDrag(app.scene(), app.clearColor());
-        commitPanelTransactions(app);
-        return operations_.setSelectedVisible(app.scene(), app.clearColor(), visible);
+        return setSelectedVisible(app.scene(), app.clearColor(), visible);
+    }
+
+    bool EditorController::showAll(Scene::Scene& scene, const std::array<float, 4>& clearColor)
+    {
+        auto mutableColor = clearColor;
+        cancelGizmoDrag(scene, mutableColor);
+        commitPanelTransactions(scene, clearColor);
+        return operations_.showAll(scene, clearColor);
+    }
+
+    bool EditorController::showAll(EditorApp& app)
+    {
+        return showAll(app.scene(), app.clearColor());
+    }
+
+    bool EditorController::renameEntity(Scene::Scene& scene, const std::array<float, 4>& clearColor, Scene::EntityId id,
+                                        std::string name)
+    {
+        const auto* entity = scene.find(id);
+        if (!entity || entity->name == name)
+            return false;
+        auto mutableColor = clearColor;
+        cancelGizmoDrag(scene, mutableColor);
+        commitPanelTransactions(scene, clearColor);
+        const auto previousSelection = operations_.selected();
+        operations_.select(id);
+        const bool renamed = operations_.rename(scene, clearColor, std::move(name));
+        if (!renamed && previousSelection.valid() && scene.find(previousSelection))
+            operations_.select(previousSelection);
+        return renamed;
+    }
+
+    bool EditorController::renameEntity(EditorApp& app, Scene::EntityId id, std::string name)
+    {
+        return renameEntity(app.scene(), app.clearColor(), id, std::move(name));
+    }
+
+    bool EditorController::consumeRenameRequested() noexcept
+    {
+        if (!renameRequested_)
+            return false;
+        renameRequested_ = false;
+        return true;
+    }
+
+    Scene::EntityId EditorController::createEmptyObject(Scene::Scene& scene, const std::array<float, 4>& clearColor,
+                                                        std::string name)
+    {
+        auto mutableColor = clearColor;
+        cancelGizmoDrag(scene, mutableColor);
+        commitPanelTransactions(scene, clearColor);
+        return operations_.createEmpty(scene, clearColor, std::move(name));
+    }
+
+    Scene::EntityId EditorController::createEmptyObject(EditorApp& app, std::string name)
+    {
+        return createEmptyObject(app.scene(), app.clearColor(), std::move(name));
+    }
+
+    bool EditorController::canReparentEntity(const Scene::Scene& scene, Scene::EntityId childId,
+                                             Scene::EntityId newParentId) noexcept
+    {
+        if (!childId.valid())
+            return false;
+        const auto* child = scene.find(childId);
+        if (!child)
+            return false;
+        if (!newParentId.valid())
+            return child->parent.valid();
+        if (childId == newParentId || child->parent == newParentId)
+            return false;
+        if (!scene.find(newParentId))
+            return false;
+
+        Scene::EntityId cursor = newParentId;
+        const size_t maxDepth = scene.entities().size() + 1;
+        for (size_t step = 0; cursor.valid() && step < maxDepth; ++step)
+        {
+            if (cursor == childId)
+                return false;
+            const auto* node = scene.find(cursor);
+            cursor = node ? node->parent : Scene::EntityId{};
+        }
+        return true;
     }
 
     bool EditorController::setParent(Scene::Scene& scene, std::array<float, 4>& clearColor, Scene::EntityId id,

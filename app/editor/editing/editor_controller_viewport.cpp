@@ -512,15 +512,22 @@ namespace Incubator::Editor
         if (shortcutSuspended_)
         {
             if (state.inputQueueEmpty && !state.wDown && !state.eDown && !state.rDown && !state.xDown &&
-                !state.zDown && !state.yDown && !state.sDown && !state.dDown && !state.deleteDown && !state.endDown)
+                !state.zDown && !state.yDown && !state.sDown && !state.dDown && !state.deleteDown && !state.endDown &&
+                !state.hDown && !state.f2Down)
                 shortcutSuspended_ = false;
             return;
         }
         if (state.wantTextInput || fileAction_ != FileAction::None || pendingAction_ != PendingAction::None ||
             state.popupOpen || operations_.inTransaction() || orbit_.dragging() || gizmoDrag_.active)
             return;
-        if (state.keyAlt || state.keySuper)
+        if (state.keySuper)
             return;
+        if (state.keyAlt)
+        {
+            if (!state.keyCtrl && !state.keyShift && state.hPressed)
+                showAll(scene, clearColor);
+            return;
+        }
         if (state.keyCtrl)
         {
             if (!state.keyShift && state.zPressed)
@@ -547,6 +554,10 @@ namespace Incubator::Editor
             deleteSelected(scene, clearColor);
         else if (state.endPressed)
             snapSelectedToGround(scene, clearColor);
+        else if (!state.keyShift && state.hPressed && !selectedEntities().empty())
+            setSelectedVisible(scene, clearColor, false);
+        else if (!state.keyShift && state.f2Pressed && selectedEntities().size() == 1u && selected().valid())
+            renameRequested_ = true;
     }
 
     void EditorController::handleShortcuts(EditorApp& app, const ShortcutInput& state)
