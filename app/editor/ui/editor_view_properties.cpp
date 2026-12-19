@@ -45,6 +45,8 @@ namespace Incubator::Editor
     {
         controller_.syncPanelTransactionState();
         auto visiblePage = InspectorPage::None;
+        const bool keepLightDragTransaction =
+            controller_.lightGizmoDragging() && controller_.activePanelTransaction() == PanelTransactionKind::Lighting;
         if (propertiesOpen_)
         {
             if (ImGui::Begin("Properties", &propertiesOpen_) && propertiesOpen_ && ImGui::BeginTabBar("##inspector-tabs"))
@@ -53,7 +55,8 @@ namespace Incubator::Editor
                     visiblePage = page;
                     if (inspectorPage_ != page)
                     {
-                        controller_.commitPanelTransactions(app);
+                        if (!keepLightDragTransaction)
+                            controller_.commitPanelTransactions(app);
                         ImGui::SetScrollY(0.0f);
                     }
                     inspectorPage_ = page;
@@ -76,7 +79,7 @@ namespace Incubator::Editor
             ImGui::End();
         }
 
-        if (visiblePage == InspectorPage::None)
+        if (visiblePage == InspectorPage::None && !keepLightDragTransaction)
             controller_.commitPanelTransactions(app);
         if (visiblePage != InspectorPage::Object)
         {
@@ -388,6 +391,13 @@ namespace Incubator::Editor
                 controller_.setShadows(app, shadows);
         }
 
+        const auto selectedLight = controller_.selectedLocalLight();
+        if (selectedLight != lastRevealedLocalLight_)
+        {
+            if (selectedLight.has_value())
+                ImGui::SetNextItemOpen(true);
+            lastRevealedLocalLight_ = selectedLight;
+        }
         const bool lightingOpen = EditorWidgets::sectionHeader("Lighting", &EditorIcons::SUN);
         if (lightingOpen)
         {
@@ -397,6 +407,7 @@ namespace Incubator::Editor
             bool localActive = false;
             bool discreteLightEdit = false;
             std::optional<size_t> removeLightIdx;
+            std::optional<size_t> selectLightIdx;
 
             ImGui::Spacing();
             ImGui::Text("Local Lights (%zu / %zu)", lighting.localLights.size(), Render::MAX_LOCAL_LIGHTS);
@@ -418,12 +429,18 @@ namespace Incubator::Editor
             for (size_t i = 0; i < lighting.localLights.size(); ++i)
             {
                 auto& light = lighting.localLights[i];
+                const bool isSelectedLight = selectedLight == i;
                 ImGui::PushID(static_cast<int>(i));
+                ImGui::BeginGroup();
                 const char* headerLabel = light.type == Render::LocalLightType::Spot ? "Spot" : "Point";
                 if (ImGui::Checkbox("##local-enabled", &light.enabled))
                     discreteLightEdit = true;
                 ImGui::SameLine();
-                EditorWidgets::badgePill(fmt::format("{} #{}", headerLabel, i + 1u).c_str(), EditorTheme::infoColor());
+                EditorWidgets::badgePill(fmt::format("{} #{}", headerLabel, i + 1u).c_str(),
+                                         isSelectedLight ? EditorTheme::warningColor() : EditorTheme::infoColor());
+                ImGui::SameLine();
+                if (ImGui::SmallButton(isSelectedLight ? "Selected##local-select" : "Select##local-select"))
+                    selectLightIdx = i;
                 ImGui::SameLine();
                 if (ImGui::SmallButton("Remove##local-remove"))
                     removeLightIdx = i;
@@ -482,6 +499,15 @@ namespace Incubator::Editor
                                                        1.50f, "%.2f rad", ImGuiSliderFlags_AlwaysClamp);
                     localActive |= ImGui::IsItemActive() && windowFocused;
                 }
+                ImGui::EndGroup();
+                if (isSelectedLight)
+                {
+                    const ImVec2 cardMin = ImGui::GetItemRectMin();
+                    const ImVec2 cardMax = ImGui::GetItemRectMax();
+                    ImGui::GetWindowDrawList()->AddRect(
+                        {cardMin.x - 4.0f, cardMin.y - 2.0f}, {cardMax.x + 4.0f, cardMax.y + 2.0f},
+                        ImGui::GetColorU32(EditorTheme::warningColor()), 4.0f, 0, 1.5f);
+                }
                 ImGui::PopID();
             }
             if (std::ranges::count_if(lighting.localLights, Render::isSpotShadowCaster) > Render::MAX_SPOT_SHADOWS)
@@ -492,10 +518,13 @@ namespace Incubator::Editor
                 controller_.beginPanelTransaction(app, PanelTransactionKind::Lighting);
             if (lightingState.changed || localChanged)
                 operations.setLighting(app.scene(), app.clearColor(), lighting);
-            if (!anyLightingActive && controller_.activePanelTransaction() == PanelTransactionKind::Lighting)
+            if (!anyLightingActive && !controller_.lightGizmoDragging() &&
+                controller_.activePanelTransaction() == PanelTransactionKind::Lighting)
                 controller_.commitPanelTransactions(app);
             if (discreteLightEdit)
                 controller_.setLighting(app, lighting);
+            if (selectLightIdx.has_value())
+                controller_.selectLocalLight(app, *selectLightIdx);
             if (removeLightIdx.has_value())
                 controller_.removeLocalLight(app, *removeLightIdx);
 
@@ -649,7 +678,8 @@ namespace Incubator::Editor
 
         if (controller_.activePanelTransaction() == PanelTransactionKind::Shadows && !shadowsOpen)
             controller_.commitPanelTransactions(app);
-        if (controller_.activePanelTransaction() == PanelTransactionKind::Lighting && !lightingOpen)
+        if (controller_.activePanelTransaction() == PanelTransactionKind::Lighting && !lightingOpen &&
+            !controller_.lightGizmoDragging())
             controller_.commitPanelTransactions(app);
         if (controller_.activePanelTransaction() == PanelTransactionKind::Display && !displayOpen)
             controller_.commitPanelTransactions(app);

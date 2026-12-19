@@ -1020,4 +1020,133 @@ namespace
         buffer.clear();
         EXPECT_EQ(buffer.size(), 0u);
     }
+
+    TEST(EditorGizmoTest, LocalLightPickingGizmoManipulationAndSelectionMutex)
+    {
+        Scene::Scene scene;
+        auto camera = scene.camera();
+        camera.setPosition({0.0f, 0.0f, 8.0f});
+        camera.setRotation({1.0f, 0.0f, 0.0f, 0.0f});
+        scene.setCamera(camera);
+
+        const Render::FrameExtent extent{800, 600};
+        const App::ViewportRegion region{{100.0, 50.0}, {800.0, 600.0}, true, true};
+        const auto vp =
+            glm::dmat4(camera.matrices(extent).projection) * glm::dmat4(camera.matrices(extent).view);
+        const auto project = [&](const glm::vec3& world) -> glm::vec2 {
+            const glm::dvec4 clip = vp * glm::dvec4(world, 1.0);
+            return {static_cast<float>(region.origin.x + (clip.x / clip.w + 1.0) * 0.5 * region.size.x),
+                    static_cast<float>(region.origin.y + (clip.y / clip.w + 1.0) * 0.5 * region.size.y)};
+        };
+
+        // 1. 屏幕拾取容差与深度优先（两盏光源在屏幕重合，选更靠近相机的一盏）。
+        Render::Lighting lighting;
+        Render::LocalLight farPoint;
+        farPoint.type = Render::LocalLightType::Point;
+        farPoint.position = {0.0f, 0.0f, -2.0f};
+        Render::LocalLight nearSpot;
+        nearSpot.type = Render::LocalLightType::Spot;
+        nearSpot.position = {0.0f, 0.0f, 2.0f};
+        nearSpot.direction = {0.0f, -1.0f, 0.0f};
+        Render::LocalLight sidePoint;
+        sidePoint.type = Render::LocalLightType::Point;
+        sidePoint.position = {2.0f, 0.0f, 0.0f};
+        lighting.localLights = {farPoint, nearSpot, sidePoint};
+        scene.setLighting(lighting);
+
+        const glm::vec2 overlapScreen = project({0.0f, 0.0f, 0.0f});
+        EXPECT_EQ(Editor::pickLocalLightMarker(scene, extent, region, overlapScreen, 12.0f), 1u);
+        const glm::vec2 sideScreen = project(sidePoint.position);
+        EXPECT_EQ(Editor::pickLocalLightMarker(scene, extent, region, sideScreen + glm::vec2(10.0f, 0.0f), 12.0f), 2u);
+        EXPECT_FALSE(Editor::pickLocalLightMarker(scene, extent, region, sideScreen + glm::vec2(14.0f, 0.0f), 12.0f)
+                         .has_value());
+
+        // 2. Point 光源在 Rotate 模式下回退到 Translate；Spot 光源支持 Rotate 且保留方向归一化。
+        const auto pointFallback =
+            Editor::projectLocalLightGizmo(scene, 0u, Editor::GizmoMode::Rotate, extent, region, 90.0f);
+        ASSERT_TRUE(pointFallback.visible);
+        EXPECT_FALSE(pointFallback.hasTrackball);
+
+        const auto spotRotate =
+            Editor::projectLocalLightGizmo(scene, 1u, Editor::GizmoMode::Rotate, extent, region, 90.0f);
+        ASSERT_TRUE(spotRotate.visible);
+        EXPECT_TRUE(spotRotate.hasTrackball);
+
+        // 3. Translate 拖拽支持 Snap 步长吸附与 Ctrl 反转吸附。
+        const auto sideGizmo =
+            Editor::projectLocalLightGizmo(scene, 2u, Editor::GizmoMode::Translate, extent, region, 90.0f);
+        ASSERT_TRUE(sideGizmo.visible);
+        const glm::vec2 xStart = sideScreen;
+        const glm::vec2 xEnd = project(sidePoint.position + glm::vec3(0.66f, 0.0f, 0.0f));
+        auto transDrag = Editor::beginLocalLightGizmoDrag(scene, 2u, Editor::GizmoMode::Translate, Editor::GizmoAxis::X,
+                                                          extent, region, xStart, 90.0f);
+        ASSERT_TRUE(transDrag.active);
+        const Editor::GizmoSnapSettings snap{true, 0.5f, 15.0f, 0.1f};
+        const auto snapped = Editor::updateGizmoDrag(transDrag, camera, extent, region, xEnd, snap, false);
+        EXPECT_NEAR(snapped.position().x - sidePoint.position.x, 0.5f, 1e-4f);
+        const auto inverted = Editor::updateGizmoDrag(transDrag, camera, extent, region, xEnd, snap, true);
+        EXPECT_NEAR(inverted.position().x - sidePoint.position.x, 0.66f, 1e-3f);
+
+        // 4. Spot Rotate 拖拽输出方向保持单位归一化（选取与视线平行的局部旋转轴验证平面旋转）。
+        const glm::quat spotRot = Editor::localLightOrientation(nearSpot);
+        const glm::vec3 spotLocalX = spotRot * glm::vec3(1.0f, 0.0f, 0.0f);
+        const glm::vec3 spotLocalY = spotRot * glm::vec3(0.0f, 1.0f, 0.0f);
+        const Editor::GizmoAxis planeAxis =
+            std::abs(spotLocalY.z) >= std::abs(spotLocalX.z) ? Editor::GizmoAxis::Y : Editor::GizmoAxis::X;
+        const glm::vec3 rotAxisWorld =
+            glm::normalize(planeAxis == Editor::GizmoAxis::Y ? spotLocalY : spotLocalX);
+        const glm::vec3 tangentA =
+            glm::normalize(glm::cross(rotAxisWorld, std::abs(rotAxisWorld.x) < 0.9f ? glm::vec3(1.0f, 0.0f, 0.0f)
+                                                                                   : glm::vec3(0.0f, 1.0f, 0.0f)));
+        const glm::vec3 tangentB = glm::normalize(glm::cross(rotAxisWorld, tangentA));
+        auto rotDrag = Editor::beginLocalLightGizmoDrag(
+            scene, 1u, Editor::GizmoMode::Rotate, planeAxis, extent, region,
+            project(nearSpot.position + tangentA * spotRotate.worldLength), 90.0f);
+        ASSERT_TRUE(rotDrag.active && rotDrag.planarMode);
+        const auto rotUpdated = Editor::updateGizmoDrag(
+            rotDrag, camera, extent, region,
+            project(nearSpot.position + tangentB * spotRotate.worldLength));
+        const glm::vec3 rotatedDir = glm::normalize(rotUpdated.rotation() * glm::vec3(0.0f, 0.0f, -1.0f));
+        EXPECT_NEAR(glm::length(rotatedDir), 1.0f, 1e-5f);
+        EXPECT_GT(glm::distance(rotatedDir, glm::normalize(nearSpot.direction)), 0.9f);
+
+        // 5. 选中互斥、越界清理与调试线高亮。
+        const auto entityId = scene.createEntity(nullptr, Scene::Transform{}, true, "Box");
+        Editor::EditorController controller;
+        std::array<float, 4> clearColor{0.1f, 0.1f, 0.1f, 1.0f};
+        controller.select(scene, clearColor, entityId);
+        EXPECT_EQ(controller.selected(), entityId);
+        EXPECT_FALSE(controller.selectedLocalLight().has_value());
+
+        controller.selectLocalLight(scene, 1u);
+        EXPECT_FALSE(controller.selected().valid());
+        EXPECT_EQ(controller.selectedLocalLight(), 1u);
+
+        Editor::ViewportDebugOptions debugOpts{false, false, true, false, false};
+        const auto lines = Editor::buildViewportDebugLinesForSelection(scene, {}, debugOpts, std::nullopt,
+                                                                       controller.selectedLocalLight());
+        const bool hasHighlight = std::any_of(lines.begin(), lines.end(), [](const Render::DebugLine& line) {
+            return line.color.r > 0.95f && line.color.g > 0.9f && line.color.b < 0.45f;
+        });
+        EXPECT_TRUE(hasHighlight);
+
+        controller.select(scene, clearColor, entityId);
+        EXPECT_EQ(controller.selected(), entityId);
+        EXPECT_FALSE(controller.selectedLocalLight().has_value());
+
+        controller.selectLocalLight(scene, 99u);
+        EXPECT_FALSE(controller.selectedLocalLight().has_value());
+
+        controller.selectLocalLight(scene, 2u);
+        ASSERT_TRUE(controller.removeLocalLight(scene, clearColor, 0u));
+        EXPECT_EQ(controller.selectedLocalLight(), 1u);
+        ASSERT_TRUE(controller.removeLocalLight(scene, clearColor, 1u));
+        EXPECT_FALSE(controller.selectedLocalLight().has_value());
+
+        controller.selectLocalLight(scene, 0u);
+        lighting.localLights.clear();
+        scene.setLighting(lighting);
+        controller.pruneSelectedLocalLight(scene);
+        EXPECT_FALSE(controller.selectedLocalLight().has_value());
+    }
 }  // namespace

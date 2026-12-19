@@ -85,7 +85,7 @@ namespace Incubator::Editor
         registerCommands(app);
         app.setDebugLineBuilder([this, &app](const Scene::SceneFrame& frame, std::vector<Render::DebugLine>& out) {
             out = buildViewportDebugLinesForSelection(app.scene(), controller_.selectedEntities(), debugOptions_,
-                                                      frame.shadow);
+                                                      frame.shadow, controller_.selectedLocalLight());
         });
         app.setSelectedEntitiesProvider([this]() -> std::span<const Scene::EntityId> {
             return debugOptions_.showSelectionOutline ? controller_.selectedEntities() : std::span<const Scene::EntityId>{};
@@ -135,6 +135,7 @@ namespace Incubator::Editor
 
     void EditorView::layout(Editor::EditorApp& app)
     {
+        controller_.setLightGizmoEnabled(debugOptions_.showLightGizmos);
         menu(app);
         toolbar(app);
         statusBar(app);
@@ -181,6 +182,7 @@ namespace Incubator::Editor
 
     void EditorView::input(Editor::EditorApp& app, Render::FrameExtent extent, const App::UiInput& input)
     {
+        controller_.setLightGizmoEnabled(debugOptions_.showLightGizmos);
         const auto& io = ImGui::GetIO();
         auto viewportInput = input;
         viewportInput.keyShift = io.KeyShift;
@@ -192,6 +194,7 @@ namespace Incubator::Editor
     void EditorView::ui(Editor::EditorApp& app)
     {
         controller_.operations().pruneMissing(app.scene());
+        controller_.pruneSelectedLocalLight(app.scene());
         objects(app);
         assets(app);
         properties(app);
@@ -263,6 +266,7 @@ namespace Incubator::Editor
         state.endPressed = ImGui::IsKeyPressed(ImGuiKey_End, false);
         state.hPressed = ImGui::IsKeyPressed(ImGuiKey_H, false);
         state.f2Pressed = ImGui::IsKeyPressed(ImGuiKey_F2, false);
+        state.escapePressed = ImGui::IsKeyPressed(ImGuiKey_Escape, false);
         controller_.handleShortcuts(app, state);
         if (state.focused && !state.focusLost && !state.wantTextInput && !state.popupOpen && !state.keySuper &&
             !state.keyShift && state.keyCtrl != state.keyAlt)

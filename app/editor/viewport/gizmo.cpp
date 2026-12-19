@@ -547,6 +547,84 @@ namespace Incubator::Editor
                               extent, region, screenLength, space);
     }
 
+    glm::quat localLightOrientation(const Render::LocalLight& light) noexcept
+    {
+        if (light.type != Render::LocalLightType::Spot)
+            return glm::quat(1.0f, 0.0f, 0.0f, 0.0f);
+        const float len = glm::length(light.direction);
+        if (!std::isfinite(len) || len <= 1e-6f)
+            return glm::quat(1.0f, 0.0f, 0.0f, 0.0f);
+        const glm::vec3 forward = light.direction / len;
+        const glm::vec3 localForward(0.0f, 0.0f, -1.0f);
+        const float dot = glm::dot(localForward, forward);
+        if (dot > 1.0f - 1e-6f)
+            return glm::quat(1.0f, 0.0f, 0.0f, 0.0f);
+        if (dot < -1.0f + 1e-6f)
+            return glm::angleAxis(glm::pi<float>(), glm::vec3(0.0f, 1.0f, 0.0f));
+        return glm::normalize(glm::quat(1.0f + dot, glm::cross(localForward, forward)));
+    }
+
+    std::optional<size_t> pickLocalLightMarker(const Scene::Scene& scene, Render::FrameExtent extent,
+                                               const App::ViewportRegion& region, glm::vec2 cursorPosition,
+                                               float tolerance) noexcept
+    {
+        if (!isValidViewport(extent, region) || !std::isfinite(cursorPosition.x) ||
+            !std::isfinite(cursorPosition.y) || !std::isfinite(tolerance) || tolerance < 0.0f)
+            return std::nullopt;
+
+        const auto matrices = scene.camera().matrices(extent);
+        const glm::dmat4 viewProjection = glm::dmat4(matrices.projection) * glm::dmat4(matrices.view);
+        const auto& lights = scene.lighting().localLights;
+
+        std::optional<size_t> bestIndex;
+        double bestDepth = std::numeric_limits<double>::infinity();
+        double bestDist = std::numeric_limits<double>::infinity();
+        for (size_t i = 0; i < lights.size(); ++i)
+        {
+            const auto& light = lights[i];
+            if (!std::isfinite(light.position.x) || !std::isfinite(light.position.y) ||
+                !std::isfinite(light.position.z))
+                continue;
+            const glm::dvec4 clip = viewProjection * glm::dvec4(light.position, 1.0);
+            if (!std::isfinite(clip.w) || clip.w <= 1e-6)
+                continue;
+            const double ndcZ = clip.z / clip.w;
+            if (!std::isfinite(ndcZ) || ndcZ < 0.0 || ndcZ > 1.0)
+                continue;
+            const auto screen = clipToScreen(clip, region);
+            if (!screen)
+                continue;
+            const double dist = glm::length(glm::dvec2(cursorPosition) - glm::dvec2(*screen));
+            if (dist > static_cast<double>(tolerance))
+                continue;
+            if (ndcZ < bestDepth - 1e-5 || (std::abs(ndcZ - bestDepth) <= 1e-5 && dist < bestDist))
+            {
+                bestDepth = ndcZ;
+                bestDist = dist;
+                bestIndex = i;
+            }
+        }
+        return bestIndex;
+    }
+
+    ProjectedGizmo projectLocalLightGizmo(const Scene::Scene& scene, size_t lightIndex, GizmoMode mode,
+                                          Render::FrameExtent extent, const App::ViewportRegion& region,
+                                          float screenLength)
+    {
+        const auto& lights = scene.lighting().localLights;
+        if (lightIndex >= lights.size())
+            return {};
+        const auto& light = lights[lightIndex];
+        // 点光源不支持旋转或缩放，统一回退到 Translate Gizmo。
+        const GizmoMode effectiveMode =
+            (light.type == Render::LocalLightType::Spot && mode == GizmoMode::Rotate) ? GizmoMode::Rotate
+                                                                                      : GizmoMode::Translate;
+        const GizmoSpace effectiveSpace = effectiveMode == GizmoMode::Rotate ? GizmoSpace::Local : GizmoSpace::World;
+        const glm::dquat rotation = glm::dquat(localLightOrientation(light));
+        return projectGizmoAt(scene.camera(), light.position, rotation, effectiveMode, extent, region, screenLength,
+                              effectiveSpace);
+    }
+
     GizmoAxis pickGizmoAxis(glm::vec2 cursorPosition, const ProjectedGizmo& gizmo, float tolerance) noexcept
     {
         if (!gizmo.visible || !std::isfinite(cursorPosition.x) || !std::isfinite(cursorPosition.y) ||
@@ -602,6 +680,114 @@ namespace Incubator::Editor
         return GizmoAxis::None;
     }
 
+    namespace
+    {
+        GizmoDragState beginGizmoDragImpl(Scene::EntityId entity, GizmoMode mode, GizmoAxis axis,
+                                          const Scene::Transform& startTransform, const Scene::Camera& camera,
+                                          Render::FrameExtent extent, const App::ViewportRegion& region,
+                                          glm::vec2 cursorPosition, float screenLength,
+                                          std::optional<glm::vec3> worldOrigin,
+                                          const glm::dmat4& inverseParentWorld, GizmoSpace space,
+                                          const glm::dquat& parentWorldRotation, bool allowInvalidEntity) noexcept
+        {
+            const auto worldAxisOpt = worldAxisVector(axis);
+            const bool isRotateSpecial =
+                mode == GizmoMode::Rotate && (axis == GizmoAxis::View || axis == GizmoAxis::Trackball);
+            if ((!allowInvalidEntity && !entity.valid()) || (!worldAxisOpt && !isRotateSpecial) ||
+                !isValidViewport(extent, region) || !std::isfinite(cursorPosition.x) ||
+                !std::isfinite(cursorPosition.y) || !std::isfinite(screenLength) || screenLength <= 0.0f)
+                return {};
+
+            const glm::vec3 originWorld = worldOrigin.value_or(startTransform.position());
+            const auto worldLengthOpt =
+                computeGizmoWorldLength(originWorld, camera, extent, region, screenLength);
+            if (!worldLengthOpt)
+                return {};
+
+            const auto rayOpt = unclippedViewportRay(camera, extent, region, cursorPosition);
+            if (!rayOpt)
+                return {};
+
+            const double parentRotLenSq = glm::dot(parentWorldRotation, parentWorldRotation);
+            if (!std::isfinite(parentRotLenSq) || parentRotLenSq <= 1e-12)
+                return {};
+            const glm::dquat qParent = glm::normalize(parentWorldRotation);
+            const glm::dquat qLocal0 = glm::normalize(glm::dquat(startTransform.rotation()));
+            const glm::dquat qWorld0 = glm::normalize(qParent * qLocal0);
+            const glm::dquat camRot = glm::normalize(glm::dquat(camera.rotation()));
+
+            GizmoDragState state;
+            state.active = true;
+            state.mode = mode;
+            state.space = space;
+            state.axis = axis;
+            state.entity = entity;
+            state.startTransform = startTransform;
+            state.lastTransform = startTransform;
+            state.startWorldLength = *worldLengthOpt;
+            state.screenLength = screenLength;
+            state.startCursor = glm::dvec2(cursorPosition);
+            state.startWorldOrigin = glm::dvec3(originWorld);
+            state.inverseParentWorld = inverseParentWorld;
+            state.parentWorldRotation = qParent;
+            state.startCameraRight = glm::normalize(camRot * glm::dvec3(1.0, 0.0, 0.0));
+            state.startCameraUp = glm::normalize(camRot * glm::dvec3(0.0, 1.0, 0.0));
+
+            const glm::dvec3 center = state.startWorldOrigin;
+            if (mode == GizmoMode::Translate)
+            {
+                state.dragAxis = space == GizmoSpace::Local ? glm::normalize(qWorld0 * (*worldAxisOpt)) : *worldAxisOpt;
+                if (const auto tOpt = closestAxisParam(*rayOpt, center, state.dragAxis))
+                {
+                    state.startAxisParam = *tOpt;
+                    state.hasAxisReference = true;
+                }
+            }
+            else if (mode == GizmoMode::Scale)
+            {
+                state.dragAxis = glm::normalize(qWorld0 * (*worldAxisOpt));
+                if (const auto tOpt = closestAxisParam(*rayOpt, center, state.dragAxis))
+                {
+                    state.startAxisParam = *tOpt;
+                    state.hasAxisReference = true;
+                }
+            }
+            else if (axis == GizmoAxis::Trackball)
+            {
+                state.planarMode = false;
+            }
+            else
+            {
+                if (axis == GizmoAxis::View)
+                {
+                    const glm::dvec3 toCamera = glm::dvec3(camera.position()) - center;
+                    const double len = glm::length(toCamera);
+                    if (!std::isfinite(len) || len <= 1e-6)
+                        return {};
+                    state.dragAxis = toCamera / len;
+                }
+                else
+                {
+                    state.dragAxis =
+                        space == GizmoSpace::Local ? glm::normalize(qWorld0 * (*worldAxisOpt)) : *worldAxisOpt;
+                }
+                // 在起手帧一次性锁定平面交点或屏幕切线分支，拖拽途中不再切换以消除阈值跳变。
+                state.planarMode = std::abs(glm::dot(rayOpt->direction, state.dragAxis)) >= 0.15;
+                if (const auto v0 = intersectAxisPlane(*rayOpt, center, state.dragAxis))
+                {
+                    state.startPlaneVector = glm::normalize(*v0);
+                    state.hasPlaneReference = true;
+                }
+                const auto matrices = camera.matrices(extent);
+                const glm::dmat4 viewProjection = glm::dmat4(matrices.projection) * glm::dmat4(matrices.view);
+                state.startScreenTangent = computeRotateScreenTangent(center, state.dragAxis, rayOpt->direction,
+                                                                      state.startWorldLength, viewProjection, region);
+            }
+
+            return state;
+        }
+    }  // namespace
+
     GizmoDragState beginGizmoDrag(Scene::EntityId entity, GizmoMode mode, GizmoAxis axis,
                                   const Scene::Transform& startTransform, const Scene::Camera& camera,
                                   Render::FrameExtent extent, const App::ViewportRegion& region,
@@ -610,101 +796,27 @@ namespace Incubator::Editor
                                   const glm::dmat4& inverseParentWorld, GizmoSpace space,
                                   const glm::dquat& parentWorldRotation) noexcept
     {
-        const auto worldAxisOpt = worldAxisVector(axis);
-        const bool isRotateSpecial =
-            mode == GizmoMode::Rotate && (axis == GizmoAxis::View || axis == GizmoAxis::Trackball);
-        if (!entity.valid() || (!worldAxisOpt && !isRotateSpecial) || !isValidViewport(extent, region) ||
-            !std::isfinite(cursorPosition.x) || !std::isfinite(cursorPosition.y) || !std::isfinite(screenLength) ||
-            screenLength <= 0.0f)
+        return beginGizmoDragImpl(entity, mode, axis, startTransform, camera, extent, region, cursorPosition,
+                                  screenLength, worldOrigin, inverseParentWorld, space, parentWorldRotation, false);
+    }
+
+    GizmoDragState beginLocalLightGizmoDrag(const Scene::Scene& scene, size_t lightIndex, GizmoMode mode,
+                                            GizmoAxis axis, Render::FrameExtent extent,
+                                            const App::ViewportRegion& region, glm::vec2 cursorPosition,
+                                            float screenLength) noexcept
+    {
+        const auto& lights = scene.lighting().localLights;
+        if (lightIndex >= lights.size())
             return {};
-
-        const glm::vec3 originWorld = worldOrigin.value_or(startTransform.position());
-        const auto worldLengthOpt =
-            computeGizmoWorldLength(originWorld, camera, extent, region, screenLength);
-        if (!worldLengthOpt)
-            return {};
-
-        const auto rayOpt = unclippedViewportRay(camera, extent, region, cursorPosition);
-        if (!rayOpt)
-            return {};
-
-        const double parentRotLenSq = glm::dot(parentWorldRotation, parentWorldRotation);
-        if (!std::isfinite(parentRotLenSq) || parentRotLenSq <= 1e-12)
-            return {};
-        const glm::dquat qParent = glm::normalize(parentWorldRotation);
-        const glm::dquat qLocal0 = glm::normalize(glm::dquat(startTransform.rotation()));
-        const glm::dquat qWorld0 = glm::normalize(qParent * qLocal0);
-        const glm::dquat camRot = glm::normalize(glm::dquat(camera.rotation()));
-
-        GizmoDragState state;
-        state.active = true;
-        state.mode = mode;
-        state.space = space;
-        state.axis = axis;
-        state.entity = entity;
-        state.startTransform = startTransform;
-        state.lastTransform = startTransform;
-        state.startWorldLength = *worldLengthOpt;
-        state.screenLength = screenLength;
-        state.startCursor = glm::dvec2(cursorPosition);
-        state.startWorldOrigin = glm::dvec3(originWorld);
-        state.inverseParentWorld = inverseParentWorld;
-        state.parentWorldRotation = qParent;
-        state.startCameraRight = glm::normalize(camRot * glm::dvec3(1.0, 0.0, 0.0));
-        state.startCameraUp = glm::normalize(camRot * glm::dvec3(0.0, 1.0, 0.0));
-
-        const glm::dvec3 center = state.startWorldOrigin;
-        if (mode == GizmoMode::Translate)
-        {
-            state.dragAxis = space == GizmoSpace::Local ? glm::normalize(qWorld0 * (*worldAxisOpt)) : *worldAxisOpt;
-            if (const auto tOpt = closestAxisParam(*rayOpt, center, state.dragAxis))
-            {
-                state.startAxisParam = *tOpt;
-                state.hasAxisReference = true;
-            }
-        }
-        else if (mode == GizmoMode::Scale)
-        {
-            state.dragAxis = glm::normalize(qWorld0 * (*worldAxisOpt));
-            if (const auto tOpt = closestAxisParam(*rayOpt, center, state.dragAxis))
-            {
-                state.startAxisParam = *tOpt;
-                state.hasAxisReference = true;
-            }
-        }
-        else if (axis == GizmoAxis::Trackball)
-        {
-            state.planarMode = false;
-        }
-        else
-        {
-            if (axis == GizmoAxis::View)
-            {
-                const glm::dvec3 toCamera = glm::dvec3(camera.position()) - center;
-                const double len = glm::length(toCamera);
-                if (!std::isfinite(len) || len <= 1e-6)
-                    return {};
-                state.dragAxis = toCamera / len;
-            }
-            else
-            {
-                state.dragAxis =
-                    space == GizmoSpace::Local ? glm::normalize(qWorld0 * (*worldAxisOpt)) : *worldAxisOpt;
-            }
-            // 在起手帧一次性锁定平面交点或屏幕切线分支，拖拽途中不再切换以消除阈值跳变。
-            state.planarMode = std::abs(glm::dot(rayOpt->direction, state.dragAxis)) >= 0.15;
-            if (const auto v0 = intersectAxisPlane(*rayOpt, center, state.dragAxis))
-            {
-                state.startPlaneVector = glm::normalize(*v0);
-                state.hasPlaneReference = true;
-            }
-            const auto matrices = camera.matrices(extent);
-            const glm::dmat4 viewProjection = glm::dmat4(matrices.projection) * glm::dmat4(matrices.view);
-            state.startScreenTangent = computeRotateScreenTangent(center, state.dragAxis, rayOpt->direction,
-                                                                  state.startWorldLength, viewProjection, region);
-        }
-
-        return state;
+        const auto& light = lights[lightIndex];
+        const GizmoMode effectiveMode =
+            (light.type == Render::LocalLightType::Spot && mode == GizmoMode::Rotate) ? GizmoMode::Rotate
+                                                                                      : GizmoMode::Translate;
+        const GizmoSpace effectiveSpace = effectiveMode == GizmoMode::Rotate ? GizmoSpace::Local : GizmoSpace::World;
+        const Scene::Transform startTransform(light.position, localLightOrientation(light));
+        return beginGizmoDragImpl(Scene::EntityId{}, effectiveMode, axis, startTransform, scene.camera(), extent,
+                                  region, cursorPosition, screenLength, light.position, glm::dmat4(1.0),
+                                  effectiveSpace, glm::dquat(1.0, 0.0, 0.0, 0.0), true);
     }
 
     GizmoDragState beginSelectionGizmoDrag(const Scene::Scene& scene, std::span<const Scene::EntityId> selection,

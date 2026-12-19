@@ -18,8 +18,11 @@ namespace Incubator::Editor
         if (id != operations_.selected() || selectedEntities().size() > 1)
         {
             gizmoDrag_ = {};
+            lightGizmoDragging_ = false;
+            lightGizmoIndex_ = 0;
             hoveredGizmoAxis_ = GizmoAxis::None;
         }
+        selectedLocalLight_.reset();
         operations_.select(id);
         outlinerAnchor_ = {};
         marqueeDrag_.reset();
@@ -27,8 +30,9 @@ namespace Incubator::Editor
 
     void EditorController::select(Scene::Scene& scene, std::array<float, 4>& clearColor, Scene::EntityId id)
     {
-        if (id != operations_.selected() || selectedEntities().size() > 1)
+        if (id != operations_.selected() || selectedEntities().size() > 1 || lightGizmoDragging_)
             cancelGizmoDrag(scene, clearColor);
+        selectedLocalLight_.reset();
         operations_.select(id);
         outlinerAnchor_ = {};
         marqueeDrag_.reset();
@@ -44,6 +48,7 @@ namespace Incubator::Editor
     {
         cancelGizmoDrag(scene, clearColor);
         commitPanelTransactions(scene, clearColor);
+        selectedLocalLight_.reset();
         marqueeDrag_.reset();
         if (shift)
         {
@@ -70,17 +75,68 @@ namespace Incubator::Editor
         outlinerAnchor_ = selected();
     }
 
+    void EditorController::selectLocalLight(const Scene::Scene& scene, std::optional<size_t> index)
+    {
+        if (index && *index >= scene.lighting().localLights.size())
+            index.reset();
+        if (!index)
+        {
+            if (selectedLocalLight_)
+            {
+                gizmoDrag_ = {};
+                lightGizmoDragging_ = false;
+                lightGizmoIndex_ = 0;
+                hoveredGizmoAxis_ = GizmoAxis::None;
+            }
+            selectedLocalLight_.reset();
+            return;
+        }
+        if (selectedLocalLight_ != index || lightGizmoDragging_)
+        {
+            gizmoDrag_ = {};
+            lightGizmoDragging_ = false;
+            lightGizmoIndex_ = 0;
+            hoveredGizmoAxis_ = GizmoAxis::None;
+        }
+        operations_.clearSelection();
+        outlinerAnchor_ = {};
+        marqueeDrag_.reset();
+        selectedLocalLight_ = index;
+    }
+
+    void EditorController::selectLocalLight(EditorApp& app, std::optional<size_t> index)
+    {
+        cancelGizmoDrag(app.scene(), app.clearColor());
+        commitPanelTransactions(app);
+        selectLocalLight(app.scene(), index);
+    }
+
+    void EditorController::pruneSelectedLocalLight(const Scene::Scene& scene) noexcept
+    {
+        if (selectedLocalLight_ && *selectedLocalLight_ >= scene.lighting().localLights.size())
+        {
+            selectedLocalLight_.reset();
+            if (lightGizmoDragging_)
+            {
+                lightGizmoDragging_ = false;
+                lightGizmoIndex_ = 0;
+                gizmoDrag_ = {};
+                hoveredGizmoAxis_ = GizmoAxis::None;
+            }
+        }
+    }
+
     void EditorController::setGizmoMode(GizmoMode mode) noexcept
     {
         // 拖拽进行中锁定模式，避免在单次几何求解过程中切换分支或坐标轴定义。
-        if (gizmoDrag_.active)
+        if (gizmoDrag_.active || lightGizmoDragging_)
             return;
         gizmoMode_ = mode;
     }
 
     void EditorController::setGizmoSpace(GizmoSpace space) noexcept
     {
-        if (gizmoDrag_.active)
+        if (gizmoDrag_.active || lightGizmoDragging_)
             return;
         gizmoSpace_ = space;
     }
@@ -107,8 +163,10 @@ namespace Incubator::Editor
         hoveredOrientationAxis_.reset();
         rightClickPending_ = false;
         rightClickDragged_ = false;
-        const bool wasGizmoDragging = gizmoDrag_.active;
+        const bool wasGizmoDragging = gizmoDrag_.active || lightGizmoDragging_;
         gizmoDrag_ = {};
+        lightGizmoDragging_ = false;
+        lightGizmoIndex_ = 0;
         hoveredGizmoAxis_ = GizmoAxis::None;
         extent_ = {0, 0};
         if (windowUnavailable)
@@ -226,6 +284,7 @@ namespace Incubator::Editor
                                  const App::UiInput& uiInput, float dragThreshold, float dpiScale)
     {
         extent_ = extent;
+        pruneSelectedLocalLight(scene);
         const float scale = safeDpiScale(dpiScale);
         const float gizmoScreenLength = 90.0f * scale;
         const float gizmoPickTolerance = 8.0f * scale;
@@ -234,7 +293,7 @@ namespace Incubator::Editor
             orbit_.cancel();
             marqueeDrag_.reset();
             hoveredGizmoAxis_ = GizmoAxis::None;
-            if (gizmoDrag_.active)
+            if (gizmoDrag_.active || lightGizmoDragging_)
                 cancelGizmoDrag(scene, clearColor);
             return;
         }
@@ -248,7 +307,7 @@ namespace Incubator::Editor
 
         // 区分独立的右键单击（弹出视口上下文菜单）与右键拖拽（旋转轨道相机）或组合键手势。
         if (uiInput.rotate.pressed && !uiInput.captureMouse && !uiInput.select.down && !uiInput.pan.down &&
-            !marqueeDrag_ && !gizmoDrag_.active)
+            !marqueeDrag_ && !gizmoDrag_.active && !lightGizmoDragging_)
         {
             rightClickPending_ = true;
             rightClickDragged_ = false;
@@ -256,7 +315,8 @@ namespace Incubator::Editor
         }
         if (rightClickPending_)
         {
-            if (uiInput.select.down || uiInput.pan.down || gizmoDrag_.active || uiInput.captureMouse)
+            if (uiInput.select.down || uiInput.pan.down || gizmoDrag_.active || lightGizmoDragging_ ||
+                uiInput.captureMouse)
             {
                 rightClickPending_ = false;
                 rightClickDragged_ = false;
@@ -280,7 +340,10 @@ namespace Incubator::Editor
                         {
                             hitEntity = hit->id;
                             if (!operations_.isSelected(hitEntity))
+                            {
+                                selectedLocalLight_.reset();
                                 operations_.select(hitEntity);
+                            }
                         }
                     }
                     viewportContextRequest_ = ViewportContextRequest{cursorScreenPos, hitEntity};
@@ -320,13 +383,61 @@ namespace Incubator::Editor
             return;
         }
         if (compassLayout && uiInput.select.pressed && !uiInput.captureMouse && !cameraGesture && !gizmoDrag_.active &&
-            isInsideOrientationGizmo(*compassLayout, cursorScreenPos))
+            !lightGizmoDragging_ && isInsideOrientationGizmo(*compassLayout, cursorScreenPos))
         {
             orientationGizmoActive_ = true;
             orientationGizmoDragging_ = false;
             orientationGizmoStartCursor_ = cursorScreenPos;
             orientationGizmoStartAxis_ = hitTestOrientationGizmo(*compassLayout, cursorScreenPos);
             marqueeDrag_.reset();
+            return;
+        }
+
+        if (lightGizmoDragging_)
+        {
+            if (!lightGizmoEnabled_ || !selectedLocalLight_ || *selectedLocalLight_ != lightGizmoIndex_ ||
+                lightGizmoIndex_ >= scene.lighting().localLights.size())
+            {
+                cancelLightGizmoDrag(scene, clearColor);
+                return;
+            }
+            hoveredGizmoAxis_ = gizmoDrag_.axis;
+            if (uiInput.select.down || uiInput.select.released)
+            {
+                const auto updated = updateGizmoDrag(gizmoDrag_, camera, extent, region, cursorScreenPos,
+                                                     snapSettings_, uiInput.keyCtrl);
+                auto lighting = scene.lighting();
+                auto& light = lighting.localLights[lightGizmoIndex_];
+                if (gizmoDrag_.mode == GizmoMode::Translate)
+                {
+                    light.position = updated.position();
+                }
+                else if (gizmoDrag_.mode == GizmoMode::Rotate && light.type == Render::LocalLightType::Spot)
+                {
+                    const glm::vec3 rawDir = updated.rotation() * glm::vec3(0.0f, 0.0f, -1.0f);
+                    const float lenSq = glm::dot(rawDir, rawDir);
+                    if (std::isfinite(lenSq) && lenSq > 1e-8f)
+                        light.direction = glm::normalize(rawDir);
+                }
+                operations_.setLighting(scene, clearColor, std::move(lighting));
+            }
+            if (uiInput.select.released || !uiInput.select.down)
+            {
+                lightGizmoDragging_ = false;
+                lightGizmoIndex_ = 0;
+                gizmoDrag_ = {};
+                commitPanelTransactions(scene, clearColor);
+                if (!cameraGesture && !uiInput.captureMouse && lightGizmoEnabled_ && selectedLocalLight_)
+                {
+                    const auto gizmo = projectLocalLightGizmo(scene, *selectedLocalLight_, gizmoMode_, extent, region,
+                                                              gizmoScreenLength);
+                    hoveredGizmoAxis_ = pickGizmoAxis(cursorScreenPos, gizmo, gizmoPickTolerance);
+                }
+                else
+                {
+                    hoveredGizmoAxis_ = GizmoAxis::None;
+                }
+            }
             return;
         }
 
@@ -374,12 +485,17 @@ namespace Incubator::Editor
             return;
         }
 
+        const bool activeLightGizmo = lightGizmoEnabled_ && selectedLocalLight_.has_value() &&
+                                      *selectedLocalLight_ < scene.lighting().localLights.size();
         if (!cameraGesture && !uiInput.captureMouse &&
             (!marqueeDrag_ || !marqueeDrag_->active))
         {
             const auto gizmo =
-                projectGizmo(scene, selectedEntities(), selected(), gizmoMode_, extent, region, gizmoScreenLength,
-                             gizmoSpace_);
+                activeLightGizmo
+                    ? projectLocalLightGizmo(scene, *selectedLocalLight_, gizmoMode_, extent, region,
+                                             gizmoScreenLength)
+                    : projectGizmo(scene, selectedEntities(), selected(), gizmoMode_, extent, region,
+                                   gizmoScreenLength, gizmoSpace_);
             hoveredGizmoAxis_ = pickGizmoAxis(cursorScreenPos, gizmo, gizmoPickTolerance);
         }
         else
@@ -392,15 +508,42 @@ namespace Incubator::Editor
             marqueeDrag_.reset();
             if (hoveredGizmoAxis_ != GizmoAxis::None)
             {
-                auto drag = beginSelectionGizmoDrag(scene, selectedEntities(), selected(), gizmoMode_,
-                                                    hoveredGizmoAxis_, extent, region, cursorScreenPos, gizmoSpace_,
-                                                    gizmoScreenLength);
-                if (drag.active)
+                if (activeLightGizmo)
+                {
+                    auto drag = beginLocalLightGizmoDrag(scene, *selectedLocalLight_, gizmoMode_, hoveredGizmoAxis_,
+                                                         extent, region, cursorScreenPos, gizmoScreenLength);
+                    if (drag.active && beginPanelTransaction(scene, clearColor, PanelTransactionKind::Lighting))
+                    {
+                        lightGizmoDragging_ = true;
+                        lightGizmoIndex_ = *selectedLocalLight_;
+                        gizmoDrag_ = std::move(drag);
+                        return;
+                    }
+                }
+                else
+                {
+                    auto drag = beginSelectionGizmoDrag(scene, selectedEntities(), selected(), gizmoMode_,
+                                                        hoveredGizmoAxis_, extent, region, cursorScreenPos,
+                                                        gizmoSpace_, gizmoScreenLength);
+                    if (drag.active)
+                    {
+                        commitPanelTransactions(scene, clearColor);
+                        operations_.beginTransaction(scene, clearColor);
+                        gizmoDrag_ = std::move(drag);
+                    }
+                }
+            }
+            else if (lightGizmoEnabled_)
+            {
+                if (const auto hitLight =
+                        pickLocalLightMarker(scene, extent, region, cursorScreenPos, 12.0f * scale))
                 {
                     commitPanelTransactions(scene, clearColor);
-                    operations_.beginTransaction(scene, clearColor);
-                    gizmoDrag_ = std::move(drag);
+                    selectLocalLight(scene, *hitLight);
+                    return;
                 }
+                const glm::vec2 cursor(uiInput.position.x, uiInput.position.y);
+                marqueeDrag_ = MarqueeDragState{cursor, cursor, false, uiInput.keyShift, uiInput.keyCtrl};
             }
             else
             {
@@ -493,6 +636,7 @@ namespace Incubator::Editor
     {
         if (hits.empty() && (drag.toggle || drag.additive))
             return;
+        selectedLocalLight_.reset();
         outlinerAnchor_ = {};
         if (drag.toggle)
         {
@@ -632,6 +776,11 @@ namespace Incubator::Editor
             shortcutSuspended_ = true;
             return;
         }
+        if (state.escapePressed && lightGizmoDragging_)
+        {
+            cancelLightGizmoDrag(scene, clearColor);
+            return;
+        }
         if (shortcutSuspended_)
         {
             if (state.inputQueueEmpty && !state.wDown && !state.eDown && !state.rDown && !state.xDown &&
@@ -641,7 +790,8 @@ namespace Incubator::Editor
             return;
         }
         if (state.wantTextInput || fileAction_ != FileAction::None || pendingAction_ != PendingAction::None ||
-            state.popupOpen || operations_.inTransaction() || orbit_.dragging() || gizmoDrag_.active)
+            state.popupOpen || operations_.inTransaction() || orbit_.dragging() || gizmoDrag_.active ||
+            lightGizmoDragging_)
             return;
         if (state.keySuper)
             return;
@@ -699,8 +849,13 @@ namespace Incubator::Editor
             overlay.marqueeRect = marqueeRect(region);
 
         const float scale = safeDpiScale(dpiScale);
-        const auto gizmo = projectGizmo(scene, selectedEntities(), selected(), gizmoMode_, extent, region,
-                                        90.0f * scale, gizmoSpace_);
+        const bool showLightGizmo = lightGizmoEnabled_ && selectedLocalLight_.has_value() &&
+                                    *selectedLocalLight_ < scene.lighting().localLights.size();
+        const auto gizmo =
+            showLightGizmo
+                ? projectLocalLightGizmo(scene, *selectedLocalLight_, gizmoMode_, extent, region, 90.0f * scale)
+                : projectGizmo(scene, selectedEntities(), selected(), gizmoMode_, extent, region, 90.0f * scale,
+                               gizmoSpace_);
         if (gizmo.segments.empty())
             return overlay;
 
@@ -759,10 +914,27 @@ namespace Incubator::Editor
 
     void EditorController::cancelGizmoDrag(Scene::Scene& scene, std::array<float, 4>& clearColor)
     {
+        if (lightGizmoDragging_)
+        {
+            cancelLightGizmoDrag(scene, clearColor);
+            return;
+        }
         hoveredGizmoAxis_ = GizmoAxis::None;
         if (!gizmoDrag_.active)
             return;
         gizmoDrag_ = {};
+        operations_.cancelTransaction(scene, clearColor);
+    }
+
+    void EditorController::cancelLightGizmoDrag(Scene::Scene& scene, std::array<float, 4>& clearColor)
+    {
+        hoveredGizmoAxis_ = GizmoAxis::None;
+        if (!lightGizmoDragging_)
+            return;
+        lightGizmoDragging_ = false;
+        lightGizmoIndex_ = 0;
+        gizmoDrag_ = {};
+        activePanelTransaction_ = PanelTransactionKind::None;
         operations_.cancelTransaction(scene, clearColor);
     }
 

@@ -7,6 +7,7 @@
 #include <vector>
 
 #include "runtime/render/frame_input.h"
+#include "runtime/render/lighting.h"
 #include "runtime/scene/entity.h"
 #include "runtime/scene/transform.h"
 #include "app/editor/viewport/selection_overlay.h"
@@ -208,4 +209,23 @@ namespace Incubator::Editor
     /// @brief 把多选 Gizmo 的质心求解结果换算为各有效实体的局部变换。
     std::vector<std::pair<Scene::EntityId, Scene::Transform>> groupGizmoTransforms(
         const GizmoDragState& state, const Scene::Transform& pivotTransform);
+
+    /// @brief 根据局部光源方向构造使局部 `-Z` 指向 `light.direction` 的单位四元数。
+    glm::quat localLightOrientation(const Render::LocalLight& light) noexcept;
+
+    /// @brief 在屏幕逻辑坐标空间按容差与深度优先拾取局部光源标记。
+    std::optional<size_t> pickLocalLightMarker(const Scene::Scene& scene, Render::FrameExtent extent,
+                                               const App::ViewportRegion& region, glm::vec2 cursorPosition,
+                                               float tolerance = 12.0f) noexcept;
+
+    /// @brief 投影指定局部光源的 Gizmo（Point 仅支持 Translate；Spot 支持 Translate 与 Rotate）。
+    ProjectedGizmo projectLocalLightGizmo(const Scene::Scene& scene, size_t lightIndex, GizmoMode mode,
+                                          Render::FrameExtent extent, const App::ViewportRegion& region,
+                                          float screenLength = 90.0f);
+
+    /// @brief 初始化指定局部光源的 Gizmo 拖拽状态（Point 回退 Translate/World；Spot 支持 Rotate/Local）。
+    GizmoDragState beginLocalLightGizmoDrag(const Scene::Scene& scene, size_t lightIndex, GizmoMode mode,
+                                            GizmoAxis axis, Render::FrameExtent extent,
+                                            const App::ViewportRegion& region, glm::vec2 cursorPosition,
+                                            float screenLength = 90.0f) noexcept;
 }  // namespace Incubator::Editor

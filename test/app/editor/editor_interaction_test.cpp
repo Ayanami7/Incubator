@@ -1039,4 +1039,224 @@ f 1 4 5 6
         EXPECT_TRUE(done);
         cleanValidation();
     }
+
+    TEST_F(EditorInteractionTest, LocalLightViewportPickDragUndoRedoAndCancel)
+    {
+        const fs::path projectRoot = sandbox_ / "light_gizmo_proj";
+        fs::create_directories(projectRoot / "assets");
+        fs::create_directories(projectRoot / "scenes");
+        {
+            auto io = FileIO::createPlatformFileIO();
+            Scene::Scene initial;
+            initial.setCamera(Scene::Camera({0.0f, 0.0f, 8.0f}));
+            Render::Lighting lighting;
+            Render::LocalLight point;
+            point.type = Render::LocalLightType::Point;
+            point.position = {-6.0f, 0.0f, 0.0f};
+            Render::LocalLight spot;
+            spot.type = Render::LocalLightType::Spot;
+            spot.position = {6.0f, 0.0f, 0.0f};
+            spot.direction = {0.0f, -1.0f, 0.0f};
+            lighting.localLights = {point, spot};
+            initial.setLighting(lighting);
+            const std::array<float, 4> clearColor{0.1f, 0.1f, 0.1f, 1.0f};
+            Scene::writeScene(*io, Utils::Utf8::toUtf8String(projectRoot / "scenes/main.json"),
+                              Scene::captureScene(initial, clearColor));
+        }
+
+        auto cfg = options(false, 1280, 720);
+        cfg.engineAssetRoot = Utils::Utf8::toUtf8String(sandbox_ / "assets");
+        cfg.projectAssetRoot = Utils::Utf8::toUtf8String(projectRoot / "assets");
+
+        Editor::EditorApp session(cfg, userConfigDir());
+        Editor::EditorView editor;
+        int frame = 0;
+        bool done = false;
+        session.run({[&](auto& app) {
+                         Editor::EditorLaunchConfig initCfg;
+                         initCfg.projectRoot = projectRoot;
+                         initCfg.startupScene = Utils::Utf8::toUtf8String(projectRoot / "scenes/main.json");
+                         editor.initialize(app, initCfg);
+                         editor.debugOptions().showLightGizmos = true;
+                     },
+                     [&](auto& app, const auto&) {
+                         if (++frame > 30)
+                         {
+                             ADD_FAILURE() << "局部光源视口操控交互测试超时";
+                             app.requestExit();
+                             return;
+                         }
+                         const auto region = app.viewportRegion();
+                         const Render::FrameExtent extent = app.sceneExtent();
+                         if (!extent.width || !extent.height || region.size.x <= 1.0)
+                             return;
+
+                         if (frame == 3)
+                         {
+                             const float scale = app.window().getContentScale();
+                             const auto vp = glm::dmat4(app.scene().camera().matrices(extent).projection) *
+                                             glm::dmat4(app.scene().camera().matrices(extent).view);
+                             const auto projectLocal = [&](const glm::vec3& world) -> glm::vec2 {
+                                 const glm::dvec4 clip = vp * glm::dvec4(world, 1.0);
+                                 return {static_cast<float>((clip.x / clip.w + 1.0) * 0.5 * region.size.x),
+                                         static_cast<float>((clip.y / clip.w + 1.0) * 0.5 * region.size.y)};
+                             };
+
+                             // 1. 视口点击点光源图标选中。
+                             const glm::vec3 startPointPos = app.scene().lighting().localLights[0].position;
+                             const glm::vec2 pointLocal = projectLocal(startPointPos);
+                             App::UiInput down{};
+                             down.position = {pointLocal.x, pointLocal.y};
+                             down.select.down = true;
+                             down.select.pressed = true;
+                             editor.controller().input(app, extent, down);
+
+                             App::UiInput up = down;
+                             up.select.down = false;
+                             up.select.pressed = false;
+                             up.select.released = true;
+                             editor.controller().input(app, extent, up);
+                             ASSERT_EQ(editor.controller().selectedLocalLight(), 0u);
+                             EXPECT_FALSE(editor.controller().selected().valid());
+
+                             // 2. 沿 X 轴拖拽点光源，松键后折叠为单步 Undo/Redo。
+                             editor.controller().setGizmoMode(Editor::GizmoMode::Translate);
+                             const auto pointGizmo = Editor::projectLocalLightGizmo(
+                                 app.scene(), 0u, Editor::GizmoMode::Translate, extent, region, 90.0f * scale);
+                             ASSERT_TRUE(pointGizmo.visible);
+                             glm::vec2 xStart{};
+                             glm::vec2 xTip{};
+                             for (const auto& seg : pointGizmo.segments)
+                             {
+                                 if (seg.axis == Editor::GizmoAxis::X)
+                                 {
+                                     xStart = seg.segment.start;
+                                     xTip = seg.segment.end;
+                                     break;
+                                 }
+                             }
+                             const glm::vec2 dragStart = (xStart + xTip) * 0.5f;
+                             const glm::vec2 dragEnd = dragStart + glm::vec2(50.0f * scale, 0.0f);
+
+                             App::UiInput gDown{};
+                             gDown.position = {dragStart.x - region.origin.x, dragStart.y - region.origin.y};
+                             gDown.select.down = true;
+                             gDown.select.pressed = true;
+                             editor.controller().input(app, extent, gDown);
+                             ASSERT_TRUE(editor.controller().lightGizmoDragging());
+
+                             App::UiInput gMove = gDown;
+                             gMove.select.pressed = false;
+                             gMove.position = {dragEnd.x - region.origin.x, dragEnd.y - region.origin.y};
+                             editor.controller().input(app, extent, gMove);
+
+                             App::UiInput gUp = gMove;
+                             gUp.select.down = false;
+                             gUp.select.released = true;
+                             editor.controller().input(app, extent, gUp);
+                             EXPECT_FALSE(editor.controller().lightGizmoDragging());
+
+                             const glm::vec3 movedPos = app.scene().lighting().localLights[0].position;
+                             EXPECT_GT(movedPos.x, startPointPos.x + 0.1f);
+                             EXPECT_NEAR(movedPos.y, startPointPos.y, 1e-3f);
+                             EXPECT_NEAR(movedPos.z, startPointPos.z, 1e-3f);
+
+                             ASSERT_TRUE(editor.controller().undo(app));
+                             EXPECT_NEAR(app.scene().lighting().localLights[0].position.x, startPointPos.x, 1e-4f);
+                             ASSERT_TRUE(editor.controller().redo(app));
+                             EXPECT_NEAR(app.scene().lighting().localLights[0].position.x, movedPos.x, 1e-4f);
+
+                             // 3. 选中聚光灯并切换 Rotate，拖拽后方向归一化并支持单步 Undo/Redo。
+                             const glm::vec3 startSpotDir = app.scene().lighting().localLights[1].direction;
+                             const glm::vec2 spotLocal = projectLocal(app.scene().lighting().localLights[1].position);
+                             App::UiInput sDown{};
+                             sDown.position = {spotLocal.x, spotLocal.y};
+                             sDown.select.down = true;
+                             sDown.select.pressed = true;
+                             editor.controller().input(app, extent, sDown);
+                             App::UiInput sUp = sDown;
+                             sUp.select.down = false;
+                             sUp.select.pressed = false;
+                             sUp.select.released = true;
+                             editor.controller().input(app, extent, sUp);
+                             ASSERT_EQ(editor.controller().selectedLocalLight(), 1u);
+
+                             editor.controller().setGizmoMode(Editor::GizmoMode::Rotate);
+                             const auto spotGizmo = Editor::projectLocalLightGizmo(
+                                 app.scene(), 1u, Editor::GizmoMode::Rotate, extent, region, 90.0f * scale);
+                             ASSERT_TRUE(spotGizmo.visible);
+                             const glm::vec2 rStart =
+                                 spotGizmo.screenOrigin + glm::vec2(25.0f * scale, -10.0f * scale);
+                             const glm::vec2 rEnd = rStart + glm::vec2(45.0f * scale, 20.0f * scale);
+
+                             App::UiInput rgDown{};
+                             rgDown.position = {rStart.x - region.origin.x, rStart.y - region.origin.y};
+                             rgDown.select.down = true;
+                             rgDown.select.pressed = true;
+                             editor.controller().input(app, extent, rgDown);
+                             ASSERT_TRUE(editor.controller().lightGizmoDragging());
+
+                             App::UiInput rgMove = rgDown;
+                             rgMove.select.pressed = false;
+                             rgMove.position = {rEnd.x - region.origin.x, rEnd.y - region.origin.y};
+                             editor.controller().input(app, extent, rgMove);
+
+                             App::UiInput rgUp = rgMove;
+                             rgUp.select.down = false;
+                             rgUp.select.released = true;
+                             editor.controller().input(app, extent, rgUp);
+
+                             const glm::vec3 movedDir = app.scene().lighting().localLights[1].direction;
+                             EXPECT_NEAR(glm::length(movedDir), 1.0f, 1e-4f);
+                             EXPECT_GT(glm::distance(movedDir, startSpotDir), 0.1f);
+
+                             ASSERT_TRUE(editor.controller().undo(app));
+                             EXPECT_NEAR(glm::distance(app.scene().lighting().localLights[1].direction, startSpotDir),
+                                         0.0f, 1e-4f);
+                             ASSERT_TRUE(editor.controller().redo(app));
+                             EXPECT_NEAR(glm::distance(app.scene().lighting().localLights[1].direction, movedDir), 0.0f,
+                                         1e-4f);
+
+                             // 4. 拖拽期间失焦（cancelInteraction）自动回滚至起点。
+                             const glm::vec3 beforeCancelDir = app.scene().lighting().localLights[1].direction;
+                             editor.controller().input(app, extent, rgDown);
+                             ASSERT_TRUE(editor.controller().lightGizmoDragging());
+                             editor.controller().input(app, extent, rgMove);
+                             EXPECT_GT(
+                                 glm::distance(app.scene().lighting().localLights[1].direction, beforeCancelDir), 0.1f);
+                             editor.controller().cancelInteraction(app);
+                             EXPECT_FALSE(editor.controller().lightGizmoDragging());
+                             EXPECT_NEAR(
+                                 glm::distance(app.scene().lighting().localLights[1].direction, beforeCancelDir), 0.0f,
+                                 1e-4f);
+
+                             // 5. 拖拽期间按 Esc 自动回滚至起点且不产生脏历史。
+                             const uint64_t revBeforeEsc = editor.controller().operations().currentRevision();
+                             editor.controller().input(app, extent, rgDown);
+                             ASSERT_TRUE(editor.controller().lightGizmoDragging());
+                             editor.controller().input(app, extent, rgMove);
+                             EXPECT_GT(
+                                 glm::distance(app.scene().lighting().localLights[1].direction, beforeCancelDir), 0.1f);
+                             Editor::ShortcutInput esc{};
+                             esc.focused = true;
+                             esc.escapePressed = true;
+                             editor.controller().handleShortcuts(app, esc);
+                             EXPECT_FALSE(editor.controller().lightGizmoDragging());
+                             EXPECT_NEAR(
+                                 glm::distance(app.scene().lighting().localLights[1].direction, beforeCancelDir), 0.0f,
+                                 1e-4f);
+                             EXPECT_EQ(editor.controller().operations().currentRevision(), revBeforeEsc);
+
+                             done = true;
+                             app.requestExit();
+                         }
+                     },
+                     [&](auto& app) { editor.ui(app); },
+                     [&](auto& app) { editor.controller().cancelInteraction(app); },
+                     [&](auto& app, auto extent, const auto& input) { editor.input(app, extent, input); },
+                     [&](auto& app) { editor.layout(app); },
+                     [&](auto& app) { editor.controller().requestClose(app); }});
+        EXPECT_TRUE(done);
+        cleanValidation();
+    }
 }  // namespace

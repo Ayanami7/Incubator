@@ -31,8 +31,9 @@ namespace Incubator::Editor
                                                            const ViewportDebugOptions& options,
                                                            const std::optional<Render::ShadowFrame>& shadow = {});
 
-    /// @brief 构建 3D 调试线段，并为选中集合中的可见模型实体绘制包围盒。
+    /// @brief 构建 3D 调试线段，并为选中集合中的可见模型实体及可选局部光源绘制高亮辅助线。
     std::vector<Render::DebugLine> buildViewportDebugLinesForSelection(
         const Scene::Scene& scene, std::span<const Scene::EntityId> selectedEntities, const ViewportDebugOptions& options,
-        const std::optional<Render::ShadowFrame>& shadow = {});
+        const std::optional<Render::ShadowFrame>& shadow = {},
+        std::optional<size_t> selectedLocalLight = std::nullopt);
 }  // namespace Incubator::Editor

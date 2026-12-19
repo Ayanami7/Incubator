@@ -93,7 +93,7 @@ namespace Incubator::Editor
 
     std::vector<Render::DebugLine> buildViewportDebugLinesForSelection(
         const Scene::Scene& scene, std::span<const Scene::EntityId> selectedEntities, const ViewportDebugOptions& options,
-        const std::optional<Render::ShadowFrame>& shadow)
+        const std::optional<Render::ShadowFrame>& shadow, std::optional<size_t> selectedLocalLight)
     {
         std::vector<Render::DebugLine> lines;
         if (options.showGrid)
@@ -155,11 +155,14 @@ namespace Incubator::Editor
 
             constexpr int CIRCLE_SEGMENTS = 12;
             constexpr int SPOT_RING_SEGMENTS = 16;
-            for (const auto& light : lighting.localLights)
+            for (size_t lightIndex = 0; lightIndex < lighting.localLights.size(); ++lightIndex)
             {
-                const glm::vec3 color = light.enabled ? glm::clamp(light.color, glm::vec3(0.0f), glm::vec3(0.90f))
-                                                      : glm::vec3(0.42f, 0.42f, 0.45f);
-                const float alpha = light.enabled ? 0.88f : 0.45f;
+                const auto& light = lighting.localLights[lightIndex];
+                const bool isSelectedLight = selectedLocalLight.has_value() && *selectedLocalLight == lightIndex;
+                const glm::vec3 baseColor = light.enabled ? glm::clamp(light.color, glm::vec3(0.0f), glm::vec3(0.90f))
+                                                          : glm::vec3(0.42f, 0.42f, 0.45f);
+                const glm::vec3 color = isSelectedLight ? glm::vec3(1.0f, 0.94f, 0.35f) : baseColor;
+                const float alpha = isSelectedLight ? 1.0f : (light.enabled ? 0.88f : 0.45f);
                 if (light.type == Render::LocalLightType::Point)
                 {
                     constexpr float MARKER_RADIUS = 0.35f;

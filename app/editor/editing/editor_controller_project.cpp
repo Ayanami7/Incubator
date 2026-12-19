@@ -409,6 +409,7 @@ namespace Incubator::Editor
         assetError_.clear();
         sceneFiles_.clear();
         outlinerAnchor_ = {};
+        selectedLocalLight_.reset();
         marqueeDrag_.reset();
         discardedOpenRevision_.reset();
         resetCamera(app.scene());
