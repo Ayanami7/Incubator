@@ -38,6 +38,16 @@ namespace Incubator::Editor
             ImGui::OpenPopup("Object actions");
         if (ImGui::BeginPopup("Object actions"))
         {
+            if (ImGui::BeginMenu("Create Primitive"))
+            {
+                for (const auto& spec : builtinPrimitives())
+                {
+                    if (ImGui::MenuItem(spec.displayName.data()))
+                        controller_.createPrimitive(app, spec.kind);
+                }
+                ImGui::EndMenu();
+            }
+            ImGui::Separator();
             const auto selectedId = controller_.selected();
             const auto* selectedEntity = controller_.selectedEntities().size() == 1 ? app.scene().find(selectedId)
                                                                                    : nullptr;
@@ -147,7 +157,8 @@ namespace Incubator::Editor
             visibleRows.reserve(entities.size());
             Scene::EntityId clicked;
             Scene::EntityId contextEntity;
-            enum class Action { None, Rename, Duplicate, Focus, ToggleVisibility, Unparent, Delete };
+            std::optional<PrimitiveKind> pendingPrimitive;
+            enum class Action { None, Rename, Duplicate, Focus, SnapToGround, ToggleVisibility, Unparent, Delete };
             Action action = Action::None;
             auto* drawList = ImGui::GetWindowDrawList();
             const auto renderNode = [&](auto& self, size_t index, int depth) -> void {
@@ -227,8 +238,18 @@ namespace Incubator::Editor
                     item("Rename", Action::Rename);
                     item("Duplicate", Action::Duplicate);
                     item("Focus Camera", Action::Focus, entity.visible);
+                    item("Snap to Ground", Action::SnapToGround);
                     item("Toggle Visibility", Action::ToggleVisibility);
                     item("Unparent", Action::Unparent, entity.parent.valid());
+                    if (ImGui::BeginMenu("Create Primitive"))
+                    {
+                        for (const auto& spec : builtinPrimitives())
+                        {
+                            if (ImGui::MenuItem(spec.displayName.data()))
+                                pendingPrimitive = spec.kind;
+                        }
+                        ImGui::EndMenu();
+                    }
                     ImGui::Separator();
                     item("Delete", Action::Delete);
                     ImGui::EndPopup();
@@ -275,6 +296,11 @@ namespace Incubator::Editor
                     controller_.select(app, contextEntity);
                     controller_.focusSelected(app, controller_.lastExtent());
                     break;
+                case Action::SnapToGround:
+                    if (!controller_.operations().isSelected(contextEntity))
+                        controller_.select(app, contextEntity);
+                    controller_.snapSelectedToGround(app);
+                    break;
                 case Action::ToggleVisibility:
                     if (const auto* entity = app.scene().find(contextEntity))
                         controller_.setVisible(app, contextEntity, !entity->visible);
@@ -287,6 +313,8 @@ namespace Incubator::Editor
                     controller_.deleteSelected(app);
                     break;
             }
+            if (pendingPrimitive)
+                controller_.createPrimitive(app, *pendingPrimitive);
         }
         ImGui::End();
     }

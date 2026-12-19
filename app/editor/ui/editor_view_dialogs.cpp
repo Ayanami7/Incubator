@@ -78,9 +78,49 @@ namespace Incubator::Editor
             [this, &app] { controller_.duplicateSelected(app); }, selected);
         add("Edit", "Delete Selected", EditorIcons::DELETE, "Del",
             [this, &app] { controller_.deleteSelected(app); }, selected);
+        const auto canAlign = [this, &app] {
+            return filterTopLevelSelectedEntities(app.scene(), controller_.selectedEntities()).size() >= 2u;
+        };
+        const auto canDistribute = [this, &app] {
+            return filterTopLevelSelectedEntities(app.scene(), controller_.selectedEntities()).size() >= 3u;
+        };
+        add("Edit", "Snap to Ground", EditorIcons::SNAP, "End",
+            [this, &app] { controller_.snapSelectedToGround(app); },
+            [this, &app] { return !filterTopLevelSelectedEntities(app.scene(), controller_.selectedEntities()).empty(); });
+        add("Edit", "Align X Center", EditorIcons::MOVE, "",
+            [this, &app] { controller_.alignSelected(app, AlignAxis::X, AlignMode::Center); }, canAlign);
+        add("Edit", "Align Y Min", EditorIcons::MOVE, "",
+            [this, &app] { controller_.alignSelected(app, AlignAxis::Y, AlignMode::Min); }, canAlign);
+        add("Edit", "Align Z Center", EditorIcons::MOVE, "",
+            [this, &app] { controller_.alignSelected(app, AlignAxis::Z, AlignMode::Center); }, canAlign);
+        add("Edit", "Distribute Along X", EditorIcons::MOVE, "",
+            [this, &app] { controller_.distributeSelected(app, AlignAxis::X); }, canDistribute);
+        add("Edit", "Distribute Along Y", EditorIcons::MOVE, "",
+            [this, &app] { controller_.distributeSelected(app, AlignAxis::Y); }, canDistribute);
+        add("Edit", "Distribute Along Z", EditorIcons::MOVE, "",
+            [this, &app] { controller_.distributeSelected(app, AlignAxis::Z); }, canDistribute);
+        add("Create", "Create Cube", EditorIcons::BOX, "",
+            [this, &app] { controller_.createPrimitive(app, PrimitiveKind::Cube); });
+        add("Create", "Create Sphere", EditorIcons::BOX, "",
+            [this, &app] { controller_.createPrimitive(app, PrimitiveKind::Sphere); });
+        add("Create", "Create Plane", EditorIcons::BOX, "",
+            [this, &app] { controller_.createPrimitive(app, PrimitiveKind::Plane); });
+        add("Create", "Create Cylinder", EditorIcons::BOX, "",
+            [this, &app] { controller_.createPrimitive(app, PrimitiveKind::Cylinder); });
+        add("Create", "Create Torus", EditorIcons::BOX, "",
+            [this, &app] { controller_.createPrimitive(app, PrimitiveKind::Torus); });
         add("Viewport", "Focus Selected", EditorIcons::CAMERA, "F",
             [this, &app] { controller_.focusSelected(app, controller_.lastExtent()); },
             [this, &app] { return controller_.selectionFocusBounds(app.scene()).has_value(); });
+        add("Viewport", "Save Camera View...", EditorIcons::CAMERA, "Ctrl+1..9", [this] {
+            const auto emptySlot = controller_.cameraBookmarks().findFirstEmptySlot();
+            cameraBookmarkTargetSlot_ = emptySlot.value_or(0u);
+            const std::string suggested = "Camera " + std::to_string(cameraBookmarkTargetSlot_ + 1);
+            cameraBookmarkName_.fill('\0');
+            std::copy_n(suggested.begin(), std::min(suggested.size(), cameraBookmarkName_.size() - 1),
+                        cameraBookmarkName_.begin());
+            saveCameraBookmarkRequested_ = true;
+        });
         add("Viewport", "Toggle Wireframe", EditorIcons::BOX, "",
             [&app] { app.wireframeEnabled() = !app.wireframeEnabled(); },
             [&app] { return app.renderer().wireframeSupported(); });
@@ -487,6 +527,36 @@ namespace Incubator::Editor
             controller_.cancelNewProject();
         if (!open || !controller_.isNewProjectOpen())
             newProjectModalOpen_ = false;
+    }
+
+    void EditorView::saveCameraBookmarkDialog(EditorApp& app)
+    {
+        constexpr auto TITLE = "Save Camera View";
+        if (std::exchange(saveCameraBookmarkRequested_, false))
+            ImGui::OpenPopup(TITLE);
+        if (!ImGui::IsPopupOpen(TITLE) || !beginCenteredModal(TITLE, 22.0f))
+            return;
+        if (ImGui::IsWindowAppearing())
+            ImGui::SetKeyboardFocusHere();
+        ImGui::TextUnformatted("View name");
+        ImGui::SetNextItemWidth(-1);
+        const bool enter = ImGui::InputText("##camera-bookmark-name", cameraBookmarkName_.data(),
+                                            cameraBookmarkName_.size(), ImGuiInputTextFlags_EnterReturnsTrue);
+        int slotDisplay = static_cast<int>(cameraBookmarkTargetSlot_) + 1;
+        if (ImGui::SliderInt("Slot", &slotDisplay, 1, static_cast<int>(CameraBookmarkManager::MAX_SLOTS)))
+            cameraBookmarkTargetSlot_ = static_cast<size_t>(slotDisplay - 1);
+        ImGui::Separator();
+        const bool escape = ImGui::IsKeyPressed(ImGuiKey_Escape, false);
+        if (ImGui::Button("Cancel") || escape)
+        {
+            ImGui::CloseCurrentPopup();
+        }
+        else if (confirmButton("Save View") || enter)
+        {
+            controller_.saveCameraBookmarkSlot(app, cameraBookmarkTargetSlot_, cameraBookmarkName_.data());
+            ImGui::CloseCurrentPopup();
+        }
+        ImGui::EndPopup();
     }
 
     void EditorView::aboutDialog(EditorApp& app)

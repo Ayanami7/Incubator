@@ -845,4 +845,81 @@ f 1 4 5 6
         }
         cleanValidation();
     }
+
+    TEST_F(EditorInteractionTest, CameraBookmarksSaveFlyInterruptAndDoNotDirtyScene)
+    {
+        const fs::path projectRoot = sandbox_ / "bookmark_proj";
+        fs::create_directories(projectRoot / "assets");
+        fs::create_directories(projectRoot / "scenes");
+        {
+            auto io = FileIO::createPlatformFileIO();
+            const Scene::Scene initial;
+            const std::array<float, 4> clearColor{0.1f, 0.1f, 0.1f, 1.0f};
+            Scene::writeScene(*io, Utils::Utf8::toUtf8String(projectRoot / "scenes/main.json"),
+                              Scene::captureScene(initial, clearColor));
+        }
+
+        auto cfg = options(false, 800, 600);
+        cfg.engineAssetRoot = Utils::Utf8::toUtf8String(sandbox_ / "assets");
+        cfg.projectAssetRoot = Utils::Utf8::toUtf8String(projectRoot / "assets");
+
+        Editor::EditorApp session(cfg, userConfigDir());
+        Editor::EditorView editor;
+        int frame = 0;
+        bool done = false;
+        glm::vec3 targetCameraPos{};
+        session.run({[&](auto& app) {
+                         Editor::EditorLaunchConfig initCfg;
+                         initCfg.projectRoot = projectRoot;
+                         initCfg.startupScene = Utils::Utf8::toUtf8String(projectRoot / "scenes/main.json");
+                         editor.initialize(app, initCfg);
+                     },
+                     [&](auto& app, const auto&) {
+                         if (++frame > 30)
+                         {
+                             ADD_FAILURE() << "相机书签交互测试超时";
+                             app.requestExit();
+                             return;
+                         }
+                         if (frame == 2)
+                         {
+                             // 保存机位 1（不置脏场景），并写入项目 .incubator/camera_bookmarks.json。
+                             app.scene().setCamera(Scene::Camera({4.0f, 2.0f, 6.0f}));
+                             targetCameraPos = app.scene().camera().position();
+                             ASSERT_TRUE(editor.controller().saveCameraBookmarkSlot(app, 0, "Wide"));
+                             EXPECT_FALSE(editor.controller().isDirty());
+                             EXPECT_TRUE(fs::is_regular_file(projectRoot / ".incubator/camera_bookmarks.json"));
+
+                             // 复位相机后发起飞行切换，推进半程应处于起点与终点之间。
+                             editor.controller().resetCamera(app);
+                             const glm::vec3 startPos = app.scene().camera().position();
+                             ASSERT_TRUE(editor.controller().flyToCameraBookmarkSlot(app, 0));
+                             EXPECT_TRUE(editor.controller().cameraBookmarks().isFlying());
+                             ASSERT_TRUE(editor.controller().updateCameraFlight(app, 0.125));
+                             EXPECT_TRUE(editor.controller().cameraBookmarks().isFlying());
+                             EXPECT_NE(app.scene().camera().position(), startPos);
+                             EXPECT_NE(app.scene().camera().position(), targetCameraPos);
+
+                             // 推进完结后到达目标机位且未污染 Scene 脏标记。
+                             ASSERT_TRUE(editor.controller().updateCameraFlight(app, 0.2));
+                             EXPECT_FALSE(editor.controller().cameraBookmarks().isFlying());
+                             EXPECT_NEAR(app.scene().camera().position().x, targetCameraPos.x, 1e-2f);
+                             EXPECT_FALSE(editor.controller().isDirty());
+
+                             // 从磁盘重载书签应仍存在。
+                             editor.controller().syncCameraBookmarkScene(&app.fileIO(), true);
+                             ASSERT_NE(editor.controller().cameraBookmarks().slot(0), nullptr);
+                             EXPECT_EQ(editor.controller().cameraBookmarks().slot(0)->name, "Wide");
+                             done = true;
+                             app.requestExit();
+                         }
+                     },
+                     [&](auto& app) { editor.ui(app); },
+                     [&](auto& app) { editor.controller().cancelInteraction(app); },
+                     [&](auto& app, auto extent, const auto& input) { editor.input(app, extent, input); },
+                     [&](auto& app) { editor.layout(app); },
+                     [&](auto& app) { editor.controller().requestClose(app); }});
+        EXPECT_TRUE(done);
+        cleanValidation();
+    }
 }  // namespace

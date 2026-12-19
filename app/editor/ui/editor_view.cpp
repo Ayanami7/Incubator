@@ -209,7 +209,9 @@ namespace Incubator::Editor
         documentDialogs(app);
         createStudioCopyDialog(app);
         newProjectDialog(app);
+        saveCameraBookmarkDialog(app);
         aboutDialog(app);
+        controller_.updateCameraFlight(app, app.lastFrameTime().deltaSeconds());
         if (controller_.consumeSaveRequested())
             controller_.save(app);
         drawToasts(app);
@@ -244,6 +246,7 @@ namespace Incubator::Editor
         state.sDown = raw.key(Input::KeyCode::S).down || ImGui::IsKeyDown(ImGuiKey_S);
         state.dDown = raw.key(Input::KeyCode::D).down || ImGui::IsKeyDown(ImGuiKey_D);
         state.deleteDown = raw.key(Input::KeyCode::Delete).down || ImGui::IsKeyDown(ImGuiKey_Delete);
+        state.endDown = raw.key(Input::KeyCode::End).down || ImGui::IsKeyDown(ImGuiKey_End);
         state.wPressed = ImGui::IsKeyPressed(ImGuiKey_W, false);
         state.ePressed = ImGui::IsKeyPressed(ImGuiKey_E, false);
         state.rPressed = ImGui::IsKeyPressed(ImGuiKey_R, false);
@@ -253,7 +256,24 @@ namespace Incubator::Editor
         state.sPressed = ImGui::IsKeyPressed(ImGuiKey_S, false);
         state.dPressed = ImGui::IsKeyPressed(ImGuiKey_D, false);
         state.deletePressed = ImGui::IsKeyPressed(ImGuiKey_Delete, false);
+        state.endPressed = ImGui::IsKeyPressed(ImGuiKey_End, false);
         controller_.handleShortcuts(app, state);
+        if (state.focused && !state.focusLost && !state.wantTextInput && !state.popupOpen && !state.keySuper &&
+            !state.keyShift && state.keyCtrl != state.keyAlt)
+        {
+            for (size_t i = 0; i < CameraBookmarkManager::MAX_SLOTS; ++i)
+            {
+                const ImGuiKey key = static_cast<ImGuiKey>(ImGuiKey_1 + static_cast<int>(i));
+                if (ImGui::IsKeyPressed(key, false))
+                {
+                    if (state.keyCtrl)
+                        controller_.saveCameraBookmarkSlot(app, i);
+                    else
+                        controller_.flyToCameraBookmarkSlot(app, i);
+                    break;
+                }
+            }
+        }
     }
 
     void EditorView::drawSelectionOverlay(Editor::EditorApp& app) const
@@ -363,6 +383,48 @@ namespace Incubator::Editor
                 controller_.duplicateSelected(app);
             if (ImGui::MenuItem("Delete", "Del", false, hasSelection))
                 controller_.deleteSelected(app);
+            ImGui::Separator();
+            const size_t topLevelCount = filterTopLevelSelectedEntities(app.scene(), controller_.selectedEntities()).size();
+            if (ImGui::MenuItem("Snap to Ground", "End", false, topLevelCount >= 1u))
+                controller_.snapSelectedToGround(app);
+            if (ImGui::BeginMenu("Align", topLevelCount >= 2u))
+            {
+                const auto alignItem = [&](const char* label, AlignAxis axis, AlignMode mode) {
+                    if (ImGui::MenuItem(label))
+                        controller_.alignSelected(app, axis, mode);
+                };
+                alignItem("X Min", AlignAxis::X, AlignMode::Min);
+                alignItem("X Center", AlignAxis::X, AlignMode::Center);
+                alignItem("X Max", AlignAxis::X, AlignMode::Max);
+                ImGui::Separator();
+                alignItem("Y Min", AlignAxis::Y, AlignMode::Min);
+                alignItem("Y Center", AlignAxis::Y, AlignMode::Center);
+                alignItem("Y Max", AlignAxis::Y, AlignMode::Max);
+                ImGui::Separator();
+                alignItem("Z Min", AlignAxis::Z, AlignMode::Min);
+                alignItem("Z Center", AlignAxis::Z, AlignMode::Center);
+                alignItem("Z Max", AlignAxis::Z, AlignMode::Max);
+                ImGui::EndMenu();
+            }
+            if (ImGui::BeginMenu("Distribute", topLevelCount >= 3u))
+            {
+                if (ImGui::MenuItem("Along X"))
+                    controller_.distributeSelected(app, AlignAxis::X);
+                if (ImGui::MenuItem("Along Y"))
+                    controller_.distributeSelected(app, AlignAxis::Y);
+                if (ImGui::MenuItem("Along Z"))
+                    controller_.distributeSelected(app, AlignAxis::Z);
+                ImGui::EndMenu();
+            }
+            ImGui::EndMenu();
+        }
+        if (ImGui::BeginMenu("Create"))
+        {
+            for (const auto& spec : builtinPrimitives())
+            {
+                if (ImGui::MenuItem(spec.displayName.data()))
+                    controller_.createPrimitive(app, spec.kind);
+            }
             ImGui::EndMenu();
         }
         if (ImGui::BeginMenu("View"))

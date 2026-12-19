@@ -228,6 +228,7 @@ namespace Incubator::Editor
         loadRecentScenes(&app.fileIO());
         if (!path.empty())
             load(app, path, true);
+        syncCameraBookmarkScene(&app.fileIO(), true);
         browseDirectory();
     }
 
@@ -289,6 +290,7 @@ namespace Incubator::Editor
         const std::string& savedPath = operations_.currentFile().empty() ? *resolved : operations_.currentFile();
         if (projectRoot_)
             scenePath_ = pathBuffer(displayScenePath(savedPath));
+        syncCameraBookmarkScene(fileIO, false);
         recordAndPersistRecent(savedPath, fileIO);
         return true;
     }
@@ -339,6 +341,7 @@ namespace Incubator::Editor
         orbit_.synchronize(scene->camera());
         const std::string& loadedPath = operations_.currentFile().empty() ? *resolved : operations_.currentFile();
         scenePath_ = pathBuffer(displayScenePath(loadedPath));
+        syncCameraBookmarkScene(fileIO, false);
         recordAndPersistRecent(loadedPath, fileIO);
         return true;
     }
@@ -365,6 +368,7 @@ namespace Incubator::Editor
         orbit_.synchronize(app.scene().camera());
         const std::string& loadedPath = operations_.currentFile().empty() ? *resolved : operations_.currentFile();
         scenePath_ = pathBuffer(displayScenePath(loadedPath));
+        syncCameraBookmarkScene(&app.fileIO(), false);
         recordAndPersistRecent(loadedPath, &app.fileIO());
         return true;
     }
@@ -957,6 +961,65 @@ namespace Incubator::Editor
         deleteSelected(app.scene(), app.clearColor());
     }
 
+    bool EditorController::snapSelectedToGround(Scene::Scene& scene, const std::array<float, 4>& clearColor,
+                                                float groundY)
+    {
+        auto mutableColor = clearColor;
+        cancelGizmoDrag(scene, mutableColor);
+        commitPanelTransactions(scene, clearColor);
+        const auto updates = computeSnapToGround(scene, selectedEntities(), groundY);
+        if (updates.empty())
+            return false;
+        const std::string msg = updates.size() == 1u
+                                    ? "Snapped 1 object to ground"
+                                    : fmt::format("Snapped {} objects to ground", updates.size());
+        return operations_.applyTransforms(scene, clearColor, updates, msg);
+    }
+
+    bool EditorController::snapSelectedToGround(EditorApp& app, float groundY)
+    {
+        return snapSelectedToGround(app.scene(), app.clearColor(), groundY);
+    }
+
+    bool EditorController::alignSelected(Scene::Scene& scene, const std::array<float, 4>& clearColor,
+                                         AlignAxis axis, AlignMode mode, AlignReference reference)
+    {
+        auto mutableColor = clearColor;
+        cancelGizmoDrag(scene, mutableColor);
+        commitPanelTransactions(scene, clearColor);
+        const auto updates = computeAlignEntities(scene, selectedEntities(), selected(), axis, mode, reference);
+        if (updates.empty())
+            return false;
+        const char* axisLabel = axis == AlignAxis::X ? "X" : axis == AlignAxis::Y ? "Y" : "Z";
+        const char* modeLabel = mode == AlignMode::Min ? "Min" : mode == AlignMode::Max ? "Max" : "Center";
+        const std::string msg = fmt::format("Aligned {} objects along {} ({})", updates.size(), axisLabel, modeLabel);
+        return operations_.applyTransforms(scene, clearColor, updates, msg);
+    }
+
+    bool EditorController::alignSelected(EditorApp& app, AlignAxis axis, AlignMode mode, AlignReference reference)
+    {
+        return alignSelected(app.scene(), app.clearColor(), axis, mode, reference);
+    }
+
+    bool EditorController::distributeSelected(Scene::Scene& scene, const std::array<float, 4>& clearColor,
+                                              AlignAxis axis)
+    {
+        auto mutableColor = clearColor;
+        cancelGizmoDrag(scene, mutableColor);
+        commitPanelTransactions(scene, clearColor);
+        const auto updates = computeDistributeEntities(scene, selectedEntities(), axis);
+        if (updates.empty())
+            return false;
+        const char* axisLabel = axis == AlignAxis::X ? "X" : axis == AlignAxis::Y ? "Y" : "Z";
+        const std::string msg = fmt::format("Distributed {} objects along {}", updates.size(), axisLabel);
+        return operations_.applyTransforms(scene, clearColor, updates, msg);
+    }
+
+    bool EditorController::distributeSelected(EditorApp& app, AlignAxis axis)
+    {
+        return distributeSelected(app.scene(), app.clearColor(), axis);
+    }
+
     bool EditorController::setVisible(Scene::Scene& scene, const std::array<float, 4>& clearColor, Scene::EntityId id,
                                       bool visible)
     {
@@ -1246,6 +1309,7 @@ namespace Incubator::Editor
                 operationPath("");
                 marqueeDrag_.reset();
                 resetCamera(scene);
+                cameraBookmarks_.setActiveSceneKey(CameraBookmarkManager::UNSAVED_SCENE_KEY);
                 break;
             case PendingAction::Exit:
                 exitRequested_ = true;

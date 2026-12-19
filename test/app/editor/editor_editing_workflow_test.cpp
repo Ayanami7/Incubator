@@ -671,4 +671,112 @@ namespace
         }
         cleanValidation();
     }
+    TEST_F(EditorEditingWorkflowTest, PrimitivesCopyLoadOverridePickUndoAndSaveReopen)
+    {
+        const fs::path deployedPrimitives = Utils::Utf8::toFsPath(TEST_APP_DIR) / "assets/primitives";
+        ASSERT_TRUE(fs::is_directory(deployedPrimitives)) << deployedPrimitives;
+        const fs::path engineRoot = sandbox_ / "assets";
+        const fs::path projectRoot = sandbox_ / "prim_proj";
+        fs::create_directories(engineRoot / "primitives");
+        fs::create_directories(projectRoot / "assets");
+        fs::create_directories(projectRoot / "scenes");
+        fs::copy(deployedPrimitives, engineRoot / "primitives", fs::copy_options::recursive | fs::copy_options::overwrite_existing);
+
+        auto cfg = options(false, 960, 640);
+        cfg.engineAssetRoot = Utils::Utf8::toUtf8String(engineRoot);
+        cfg.projectAssetRoot = Utils::Utf8::toUtf8String(projectRoot / "assets");
+
+        {
+            Editor::EditorApp session(cfg, userConfigDir());
+            Editor::EditorView editor;
+            int frame = 0;
+            bool done = false;
+            session.run({[&](auto& app) {
+                             Editor::EditorLaunchConfig initCfg;
+                             initCfg.projectRoot = projectRoot;
+                             editor.initialize(app, initCfg);
+                         },
+                         [&](auto& app, const auto&) {
+                             if (++frame > 40)
+                             {
+                                 ADD_FAILURE() << "基础几何体集成测试超时";
+                                 app.requestExit();
+                                 return;
+                             }
+                             if (frame == 2)
+                             {
+                                 // 依次创建全部 5 种基础几何体并校验复制、PBR 材质槽、包围盒与底面贴地。
+                                 for (const auto& spec : Editor::builtinPrimitives())
+                                 {
+                                     const auto id = editor.controller().createPrimitive(app, spec.kind);
+                                     ASSERT_TRUE(id.valid()) << spec.displayName;
+                                     EXPECT_TRUE(fs::is_regular_file(projectRoot / "assets" / spec.virtualPath));
+                                     const auto* entity = app.scene().find(id);
+                                     ASSERT_NE(entity, nullptr);
+                                     ASSERT_NE(entity->model, nullptr);
+                                     EXPECT_EQ(entity->model->source().options().shading, Render::ShadingMode::Pbr);
+                                     ASSERT_FALSE(entity->model->materialSlots().empty());
+                                     EXPECT_EQ(entity->model->materialSlots()[0].sourceDesc.shading, Render::ShadingMode::Pbr);
+                                     const auto bounds = entity->model->bounds();
+                                     ASSERT_TRUE(bounds.has_value());
+                                     const float worldMinY = entity->transform.position().y + bounds->min.y;
+                                     EXPECT_NEAR(worldMinY, 0.0f, 1e-4f) << spec.displayName;
+                                 }
+
+                                 // 对最后一个实体（Torus）先 Undo 再 Redo，再对 Cube 做 PBR 材质覆写与射线拾取。
+                                 ASSERT_EQ(app.scene().entities().size(), 5u);
+                                 ASSERT_TRUE(editor.controller().undo(app));
+                                 EXPECT_EQ(app.scene().entities().size(), 4u);
+                                 ASSERT_TRUE(editor.controller().redo(app));
+                                 EXPECT_EQ(app.scene().entities().size(), 5u);
+
+                                 const auto cubeId = app.scene().entities()[0].id;
+                                 editor.controller().select(app, cubeId);
+                                 Scene::MaterialOverride ov;
+                                 ov.materialSlot = 0;
+                                 ov.color = {0.8f, 0.2f, 0.1f};
+                                 ov.roughnessMode = Render::MaterialParameterMode::FixedValue;
+                                 ov.roughness = 0.25f;
+                                 ASSERT_TRUE(editor.controller().setMaterialOverride(app, ov));
+
+                                 // 从 +Z 正向射向 Cube 右上角区域（Sphere/Cylinder 在此处无几何），应精确命中 Cube。
+                                 const Math::LineSegment segment{{0.48f, 0.92f, 3.0f}, {0.48f, 0.92f, -3.0f}};
+                                 const auto hit = app.scene().pick(segment);
+                                 ASSERT_TRUE(hit.has_value());
+                                 EXPECT_EQ(hit->id, cubeId);
+
+                                 // 验证真实模型的一键落地与多选对齐单步 Undo/Redo。
+                                 auto elevated = app.scene().find(cubeId)->transform;
+                                 elevated.setPosition({0.0f, 4.0f, 0.0f});
+                                 app.scene().setTransform(cubeId, elevated);
+                                 ASSERT_TRUE(editor.controller().snapSelectedToGround(app));
+                                 EXPECT_NEAR(app.scene().find(cubeId)->transform.position().y, 0.5f, 1e-4f);
+                                 ASSERT_TRUE(editor.controller().undo(app));
+                                 EXPECT_NEAR(app.scene().find(cubeId)->transform.position().y, 4.0f, 1e-4f);
+                                 ASSERT_TRUE(editor.controller().redo(app));
+                                 EXPECT_NEAR(app.scene().find(cubeId)->transform.position().y, 0.5f, 1e-4f);
+
+                                 // 保存并重开场景，确认仍使用标准项目内相对路径且 JSON 未升版。
+                                 ASSERT_TRUE(editor.controller().save(app, "scenes/primitives.json"));
+                                 {
+                                     std::ifstream in(projectRoot / "scenes/primitives.json");
+                                     std::string json((std::istreambuf_iterator<char>(in)), {});
+                                     EXPECT_NE(json.find("\"primitives/cube.glb\""), std::string::npos);
+                                 }
+                                 EXPECT_TRUE(editor.controller().load(app, "scenes/primitives.json"));
+                                 EXPECT_EQ(app.scene().entities().size(), 5u);
+                                 EXPECT_FALSE(app.scene().entities()[0].materialOverrides.empty());
+                                 done = true;
+                                 app.requestExit();
+                             }
+                         },
+                         [&](auto& app) { editor.ui(app); },
+                         [&](auto& app) { editor.controller().cancelInteraction(app); },
+                         [&](auto& app, auto extent, const auto& input) { editor.input(app, extent, input); },
+                         [&](auto& app) { editor.layout(app); },
+                         [&](auto& app) { editor.controller().requestClose(app); }});
+            EXPECT_TRUE(done);
+        }
+        cleanValidation();
+    }
 }  // namespace

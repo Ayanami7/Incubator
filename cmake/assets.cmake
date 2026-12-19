@@ -65,6 +65,20 @@ foreach(FONT_FILE IN LISTS INCUBATOR_UI_FONT_FILES)
 endforeach()
 add_custom_target(runtime_ui_fonts DEPENDS ${UI_FONT_OUTPUTS})
 
+# 内置单位尺寸 PBR 基础几何体原型，供 Editor 按需幂等复制到当前项目 assets/primitives/。
+set(APP_PRIMITIVES_OUTPUTS)
+foreach(PRIMITIVE_FILE IN ITEMS cube.glb sphere.glb plane.glb cylinder.glb torus.glb SOURCE.md)
+    set(PRIMITIVE_OUTPUT "${INCUBATOR_RUN_DIR}/assets/primitives/${PRIMITIVE_FILE}")
+    add_custom_command(OUTPUT "${PRIMITIVE_OUTPUT}"
+        COMMAND "${CMAKE_COMMAND}" -E make_directory "${INCUBATOR_RUN_DIR}/assets/primitives"
+        COMMAND "${CMAKE_COMMAND}" -E copy_if_different "${ASSETS_DIR}/primitives/${PRIMITIVE_FILE}" "${PRIMITIVE_OUTPUT}"
+        DEPENDS "${ASSETS_DIR}/primitives/${PRIMITIVE_FILE}"
+        COMMENT "部署内置基础几何体 ${PRIMITIVE_FILE}"
+        VERBATIM)
+    list(APPEND APP_PRIMITIVES_OUTPUTS "${PRIMITIVE_OUTPUT}")
+endforeach()
+add_custom_target(incubator_primitives DEPENDS ${APP_PRIMITIVES_OUTPUTS})
+
 # 应用直接依赖共同资源，单独构建 Editor 不需要构建 Demo。
 add_custom_target(incubator_assets)
-add_dependencies(incubator_assets incubator_studio_template incubator_ibl incubator_config incubator_shaders runtime_ui_fonts)
+add_dependencies(incubator_assets incubator_studio_template incubator_ibl incubator_config incubator_shaders runtime_ui_fonts incubator_primitives)

@@ -6,6 +6,8 @@ set(EDITOR_HEADERS
     assets/asset_thumbnail_cache.h
     assets/editor_asset_browser.h
     assets/editor_asset_drag.h
+    assets/editor_primitives.h
+    editing/editor_alignment.h
     editing/editor_controller.h
     editing/editor_operations.h
     editing/editor_selection.h
@@ -20,6 +22,7 @@ set(EDITOR_HEADERS
     ui/editor_view.h
     ui/editor_widgets.h
     ui/workspace.h
+    viewport/camera_bookmarks.h
     viewport/gizmo.h
     viewport/selection_overlay.h
     viewport/viewport_debug_lines.h
@@ -28,6 +31,8 @@ set(EDITOR_HEADERS
 set(EDITOR_SOURCES
     assets/asset_thumbnail_cache.cpp
     assets/editor_asset_browser.cpp
+    assets/editor_primitives.cpp
+    editing/editor_alignment.cpp
     editing/editor_controller.cpp
     editing/editor_controller_assets.cpp
     editing/editor_controller_project.cpp
@@ -48,6 +53,7 @@ set(EDITOR_SOURCES
     ui/editor_view_properties.cpp
     ui/editor_view_toolbar.cpp
     ui/editor_widgets.cpp
+    viewport/camera_bookmarks.cpp
     viewport/gizmo.cpp
     viewport/selection_overlay.cpp
     viewport/viewport_debug_lines.cpp
@@ -60,6 +66,7 @@ add_library(IncubatorEditorSupport STATIC
     ${EDITOR_SOURCES}
 )
 target_link_libraries(IncubatorEditorSupport PUBLIC IncubatorAppCommon PRIVATE comdlg32)
+target_include_directories(IncubatorEditorSupport PRIVATE "${CMAKE_SOURCE_DIR}/3rdparty/assimp/contrib/rapidjson/include")
 if(WIN32)
     target_link_libraries(IncubatorEditorSupport PRIVATE ole32 shell32)
 endif()

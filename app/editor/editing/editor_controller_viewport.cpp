@@ -3,9 +3,11 @@
 #include <algorithm>
 #include <cmath>
 #include <glm/common.hpp>
+#include <spdlog/fmt/fmt.h>
 #include <utility>
 
 #include "app/editor/editor_app.h"
+#include "runtime/core/log/logger.h"
 #include "runtime/model/prepared_model.h"
 #include "runtime/scene/scene.h"
 
@@ -97,6 +99,7 @@ namespace Incubator::Editor
                                              bool windowUnavailable, bool viewportVisible)
     {
         orbit_.cancel();
+        cameraBookmarks_.cancelFlight();
         marqueeDrag_.reset();
         const bool wasGizmoDragging = gizmoDrag_.active;
         gizmoDrag_ = {};
@@ -283,10 +286,20 @@ namespace Incubator::Editor
             }
         }
         updateViewportSelection(scene, extent, region, uiInput, cameraGesture, dragThreshold);
+        const bool userCameraInput = !uiInput.captureMouse &&
+                                     (uiInput.rotate.pressed || uiInput.pan.pressed || uiInput.scroll.y != 0.0);
+        if (userCameraInput || orbit_.dragging())
+            cameraBookmarks_.cancelFlight();
         if (orbit_.apply(camera, uiInput, logicalSize))
+        {
+            cameraBookmarks_.cancelFlight();
             scene.setCamera(camera);
+        }
         if (uiInput.focusPressed && !uiInput.captureKeyboard && (!marqueeDrag_ || !marqueeDrag_->active))
+        {
+            cameraBookmarks_.cancelFlight();
             focusSelected(scene, extent);
+        }
     }
 
     void EditorController::updateViewportSelection(const Scene::Scene& scene, Render::FrameExtent extent,
@@ -384,6 +397,7 @@ namespace Incubator::Editor
 
     void EditorController::resetCamera(Scene::Scene& scene)
     {
+        cameraBookmarks_.cancelFlight();
         scene.setCamera(Scene::Camera({0, 0, 6}));
         orbit_.synchronize(scene.camera());
     }
@@ -391,6 +405,100 @@ namespace Incubator::Editor
     void EditorController::resetCamera(EditorApp& app)
     {
         resetCamera(app.scene());
+    }
+
+    void EditorController::syncCameraBookmarkScene(FileIO::FileIO* fileIO, bool reloadFile)
+    {
+        if (reloadFile)
+        {
+            cameraBookmarks_.clearAll();
+            if (fileIO && projectRoot_)
+            {
+                std::string error;
+                const auto path = CameraBookmarkManager::projectBookmarksPath(*projectRoot_);
+                if (!cameraBookmarks_.loadFromFile(*fileIO, path, &error) && !error.empty())
+                    Log::Registry::get("editor").warn("Cannot load camera bookmarks: {}", error);
+            }
+        }
+        const std::string_view currentFile = operations_.currentFile();
+        if (currentFile.empty())
+            cameraBookmarks_.setActiveSceneKey(CameraBookmarkManager::UNSAVED_SCENE_KEY);
+        else
+            cameraBookmarks_.setActiveSceneKey(displayScenePath(currentFile));
+    }
+
+    bool EditorController::saveCameraBookmarkSlot(EditorApp& app, size_t slotIndex, std::string name)
+    {
+        if (slotIndex >= CameraBookmarkManager::MAX_SLOTS)
+            return false;
+        syncCameraBookmarkScene(&app.fileIO(), false);
+        orbit_.synchronize(app.scene().camera());
+        auto bm = CameraBookmarkManager::captureFromCamera(orbit_, app.scene().camera(), std::move(name));
+        if (!cameraBookmarks_.saveSlot(slotIndex, std::move(bm)))
+            return false;
+
+        bool persisted = true;
+        if (projectRoot_)
+        {
+            std::string error;
+            const auto path = CameraBookmarkManager::projectBookmarksPath(*projectRoot_);
+            if (!cameraBookmarks_.saveToFile(app.fileIO(), path, &error))
+            {
+                persisted = false;
+                Log::Registry::get("editor").warn("Cannot save camera bookmarks: {}", error);
+                operations_.setStatus(
+                    fmt::format("Saved camera {} in session only (could not write bookmarks file).", slotIndex + 1),
+                    NoticeLevel::Warning);
+            }
+        }
+        if (persisted)
+        {
+            const auto* saved = cameraBookmarks_.slot(slotIndex);
+            operations_.setStatus(
+                fmt::format("Saved camera '{}' (slot {})", saved ? saved->name : "", slotIndex + 1),
+                NoticeLevel::Success);
+        }
+        return true;
+    }
+
+    bool EditorController::flyToCameraBookmarkSlot(EditorApp& app, size_t slotIndex)
+    {
+        const auto* target = cameraBookmarks_.slot(slotIndex);
+        if (!target)
+            return false;
+        orbit_.synchronize(app.scene().camera());
+        const auto from = CameraBookmarkManager::captureFromCamera(orbit_, app.scene().camera());
+        if (!cameraBookmarks_.startFlight(from, *target))
+            return false;
+        return true;
+    }
+
+    bool EditorController::removeCameraBookmarkSlot(EditorApp& app, size_t slotIndex)
+    {
+        if (!cameraBookmarks_.removeSlot(slotIndex))
+            return false;
+        if (projectRoot_)
+        {
+            std::string error;
+            const auto path = CameraBookmarkManager::projectBookmarksPath(*projectRoot_);
+            if (!cameraBookmarks_.saveToFile(app.fileIO(), path, &error))
+                Log::Registry::get("editor").warn("Cannot save camera bookmarks: {}", error);
+        }
+        operations_.setStatus(fmt::format("Removed camera slot {}", slotIndex + 1), NoticeLevel::Info);
+        return true;
+    }
+
+    bool EditorController::updateCameraFlight(EditorApp& app, double deltaSeconds)
+    {
+        if (!cameraBookmarks_.isFlying())
+            return false;
+        const auto next = cameraBookmarks_.updateFlight(deltaSeconds);
+        if (!next)
+            return false;
+        auto camera = app.scene().camera();
+        CameraBookmarkManager::applyToCamera(*next, orbit_, camera);
+        app.scene().setCamera(camera);
+        return true;
     }
 
     void EditorController::handleShortcuts(Scene::Scene& scene, std::array<float, 4>& clearColor,
@@ -404,7 +512,7 @@ namespace Incubator::Editor
         if (shortcutSuspended_)
         {
             if (state.inputQueueEmpty && !state.wDown && !state.eDown && !state.rDown && !state.xDown &&
-                !state.zDown && !state.yDown && !state.sDown && !state.dDown && !state.deleteDown)
+                !state.zDown && !state.yDown && !state.sDown && !state.dDown && !state.deleteDown && !state.endDown)
                 shortcutSuspended_ = false;
             return;
         }
@@ -437,6 +545,8 @@ namespace Incubator::Editor
             toggleGizmoSpace();
         else if (state.deletePressed)
             deleteSelected(scene, clearColor);
+        else if (state.endPressed)
+            snapSelectedToGround(scene, clearColor);
     }
 
     void EditorController::handleShortcuts(EditorApp& app, const ShortcutInput& state)

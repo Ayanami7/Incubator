@@ -12,7 +12,9 @@
 
 #include "app/common/orbit_camera.h"
 #include "app/common/viewport_input.h"
+#include "app/editor/assets/editor_primitives.h"
 #include "app/editor/editing/editor_operations.h"
+#include "app/editor/viewport/camera_bookmarks.h"
 #include "app/editor/viewport/gizmo.h"
 #include "runtime/platform/input/input_state.h"
 #include "runtime/render/frame_input.h"
@@ -103,6 +105,7 @@ namespace Incubator::Editor
         bool sDown = false;
         bool dDown = false;
         bool deleteDown = false;
+        bool endDown = false;
         bool wPressed = false;
         bool ePressed = false;
         bool rPressed = false;
@@ -112,6 +115,7 @@ namespace Incubator::Editor
         bool sPressed = false;
         bool dPressed = false;
         bool deletePressed = false;
+        bool endPressed = false;
     };
 
     /// @brief 零 ImGui 依赖的编辑器纯 C++ 控制器。
@@ -152,6 +156,8 @@ namespace Incubator::Editor
         /// @brief 使用默认测试模型快捷创建实体。
         Scene::EntityId createEntity(Scene::Scene& scene, const std::array<float, 4>& clearColor);
         Scene::EntityId createEntity(EditorApp& app);
+        /// @brief 按需将内置基础几何体复制到当前项目并以 PBR 模式创建贴地实体。
+        Scene::EntityId createPrimitive(EditorApp& app, PrimitiveKind kind);
 
         /// @brief 列出虚拟目录；失败显示独立错误，不将访问失败当作空目录。
         bool browseDirectory(std::string_view path = {});
@@ -545,6 +551,18 @@ namespace Incubator::Editor
         void deleteSelected(Scene::Scene& scene, const std::array<float, 4>& clearColor);
         void deleteSelected(EditorApp& app);
 
+        /// @brief 按世界 AABB 将顶层选中实体一键贴合参考地面（默认 `y = 0`），折叠为单步 Undo/Redo。
+        bool snapSelectedToGround(Scene::Scene& scene, const std::array<float, 4>& clearColor, float groundY = 0.0f);
+        bool snapSelectedToGround(EditorApp& app, float groundY = 0.0f);
+        /// @brief 将多个顶层选中实体（至少 2 个）沿指定世界轴对齐，折叠为单步 Undo/Redo。
+        bool alignSelected(Scene::Scene& scene, const std::array<float, 4>& clearColor, AlignAxis axis, AlignMode mode,
+                           AlignReference reference = AlignReference::Primary);
+        bool alignSelected(EditorApp& app, AlignAxis axis, AlignMode mode,
+                           AlignReference reference = AlignReference::Primary);
+        /// @brief 将多个顶层选中实体（至少 3 个）沿指定世界轴按包围盒中心均匀分布，折叠为单步 Undo/Redo。
+        bool distributeSelected(Scene::Scene& scene, const std::array<float, 4>& clearColor, AlignAxis axis);
+        bool distributeSelected(EditorApp& app, AlignAxis axis);
+
         bool setVisible(Scene::Scene& scene, const std::array<float, 4>& clearColor, Scene::EntityId id, bool visible);
         bool setVisible(EditorApp& app, Scene::EntityId id, bool visible);
         /// @brief 结束当前手势并统一变更全部选中实体的可见性。
@@ -634,6 +652,22 @@ namespace Incubator::Editor
         void resetCamera(Scene::Scene& scene);
         void resetCamera(EditorApp& app);
 
+        /// @brief 访问项目级多机位相机书签管理器（只读）。
+        const CameraBookmarkManager& cameraBookmarks() const noexcept
+        {
+            return cameraBookmarks_;
+        }
+        /// @brief 将当前相机机位保存/覆盖到指定槽位（`0..8`）并尝试写入项目级配置文件。
+        bool saveCameraBookmarkSlot(EditorApp& app, size_t slotIndex, std::string name = {});
+        /// @brief 启动向指定槽位（`0..8`）机位的平滑飞行过渡。
+        bool flyToCameraBookmarkSlot(EditorApp& app, size_t slotIndex);
+        /// @brief 删除指定槽位（`0..8`）机位并尝试写入项目级配置文件。
+        bool removeCameraBookmarkSlot(EditorApp& app, size_t slotIndex);
+        /// @brief 每帧推进相机书签飞行过渡；无进行中动画时零开销。
+        bool updateCameraFlight(EditorApp& app, double deltaSeconds);
+        /// @brief 根据当前项目根与场景路径同步书签活跃键，并按需重新加载项目书签文件。
+        void syncCameraBookmarkScene(FileIO::FileIO* fileIO, bool reloadFile = false);
+
         void handleShortcuts(Scene::Scene& scene, std::array<float, 4>& clearColor, const ShortcutInput& state);
         void handleShortcuts(EditorApp& app, const ShortcutInput& state);
 
@@ -716,6 +750,7 @@ namespace Incubator::Editor
         std::vector<std::string> sceneFiles_;
         std::vector<std::string> recentScenes_;
         App::OrbitCamera orbit_;
+        CameraBookmarkManager cameraBookmarks_;
         Scene::EntityId outlinerAnchor_;
         std::optional<MarqueeDragState> marqueeDrag_;
         Render::FrameExtent extent_{0, 0};

@@ -95,6 +95,7 @@ namespace Incubator::Editor
         void documentDialogs(EditorApp& app);
         void createStudioCopyDialog(EditorApp& app);
         void newProjectDialog(EditorApp& app);
+        void saveCameraBookmarkDialog(EditorApp& app);
         void openProjectWithPicker(EditorApp& app);
         void aboutDialog(EditorApp& app);
         void drawToasts(EditorApp& app);
@@ -175,6 +176,9 @@ namespace Incubator::Editor
         DocumentDialog documentDialog_ = DocumentDialog::None;
         bool studioCopyModalOpen_ = false;
         bool newProjectModalOpen_ = false;
+        bool saveCameraBookmarkRequested_ = false;
+        std::array<char, 64> cameraBookmarkName_{};
+        size_t cameraBookmarkTargetSlot_ = 0;
         EditorCommandPalette commands_;
         EditorToastQueue toasts_;
         std::array<char, 128> commandSearch_{};

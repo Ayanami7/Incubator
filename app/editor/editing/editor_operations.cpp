@@ -1,6 +1,7 @@
 #include "app/editor/editing/editor_operations.h"
 
 #include <algorithm>
+#include <cmath>
 #include <filesystem>
 #include <unordered_map>
 #include <utility>
@@ -162,6 +163,42 @@ namespace Incubator::Editor
         catch (const Error::Exception& error)
         {
             setStatus("Cannot add '" + std::string(path) + "': " + error.message(), true);
+            if (!dynamic_cast<const Model::LoadError*>(&error))
+                Log::Registry::get("editor").error("{}", message_);
+            return false;
+        }
+    }
+
+    bool EditorOperations::addPrimitiveModel(Scene::Scene& scene, const std::array<float, 4>& clearColor,
+                                             std::string_view path, std::string_view entityName)
+    {
+        try
+        {
+            commitTransaction(scene, clearColor);
+            Model::PrepareOptions pbrOptions = PREVIEW_OPTIONS;
+            pbrOptions.shading = Render::ShadingMode::Pbr;
+            auto model = cache_->resolve(Model::ModelReference(path, pbrOptions));
+            Scene::Transform transform{};
+            if (const auto bounds = model->bounds())
+            {
+                const float bottomY = bounds->min.y;
+                if (std::isfinite(bottomY) && std::abs(bottomY) > 1e-6f)
+                    transform.setPosition({0.0f, -bottomY, 0.0f});
+            }
+            std::string name = entityName.empty()
+                                   ? Utils::Utf8::toUtf8String(Utils::Utf8::toFsPath(path).stem())
+                                   : std::string(entityName);
+            auto before = captureSnapshot(scene, clearColor, currentRevision_);
+            selection_.select(scene.createEntity(std::move(model), transform, true, std::move(name)));
+            pushUndoSnapshot(std::move(before));
+            messageError_ = false;
+            message_ = "Created primitive: " + std::string(entityName);
+            Log::Registry::get("editor").info("{}", message_);
+            return true;
+        }
+        catch (const Error::Exception& error)
+        {
+            setStatus("Cannot create primitive '" + std::string(path) + "': " + error.message(), true);
             if (!dynamic_cast<const Model::LoadError*>(&error))
                 Log::Registry::get("editor").error("{}", message_);
             return false;
@@ -383,6 +420,38 @@ namespace Incubator::Editor
         if (!selection_.setTransform(scene, std::move(transform)))
             return false;
         pushUndoSnapshot(std::move(before));
+        return true;
+    }
+
+    bool EditorOperations::applyTransforms(Scene::Scene& scene, const std::array<float, 4>& clearColor,
+                                           std::span<const TransformUpdate> updates, std::string statusMessage)
+    {
+        commitTransaction(scene, clearColor);
+        if (updates.empty())
+            return false;
+
+        bool anyChange = false;
+        for (const auto& update : updates)
+        {
+            if (const auto* entity = scene.find(update.id);
+                entity && !sameTransform(entity->transform, update.transform))
+            {
+                anyChange = true;
+                break;
+            }
+        }
+        if (!anyChange)
+            return false;
+
+        auto before = captureSnapshot(scene, clearColor, currentRevision_);
+        for (const auto& update : updates)
+        {
+            if (scene.find(update.id))
+                scene.setTransform(update.id, update.transform);
+        }
+        pushUndoSnapshot(std::move(before));
+        if (!statusMessage.empty())
+            setStatus(std::move(statusMessage), NoticeLevel::Success);
         return true;
     }
 

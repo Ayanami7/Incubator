@@ -59,7 +59,8 @@
 | **多选操作** | 单击替换选择；`Ctrl + 点击` 切换单项选中；`Shift + 点击` 在当前可见行中从锚点连续区间选中 |
 | **父子层级操作** | `Objects → More...` 提供 `Parent selected to... (keep local)` 与 `Unparent selected (keep local)`，自动过滤自身与后代以防止循环，成功变更记 1 步撤销 |
 | **实体右键菜单** | 可打开名称编辑、复制、聚焦相机、切换可见性、解除父级或删除该实体 |
-| **创建与批量编辑** | `New model / Create object` 按预设添加共享模型；`Show selected` / `Hide selected`、`Duplicate`（保持集合内父子关系；非空名追加`" 副本"`，空名命名为`"未命名 副本"`）、`Delete selected`（自底向上删除叶节点并保护仍有子级的节点）与 `Clear scene` 均记入撤销栈 |
+| **创建与批量编辑** | `Create` 菜单、大纲右键 / `More...` 与 `Ctrl+K` 提供 `Cube`/`Sphere`/`Plane`/`Cylinder`/`Torus` 5 种单位尺寸 PBR 基础几何体一键创建（按需幂等复制至当前项目 `assets/primitives/`，不覆写用户同名文件且不改 Scene JSON）；`New model / Create object` 仍可按预设添加模型；`Show selected` / `Hide selected`、`Duplicate`（保持集合内父子关系；非空名追加`" 副本"`，空名命名为`"未命名 副本"`）、`Delete selected`（自底向上删除叶节点并保护仍有子级的节点）与 `Clear scene` 均记入撤销栈 |
+| **一键落地与对齐/分布** | `Edit → Snap to Ground`（`End`，亦可在大纲右键执行）按世界 AABB 将顶层选中实体贴合至 `y = 0`；`Edit → Align` 支持多选（≥ 2）沿 X/Y/Z 轴按 `Min / Center / Max` 对齐（默认主选中实体为锚点）；`Edit → Distribute` 支持多选（≥ 3）沿 X/Y/Z 轴按包围盒中心均匀分布。自动跳过已包含选中祖先的子节点并用父世界逆矩阵回写局部坐标；零位移不置脏，整批折叠为 1 步 Undo/Redo |
 
 ### 2. 视口点选、框选与 Transform Gizmo
 
@@ -95,14 +96,14 @@
 
 ### 5. 文件工作流、快捷键与截图
 
-- **持久化与安全写盘**：支持 `Open...`、`Save`（`Ctrl+S`）、`Save As...`、`Create Studio Copy from Template...` 与 `Recent Scenes`（最近 8 个非模板场景路径保存至 `%LOCALAPPDATA%/Incubator/recent.txt`）。保存先写同目录临时文件、刷盘关闭后再原子替换目标，按使用特性写出 JSON `1.1`–`1.5`。
+- **持久化、项目切换与安全写盘**：`File` 菜单提供运行期 `New Project...`（可选 `Studio` / `Blank` 模板并支持勾选设为默认项目根目录写回 `projects_root.txt`）、`Open Project...`（打开已有项目目录）与 `Open Recent`（展示 `<项目名> - <相对场景路径>`，跨项目自动安全换绑 `AssetSource` 并清空缩略图与旧 HDRI 缓存，含 `Clear Recent`），以及 `Open Scene...`、`Save`（`Ctrl+S`）、`Save As...`、`Create Studio Copy from Template...`。未保存修改会在切换/新建项目、打开、清空与退出前弹出确认框。保存先写同目录临时文件、刷盘关闭后再原子替换目标，按使用特性写出 JSON `1.1`–`1.5`。
   > **构建副本提示**：从 `build/<配置>/bin/` 运行且未指定 `--project` / `--scene` 时，默认编辑 `<默认项目根目录>/Studio/` 下的工作副本（优先由 `%LOCALAPPDATA%/Incubator/projects_root.txt` 指定，未配置时回退至 `Documents/Incubator/Studio/`；模板更新与增量构建不覆盖）；如需修改内置模板源资产，应编辑仓库 `assets/templates/studio/` 并登记部署规则。
 - **顶部工具栏**：提供新建、打开、保存、另存和导入，以及撤销、重做。新建后开启未命名文档并清空文档历史。
 - **未保存保护**：状态栏圆点表示文档存在未保存修改。此时新建、打开、清空或退出会弹出居中确认框，提供 `Save`、`Discard` 与 `Cancel`。文件对话框和确认框均可用 `Esc` 取消。
 - **命令面板**：按 `Ctrl+K` 或点击状态栏入口，按标题或类别搜索当前可执行的命令。用方向键选中，`Enter` 执行，`Esc` 关闭。
 - **操作反馈**：保存、导入、截图和热重载结果在视口右下角短暂显示。可关闭通知，点击警告或错误可定位到 Console。状态栏显示当前路径、最近反馈、选中数量、坐标空间和吸附状态。
 - **关于与快捷键**：从 `Help → About Incubator` 查看版本和常用快捷键。
-- **快捷键**：`Ctrl+Z`（撤销）、`Ctrl+Y` / `Ctrl+Shift+Z`（重做，上限 64 步，回到已保存修订号自动清除脏标记）、`Ctrl+S`（保存）、`Ctrl+D`（复制）、`Delete`（删除）、`F`（仅在存在有效选中包围盒时聚焦选中；无选中时不重置相机，需重置时使用工具条 `Reset view` 恢复 `(0,0,6)`）、`W`/`E`/`R`/`X`（Gizmo 模式与坐标系）。文本输入、弹窗与活跃拖拽期间自动屏蔽单键快捷键。
+- **快捷键**：`Ctrl+Z`（撤销）、`Ctrl+Y` / `Ctrl+Shift+Z`（重做，上限 64 步，回到已保存修订号自动清除脏标记）、`Ctrl+S`（保存）、`Ctrl+D`（复制）、`Delete`（删除）、`End`（一键落地）、`Ctrl+1..9` / `Alt+1..9`（保存/切换相机书签）、`F`（仅在存在有效选中包围盒时聚焦选中；无选中时不重置相机，需重置时使用工具条 `Reset view` 恢复 `(0,0,6)`）、`W`/`E`/`R`/`X`（Gizmo 模式与坐标系）。文本输入、弹窗与活跃拖拽期间自动屏蔽单键快捷键。
 - **视口诊断**：视口 `Display` 菜单提供 `Grid`、`Selection bounds`、`Light gizmos`、`Wireframe`、`Shadow bounds` 与 `Stats overlay`（默认关闭，开启后在右上角以鼠标穿透浮窗实时显示 CPU/FPS、GPU 耗时、绘制统计、Pass 耗时与显存占用）开关，并在菜单内汇总 `CPU frame`、`GPU viewport`、绘制计数、`Pass timings` 与 `GPU memory` 明细。
 - **截图导出**：`File → Export Screenshot...` 调用 `Renderer::captureLastSceneViewport()` 将最近完成的离屏图像（含后处理与选中轮廓、不含 ImGui UI）导出为 PNG。
 
@@ -113,6 +114,7 @@
 Editor 的视口相机控制由 [OrbitCamera](./common.md#轨道相机) 与 `UiInputAdapter` 共同驱动：
 - 右键拖动与中键拖动仅从场景图像区域内首次按下开始，跨面板保持手势，松键同批次的末段位移先应用再结束；滚轮仅在鼠标悬停于场景图像时缩放。
 - 按下 `F` 或点击工具条聚焦按钮时，合并所有可见选中实体的世界空间 `Math::Aabb`（无模型实体按世界位置点计入），调用 `OrbitCamera::focus()` 调整相机位置与近远裁剪面。
+- **多机位相机书签**：视口工具条提供 `Cameras` 下拉菜单（及 `Ctrl+K` 中的 `Save Camera View...`），每个场景最多保存 9 个命名机位，支持 `Ctrl+1..9` 保存/覆盖、`Alt+1..9` 平滑飞行切换（约 `0.25s` Cubic Ease-Out，偏航走最短弧；任意鼠标拖拽、滚轮缩放或 `F` / `Reset view` 立即打断飞行并交还控制权），右侧支持一键更新与删除。书签按场景相对项目根路径索引持久化至 `<project>/.incubator/camera_bookmarks.json`（只读或写入失败降级为会话内有效并提示），不修改 Scene JSON、不置脏文档。
 
 ---
 

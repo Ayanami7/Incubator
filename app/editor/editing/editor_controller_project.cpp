@@ -428,6 +428,7 @@ namespace Incubator::Editor
         }
 
         setProjectRoot(absProject);
+        syncCameraBookmarkScene(&app.fileIO(), true);
         browseDirectory();
         refreshSceneFiles(app.fileIO());
 

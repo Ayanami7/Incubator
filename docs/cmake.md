@@ -82,8 +82,9 @@ cmake --build --preset debug --target Incubator demo
 | `incubator_ibl` | `cmake/assets.cmake` | `<build>/bin/assets/ibl/` | 复制内置棚拍 IBL（`studio_irradiance.ktx`、`studio_prefiltered.ktx`、`studio_brdf_lut.ktx`）与来源说明 |
 | `incubator_config` | `cmake/assets.cmake` | `<build>/bin/incubator.json` | 复制仓库根目录的默认启动配置（`startupScene` 指向内置 Studio 模板） |
 | `runtime_ui_fonts` | `cmake/assets.cmake` | `<build>/bin/assets/fonts/` | 复制 Noto Sans SC、Lucide 字体及各自许可 |
+| `incubator_primitives` | `cmake/assets.cmake` | `<build>/bin/assets/primitives/` | 复制 5 个单位尺寸 PBR 基础几何体 `.glb`（`cube`/`sphere`/`plane`/`cylinder`/`torus`）及 `SOURCE.md`，供 Editor 按需幂等复制到当前项目 |
 | `editor_resources` | `app/editor/CMakeLists.txt` | `<build>/bin/editor_resources/` | 部署 Editor 窗口图标与来源说明 |
-| `incubator_assets` | `cmake/assets.cmake` | 聚合目标 | 汇聚 Shader、内置 Studio 模板、IBL、启动配置与界面字体部署，供 `Incubator`、`demo` 与相关集成测试统一依赖 |
+| `incubator_assets` | `cmake/assets.cmake` | 聚合目标 | 汇聚 Shader、内置 Studio 模板、IBL、启动配置、界面字体与基础几何体部署，供 `Incubator`、`demo` 与相关集成测试统一依赖 |
 | `test_fixtures` | `test/fixtures/CMakeLists.txt` | `<build>/test-fixtures/` | 部署测试专用场景（`scenes/`：`serialization.json`、`invalid-camera.json`）与资产（`assets/`：字体、IBL、四个技术测试场景、最小模型、阴影投射/接收模型、精确纹理及展示模型副本） |
 | `test_shaders` | `test/fixtures/CMakeLists.txt` | `<build>/test-fixtures/assets/shaders/` | 将 `incubator_shaders` 编译出的全部生产 SPIR-V 复制到独立测试资产根 |
 

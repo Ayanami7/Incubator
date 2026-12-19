@@ -24,6 +24,43 @@ namespace Incubator::App
         {
             return gesture_ != Gesture::None;
         }
+        /// @brief 读取当前轨道注视点。
+        const glm::vec3& target() const noexcept
+        {
+            return target_;
+        }
+        /// @brief 读取当前轨道偏航角（弧度）。
+        float yaw() const noexcept
+        {
+            return yaw_;
+        }
+        /// @brief 读取当前轨道俯仰角（弧度）。
+        float pitch() const noexcept
+        {
+            return pitch_;
+        }
+        /// @brief 读取当前轨道距离。
+        float distance() const noexcept
+        {
+            return distance_;
+        }
+        /// @brief 直接设置轨道相机参数并同步写入 Scene::Camera。
+        void setOrbitState(Scene::Camera& camera, const glm::vec3& target, float yaw, float pitch, float distance,
+                           float verticalFovRadians)
+        {
+            cancel();
+            target_ = target;
+            yaw_ = yaw;
+            pitch_ = std::clamp(pitch, -glm::half_pi<float>() + 0.01f, glm::half_pi<float>() - 0.01f);
+            distance_ = std::clamp(distance, 0.01f, 1000000.0f);
+            auto perspective = camera.perspective();
+            perspective.verticalFov = verticalFovRadians;
+            const auto rotation =
+                glm::angleAxis(yaw_, glm::vec3(0, 1, 0)) * glm::angleAxis(pitch_, glm::vec3(1, 0, 0));
+            camera = Scene::Camera(target_ + rotation * glm::vec3(0, 0, distance_), rotation, perspective);
+            observed_ = camera;
+            synchronized_ = true;
+        }
 
         void synchronize(const Scene::Camera& camera)
         {

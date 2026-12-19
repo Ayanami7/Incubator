@@ -253,7 +253,8 @@ namespace Incubator::Editor
         const float spaceWidth = EditorWidgets::segmentedWidth(spaces) + gap;
         const float snapWidth = EditorWidgets::iconButtonWidth(EditorIcons::SNAP, "Snap") + gap;
         const float stepsWidth = buttonWidth(stepButton.c_str()) + gap;
-        const float cameraWidth = buttonWidth(focusLabel) + buttonWidth(resetLabel) + 2.0f * gap;
+        const float cameraWidth = buttonWidth(focusLabel) + buttonWidth(resetLabel) +
+                                  EditorWidgets::iconButtonWidth(EditorIcons::CAMERA, "Cameras") + 3.0f * gap;
         const float screenshotWidth = EditorWidgets::iconButtonWidth(EditorIcons::CAMERA, "Screenshot") + gap;
         const float primary = displayWidth + modeWidth;
         constexpr float MIN_INLINE_MODE_WIDTH = 224.0f;
@@ -310,6 +311,50 @@ namespace Incubator::Editor
             if (ImGui::Button(resetLabel))
                 controller_.resetCamera(app);
             ImGui::SameLine();
+            if (EditorWidgets::iconButton("viewport-cameras", EditorIcons::CAMERA, "Cameras",
+                                          "Camera bookmarks (Ctrl+1..9 save, Alt+1..9 recall)"))
+                ImGui::OpenPopup("Camera bookmarks");
+            ImGui::SameLine();
+        }
+        if (ImGui::BeginPopup("Camera bookmarks"))
+        {
+            if (ImGui::MenuItem("Save Current View..."))
+            {
+                const auto emptySlot = controller_.cameraBookmarks().findFirstEmptySlot();
+                cameraBookmarkTargetSlot_ = emptySlot.value_or(0u);
+                const std::string suggested = fmt::format("Camera {}", cameraBookmarkTargetSlot_ + 1);
+                cameraBookmarkName_.fill('\0');
+                std::copy_n(suggested.begin(), std::min(suggested.size(), cameraBookmarkName_.size() - 1),
+                            cameraBookmarkName_.begin());
+                saveCameraBookmarkRequested_ = true;
+            }
+            ImGui::Separator();
+            bool anyBookmark = false;
+            for (size_t i = 0; i < CameraBookmarkManager::MAX_SLOTS; ++i)
+            {
+                const auto* bm = controller_.cameraBookmarks().slot(i);
+                if (!bm)
+                    continue;
+                anyBookmark = true;
+                ImGui::PushID(static_cast<int>(i));
+                const std::string label = fmt::format("{}  {} (Alt+{})", i + 1, bm->name, i + 1);
+                if (ImGui::Selectable(label.c_str(), false, ImGuiSelectableFlags_DontClosePopups,
+                                      {ImGui::GetFontSize() * 11.0f, 0.0f}))
+                {
+                    controller_.flyToCameraBookmarkSlot(app, i);
+                    ImGui::CloseCurrentPopup();
+                }
+                ImGui::SameLine();
+                if (EditorWidgets::iconButton("update", EditorIcons::RESET, "Upd", "Update to current view"))
+                    controller_.saveCameraBookmarkSlot(app, i, bm->name);
+                ImGui::SameLine();
+                if (EditorWidgets::iconButton("del", EditorIcons::DELETE, "Del", "Delete camera bookmark"))
+                    controller_.removeCameraBookmarkSlot(app, i);
+                ImGui::PopID();
+            }
+            if (!anyBookmark)
+                ImGui::TextDisabled("No saved camera views yet.");
+            ImGui::EndPopup();
         }
         if (showScreenshot)
         {
@@ -354,6 +399,16 @@ namespace Incubator::Editor
                     focus();
                 if (ImGui::MenuItem(resetLabel))
                     controller_.resetCamera(app);
+                if (ImGui::MenuItem("Save Camera View..."))
+                {
+                    const auto emptySlot = controller_.cameraBookmarks().findFirstEmptySlot();
+                    cameraBookmarkTargetSlot_ = emptySlot.value_or(0u);
+                    const std::string suggested = fmt::format("Camera {}", cameraBookmarkTargetSlot_ + 1);
+                    cameraBookmarkName_.fill('\0');
+                    std::copy_n(suggested.begin(), std::min(suggested.size(), cameraBookmarkName_.size() - 1),
+                                cameraBookmarkName_.begin());
+                    saveCameraBookmarkRequested_ = true;
+                }
                 ImGui::Separator();
             }
 

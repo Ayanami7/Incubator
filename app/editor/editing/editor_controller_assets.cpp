@@ -5,6 +5,7 @@
 #include <filesystem>
 #include <utility>
 
+#include "app/editor/assets/editor_primitives.h"
 #include "app/editor/editor_app.h"
 #include "runtime/core/error/error.h"
 #include "runtime/core/log/logger.h"
@@ -270,6 +271,30 @@ namespace Incubator::Editor
         }
         std::sort(sceneFiles_.begin(), sceneFiles_.end());
         sceneFiles_.erase(std::unique(sceneFiles_.begin(), sceneFiles_.end()), sceneFiles_.end());
+    }
+
+    Scene::EntityId EditorController::createPrimitive(EditorApp& app, PrimitiveKind kind)
+    {
+        cancelGizmoDrag(app.scene(), app.clearColor());
+        commitPanelTransactions(app);
+        std::string virtualPath;
+        try
+        {
+            virtualPath =
+                ensureProjectPrimitiveAsset(app.engineAssetSource().root(), app.assetSource().root(), kind);
+        }
+        catch (const Error::Exception& error)
+        {
+            operations_.setStatus(error.message(), true);
+            Log::Registry::get("editor").error("{}", error.message());
+            return {};
+        }
+        const auto& spec = primitiveSpec(kind);
+        if (!operations_.addPrimitiveModel(app.scene(), app.clearColor(), virtualPath, spec.displayName))
+            return {};
+        if (assetDirectory_.empty() || assetDirectory_ == "primitives")
+            browseDirectory(assetDirectory_, &app.assetSource());
+        return operations_.selected();
     }
 
     void EditorController::refreshSceneFiles(EditorApp& app)

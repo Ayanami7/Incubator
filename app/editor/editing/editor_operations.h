@@ -11,6 +11,7 @@
 #include <string_view>
 #include <vector>
 
+#include "app/editor/editing/editor_alignment.h"
 #include "app/editor/editing/editor_selection.h"
 #include "runtime/model/model_manager.h"
 #include "runtime/platform/fileio/fileio.h"
@@ -65,6 +66,9 @@ namespace Incubator::Editor
 
         bool addModel(Scene::Scene& scene, const std::array<float, 4>& clearColor, std::string_view path,
                       const Scene::Transform& transform = Scene::Transform{});
+        /// @brief 以 PBR 模式准备并添加基础几何体模型，自动使其世界底面贴合 `y = 0` 并记 1 步撤销。
+        bool addPrimitiveModel(Scene::Scene& scene, const std::array<float, 4>& clearColor, std::string_view path,
+                               std::string_view entityName);
         bool rename(Scene::Scene& scene, const std::array<float, 4>& clearColor, std::string name);
         bool setVisible(Scene::Scene& scene, const std::array<float, 4>& clearColor, bool visible);
         /// @brief 统一设置选中实体的可见性，有实际修改时记为一次编辑。
@@ -83,6 +87,9 @@ namespace Incubator::Editor
         bool setParent(Scene::Scene& scene, const std::array<float, 4>& clearColor, Scene::EntityId id,
                        Scene::EntityId parent);
         bool setTransform(Scene::Scene& scene, const std::array<float, 4>& clearColor, Scene::Transform transform);
+        /// @brief 批量应用局部变换更新并折叠为单条撤销记录；无实际变更时不入栈、不置脏。
+        bool applyTransforms(Scene::Scene& scene, const std::array<float, 4>& clearColor,
+                             std::span<const TransformUpdate> updates, std::string statusMessage = {});
         Scene::EntityId duplicate(Scene::Scene& scene, const std::array<float, 4>& clearColor);
         /// @brief 复制选中集合并保持集合内父子关系，返回主选中的副本。
         Scene::EntityId duplicateSelected(Scene::Scene& scene, const std::array<float, 4>& clearColor);
