@@ -174,8 +174,15 @@ namespace Incubator::Editor
         ImGui::EndDragDropTarget();
     }
 
+    void EditorView::toggleFocusViewport() noexcept
+    {
+        viewportOpen_ = true;
+        focusViewport_.toggle(objectsOpen_, propertiesOpen_, assetsOpen_, consoleOpen_);
+    }
+
     void EditorView::restoreLayout()
     {
+        focusViewport_.clearOnManualPanelChange();
         viewportOpen_ = objectsOpen_ = propertiesOpen_ = assetsOpen_ = consoleOpen_ = true;
         workspace_.reset();
     }
@@ -212,6 +219,7 @@ namespace Incubator::Editor
         documentDialogs(app);
         createStudioCopyDialog(app);
         newProjectDialog(app);
+        projectsDialog(app);
         saveCameraBookmarkDialog(app);
         aboutDialog(app);
         controller_.updateCameraFlight(app, app.lastFrameTime().deltaSeconds());
@@ -268,6 +276,11 @@ namespace Incubator::Editor
         state.f2Pressed = ImGui::IsKeyPressed(ImGuiKey_F2, false);
         state.escapePressed = ImGui::IsKeyPressed(ImGuiKey_Escape, false);
         controller_.handleShortcuts(app, state);
+        if (state.focused && !state.focusLost && !state.wantTextInput && !state.popupOpen && !state.keySuper &&
+            state.keyShift && !state.keyCtrl && !state.keyAlt && ImGui::IsKeyPressed(ImGuiKey_Space, false))
+        {
+            toggleFocusViewport();
+        }
         if (state.focused && !state.focusLost && !state.wantTextInput && !state.popupOpen && !state.keySuper &&
             !state.keyShift && state.keyCtrl != state.keyAlt)
         {
@@ -476,6 +489,8 @@ namespace Incubator::Editor
             return;
         if (ImGui::BeginMenu("File"))
         {
+            if (ImGui::MenuItem("Projects..."))
+                projectsModalRequested_ = true;
             if (ImGui::MenuItem("New Project..."))
                 controller_.requestNewProject(app);
             if (ImGui::MenuItem("Open Project...", nullptr, false, static_cast<bool>(pickDirectory_)))
@@ -596,11 +611,18 @@ namespace Incubator::Editor
         if (ImGui::BeginMenu("View"))
         {
             ImGui::MenuItem("Scene viewport", nullptr, &viewportOpen_);
-            ImGui::MenuItem("Objects", nullptr, &objectsOpen_);
-            ImGui::MenuItem("Properties", nullptr, &propertiesOpen_);
-            ImGui::MenuItem("Assets", nullptr, &assetsOpen_);
-            ImGui::MenuItem("Console", nullptr, &consoleOpen_);
+            if (ImGui::MenuItem("Objects", nullptr, &objectsOpen_) && objectsOpen_)
+                focusViewport_.clearOnManualPanelChange();
+            if (ImGui::MenuItem("Properties", nullptr, &propertiesOpen_) && propertiesOpen_)
+                focusViewport_.clearOnManualPanelChange();
+            if (ImGui::MenuItem("Assets", nullptr, &assetsOpen_) && assetsOpen_)
+                focusViewport_.clearOnManualPanelChange();
+            if (ImGui::MenuItem("Console", nullptr, &consoleOpen_) && consoleOpen_)
+                focusViewport_.clearOnManualPanelChange();
             ImGui::Separator();
+            bool focused = focusViewport_.active;
+            if (ImGui::MenuItem("Focus viewport", "Shift+Space", &focused))
+                toggleFocusViewport();
             ImGui::MenuItem("Wireframe", nullptr, &app.wireframeEnabled(), app.renderer().wireframeSupported());
             ImGui::MenuItem("Shadow bounds", nullptr, &debugOptions_.showShadowBounds);
             if (ImGui::MenuItem("Restore default layout"))

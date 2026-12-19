@@ -711,4 +711,44 @@ namespace
         }
         cleanValidation();
     }
+
+    TEST_F(EditorWorkspaceLayoutTest, FocusViewportModeTogglesAndRestoresPanelsWithoutBreakingLayout)
+    {
+        Editor::EditorApp session(options(false, 1280, 720), userConfigDir());
+        Editor::EditorView editor;
+        int frame = 0;
+        bool done = false;
+        session.run({[&](auto& app) { editor.initialize(app, ""); },
+                     [&](auto& app, const auto&) {
+                         if (++frame > 30)
+                         {
+                             ADD_FAILURE() << "专注视口模式测试超时";
+                             app.requestExit();
+                             return;
+                         }
+                         if (frame == 4)
+                         {
+                             EXPECT_FALSE(editor.focusViewportActive());
+                             editor.toggleFocusViewport();
+                             EXPECT_TRUE(editor.focusViewportActive());
+                         }
+                         else if (frame == 7)
+                         {
+                             EXPECT_TRUE(editor.focusViewportActive());
+                             EXPECT_GT(app.sceneExtent().width, 1000u);
+                             editor.toggleFocusViewport();
+                             EXPECT_FALSE(editor.focusViewportActive());
+                         }
+                         else if (frame == 10)
+                         {
+                             EXPECT_LT(app.sceneExtent().width, 1000u);
+                             done = true;
+                             app.requestExit();
+                         }
+                     },
+                     [&](auto& app) { editor.ui(app); }, {}, {},
+                     [&](auto& app) { editor.layout(app); }});
+        EXPECT_TRUE(done);
+        cleanValidation();
+    }
 }  // namespace

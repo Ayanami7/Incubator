@@ -425,4 +425,61 @@ namespace Incubator::Test
         EXPECT_TRUE(finished);
         cleanValidation();
     }
+
+    TEST_F(EditorAppTest, ProjectsDialogShowsCardsAndRemovesMissingEntry)
+    {
+        const fs::path validScene = sandbox_ / "CardProj" / "scenes" / "main.json";
+        const fs::path missingScene = sandbox_ / "MissingProj" / "scenes" / "gone.json";
+        fs::create_directories(validScene.parent_path());
+        fs::create_directories(sandbox_ / "CardProj" / "assets");
+        {
+            auto io = FileIO::createPlatformFileIO();
+            Scene::Scene initial;
+            const std::array<float, 4> clearColor{0.1f, 0.1f, 0.1f, 1.0f};
+            Scene::writeScene(*io, Utils::Utf8::toUtf8String(validScene),
+                              Scene::captureScene(initial, clearColor));
+        }
+
+        auto cfg = options(false, 1280, 720);
+        cfg.engineAssetRoot = Utils::Utf8::toUtf8String(sandbox_ / "assets");
+        cfg.projectAssetRoot = Utils::Utf8::toUtf8String(sandbox_ / "CardProj" / "assets");
+        Editor::EditorApp session(cfg, userConfigDir());
+        Editor::EditorView editor;
+        int frame = 0;
+        bool finished = false;
+        session.run({[&](auto& app) {
+                         Editor::EditorLaunchConfig initCfg;
+                         initCfg.projectRoot = sandbox_ / "CardProj";
+                         initCfg.startupScene = normalizeForwardSlashes(validScene);
+                         editor.initialize(app, initCfg);
+                         editor.controller().recordRecentScene(normalizeForwardSlashes(missingScene));
+                         editor.controller().recordRecentScene(normalizeForwardSlashes(validScene));
+                         editor.openProjectsDialog();
+                     },
+                     [&](auto& app, const auto&) {
+                         if (++frame > 30)
+                         {
+                             ADD_FAILURE() << "Projects 弹窗测试超时";
+                             app.requestExit();
+                             return;
+                         }
+                         if (frame == 4)
+                         {
+                             ASSERT_NE(ImGui::FindWindowByName("Projects"), nullptr);
+                             const auto entries = editor.controller().recentProjectEntries();
+                             ASSERT_EQ(entries.size(), 2u);
+                             EXPECT_TRUE(entries[0].exists);
+                             EXPECT_FALSE(entries[1].exists);
+                             ASSERT_TRUE(editor.controller().removeRecentScene(&app.fileIO(),
+                                                                               normalizeForwardSlashes(missingScene)));
+                             ASSERT_EQ(editor.controller().recentProjectEntries().size(), 1u);
+                             finished = true;
+                             app.requestExit();
+                         }
+                     },
+                     [&](auto& app) { editor.ui(app); }, {}, {},
+                     [&](auto& app) { editor.layout(app); }});
+        EXPECT_TRUE(finished);
+        cleanValidation();
+    }
 }  // namespace

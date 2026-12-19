@@ -51,6 +51,7 @@ namespace Incubator::Editor
             commands_.add({category, title, shortcut, icon.codepoint, std::move(execute), std::move(available)});
         };
         const auto selected = [this] { return !controller_.selectedEntities().empty(); };
+        add("File", "Projects...", EditorIcons::FOLDER, "", [this] { projectsModalRequested_ = true; });
         add("File", "New Project...", EditorIcons::FOLDER, "", [this, &app] { controller_.requestNewProject(app); });
         add("File", "Open Project...", EditorIcons::FOLDER, "", [this, &app] { openProjectWithPicker(app); },
             [this] { return static_cast<bool>(pickDirectory_); });
@@ -137,11 +138,15 @@ namespace Incubator::Editor
             [this] { debugOptions_.showLightGizmos = !debugOptions_.showLightGizmos; });
         add("Viewport", "Toggle Shadow Bounds", EditorIcons::BOX, "",
             [this] { debugOptions_.showShadowBounds = !debugOptions_.showShadowBounds; });
+        add("Viewport", "Toggle Focus Viewport", EditorIcons::PANEL, "Shift+Space",
+            [this] { toggleFocusViewport(); });
         add("Viewport", "Toggle Performance Overlay", EditorIcons::PANEL, "",
             [this] { showStatsOverlay_ = !showStatsOverlay_; });
         add("Workspace", "Restore Default Layout", EditorIcons::RESET, "", [this] { restoreLayout(); });
         const auto panel = [&](const char* title, const char* window, const EditorIcons::Icon& icon, bool& open) {
             add("Workspace", title, icon, "", [this, window, &open] {
+                if (window != std::string_view("Scene"))
+                    focusViewport_.clearOnManualPanelChange();
                 open = true;
                 requestedPanelFocus_ = window;
             });
@@ -533,6 +538,122 @@ namespace Incubator::Editor
             controller_.cancelNewProject();
         if (!open || !controller_.isNewProjectOpen())
             newProjectModalOpen_ = false;
+    }
+
+    void EditorView::projectsDialog(EditorApp& app)
+    {
+        constexpr auto TITLE = "Projects";
+        if (std::exchange(projectsModalRequested_, false))
+            ImGui::OpenPopup(TITLE);
+        if (!ImGui::IsPopupOpen(TITLE))
+            return;
+
+        bool open = true;
+        if (!beginCenteredModal(TITLE, 34.0f, &open))
+            return;
+
+        const bool escape = ImGui::IsKeyPressed(ImGuiKey_Escape, false);
+        const auto& currentRoot = controller_.projectRoot();
+        const std::string activeName =
+            currentRoot ? Utils::Utf8::toUtf8String(currentRoot->filename()) : std::string("Sandbox");
+        EditorWidgets::badgePill(fmt::format("Active: {}", activeName.empty() ? "Project" : activeName).c_str(),
+                                 EditorTheme::infoColor());
+        ImGui::SameLine();
+        if (confirmButton("New Project..."))
+        {
+            ImGui::CloseCurrentPopup();
+            controller_.requestNewProject(app);
+        }
+        ImGui::SameLine();
+        ImGui::BeginDisabled(!pickDirectory_);
+        if (ImGui::Button("Open Project..."))
+        {
+            ImGui::CloseCurrentPopup();
+            openProjectWithPicker(app);
+        }
+        ImGui::EndDisabled();
+
+        std::string rootText = Utils::Utf8::toUtf8String(controller_.effectiveProjectsDirectory());
+        std::replace(rootText.begin(), rootText.end(), '\\', '/');
+        ImGui::AlignTextToFramePadding();
+        ImGui::TextDisabled("Default root: %s", rootText.empty() ? "(not set)" : rootText.c_str());
+        ImGui::SameLine();
+        ImGui::BeginDisabled(!pickDirectory_);
+        if (ImGui::SmallButton("Change...##projects-root-change"))
+        {
+            try
+            {
+                if (const auto picked = pickDirectory_(app, "Select Default Projects Folder"))
+                    controller_.updateDefaultProjectsDirectory(&app.fileIO(), *picked);
+            }
+            catch (const Error::Exception& error)
+            {
+                controller_.operations().setStatus(error.message(), true);
+            }
+        }
+        ImGui::EndDisabled();
+
+        ImGui::Separator();
+        const auto entries = controller_.recentProjectEntries();
+        std::optional<std::string> pendingOpen;
+        std::optional<std::string> pendingRemove;
+        const float maxHeight = std::min(ImGui::GetFontSize() * 16.0f,
+                                         ImGui::GetMainViewport()->WorkSize.y * 0.50f);
+        if (ImGui::BeginChild("##projects-cards", {0.0f, maxHeight}, ImGuiChildFlags_Borders))
+        {
+            if (entries.empty())
+            {
+                EditorWidgets::emptyState(EditorIcons::FOLDER, "No recent projects",
+                                          "Create a new project or open an existing folder.");
+            }
+            else
+            {
+                for (size_t i = 0; i < entries.size(); ++i)
+                {
+                    const auto& entry = entries[i];
+                    ImGui::PushID(static_cast<int>(i));
+                    ImGui::BeginGroup();
+                    EditorWidgets::badgePill(entry.exists ? "Ready" : "Missing",
+                                             entry.exists ? EditorTheme::successColor() : EditorTheme::errorColor());
+                    ImGui::SameLine();
+                    ImGui::TextUnformatted(entry.projectName.c_str());
+                    ImGui::SameLine();
+                    ImGui::TextDisabled("- %s", entry.sceneName.c_str());
+
+                    ImGui::BeginDisabled(!entry.exists);
+                    if (ImGui::SmallButton("Open##proj-open"))
+                        pendingOpen = entry.scenePath;
+                    ImGui::EndDisabled();
+                    ImGui::SameLine();
+                    if (ImGui::SmallButton("Remove##proj-remove"))
+                        pendingRemove = entry.scenePath;
+                    ImGui::SameLine();
+                    ImGui::TextDisabled("%s", entry.scenePath.c_str());
+                    ImGui::EndGroup();
+
+                    const ImVec2 min = ImGui::GetItemRectMin();
+                    const ImVec2 max = ImGui::GetItemRectMax();
+                    ImGui::GetWindowDrawList()->AddRect(
+                        {min.x - 4.0f, min.y - 2.0f}, {max.x + 4.0f, max.y + 2.0f},
+                        ImGui::GetColorU32(EditorTheme::mutedTextColor()), 4.0f, 0, 1.0f);
+                    ImGui::Spacing();
+                    ImGui::PopID();
+                }
+            }
+        }
+        ImGui::EndChild();
+
+        if (pendingRemove)
+            controller_.removeRecentScene(&app.fileIO(), *pendingRemove);
+        if (pendingOpen)
+        {
+            ImGui::CloseCurrentPopup();
+            controller_.requestOpenRecent(app, *pendingOpen);
+        }
+        ImGui::Separator();
+        if (ImGui::Button("Close") || escape || !open)
+            ImGui::CloseCurrentPopup();
+        ImGui::EndPopup();
     }
 
     void EditorView::saveCameraBookmarkDialog(EditorApp& app)

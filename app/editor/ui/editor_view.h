@@ -77,6 +77,16 @@ namespace Incubator::Editor
         {
             return showStatsOverlay_;
         }
+        /// @brief 切换一键最大化视口/专注预览模式（不污染 `layout.ini`）。
+        void toggleFocusViewport() noexcept;
+        bool focusViewportActive() const noexcept
+        {
+            return focusViewport_.active;
+        }
+        void openProjectsDialog() noexcept
+        {
+            projectsModalRequested_ = true;
+        }
 
         /// @brief 同步回读最近一帧离屏视口图像并导出为 PNG 文件；无可用视口或写入失败返回 false。
         bool exportScreenshot(Editor::EditorApp& app, const std::filesystem::path& path);
@@ -95,6 +105,7 @@ namespace Incubator::Editor
         void documentDialogs(EditorApp& app);
         void createStudioCopyDialog(EditorApp& app);
         void newProjectDialog(EditorApp& app);
+        void projectsDialog(EditorApp& app);
         void saveCameraBookmarkDialog(EditorApp& app);
         void openProjectWithPicker(EditorApp& app);
         void aboutDialog(EditorApp& app);
@@ -184,6 +195,8 @@ namespace Incubator::Editor
         DocumentDialog documentDialog_ = DocumentDialog::None;
         bool studioCopyModalOpen_ = false;
         bool newProjectModalOpen_ = false;
+        bool projectsModalRequested_ = false;
+        FocusViewportState focusViewport_{};
         bool saveCameraBookmarkRequested_ = false;
         std::array<char, 64> cameraBookmarkName_{};
         size_t cameraBookmarkTargetSlot_ = 0;

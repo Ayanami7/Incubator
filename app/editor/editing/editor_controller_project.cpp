@@ -504,4 +504,102 @@ namespace Incubator::Editor
         }
         requestSwitchProject(app, targetProject, candidateUtf8);
     }
+
+    std::vector<RecentProjectEntry> EditorController::recentProjectEntries() const
+    {
+        std::vector<RecentProjectEntry> entries;
+        entries.reserve(recentScenes_.size());
+        for (const auto& rawPath : recentScenes_)
+        {
+            RecentProjectEntry entry;
+            entry.scenePath = rawPath;
+            if (rawPath.empty() || !Utils::Utf8::isValid(rawPath))
+            {
+                entry.projectName = "Invalid Entry";
+                entry.sceneName = rawPath;
+                entry.exists = false;
+                entries.push_back(std::move(entry));
+                continue;
+            }
+            const fs::path sceneFs = normalizeCleanPath(Utils::Utf8::toFsPath(rawPath));
+            entry.sceneName = Utils::Utf8::toUtf8String(sceneFs.filename());
+            std::error_code ec;
+            entry.exists = fs::is_regular_file(sceneFs, ec) && !ec;
+            fs::path rootFs;
+            try
+            {
+                rootFs = normalizeCleanPath(App::deriveProjectRootFromSceneFile(sceneFs));
+            }
+            catch (const Error::Exception&)
+            {
+                rootFs = normalizeCleanPath(sceneFs.parent_path());
+            }
+            entry.projectRoot = toNormalizedUtf8(rootFs);
+            entry.projectName = Utils::Utf8::toUtf8String(rootFs.filename());
+            if (entry.projectName.empty())
+                entry.projectName = entry.projectRoot;
+            entries.push_back(std::move(entry));
+        }
+        return entries;
+    }
+
+    bool EditorController::removeRecentScene(FileIO::FileIO* fileIO, std::string_view path)
+    {
+        if (path.empty() || !Utils::Utf8::isValid(path))
+            return false;
+        const fs::path targetFs = normalizeCleanPath(Utils::Utf8::toFsPath(path));
+        const auto oldSize = recentScenes_.size();
+        std::erase_if(recentScenes_, [&](const std::string& item) {
+            if (!Utils::Utf8::isValid(item))
+                return item == path;
+            const fs::path itemFs = normalizeCleanPath(Utils::Utf8::toFsPath(item));
+            return isSameNormalizedPath(itemFs, targetFs) || item == path;
+        });
+        if (recentScenes_.size() == oldSize)
+            return false;
+        if (!fileIO || recentStoragePath_.empty() || !recentStorageWritable_)
+            return true;
+        if (!Utils::Utf8::isValid(recentStoragePath_))
+            return false;
+        std::string errorMessage;
+        if (!writeRecentSceneList(*fileIO, Utils::Utf8::toFsPath(recentStoragePath_), recentScenes_, &errorMessage))
+        {
+            const std::string warning =
+                fmt::format("Cannot update recent scenes ({}); editing remains active", errorMessage);
+            operations_.setStatus(warning, NoticeLevel::Warning);
+            Log::Registry::get("editor").warn("{}", warning);
+            return false;
+        }
+        return true;
+    }
+
+    bool EditorController::updateDefaultProjectsDirectory(FileIO::FileIO* fileIO,
+                                                          const std::filesystem::path& directory)
+    {
+        if (directory.empty())
+            return false;
+        const fs::path normalized = normalizeCleanPath(directory);
+        if (!normalized.is_absolute())
+        {
+            operations_.setStatus("Default projects folder must be an absolute path.", true);
+            return false;
+        }
+        configuredProjectsRoot_ = normalized;
+        defaultStudioRoot_ = defaultStudioProjectDirectory(configuredProjectsRoot_);
+        if (fileIO && !projectsRootConfigPath_.empty() && projectsRootConfigWritable_)
+        {
+            std::string configError;
+            if (!writeProjectsRootDirectory(*fileIO, projectsRootConfigPath_, normalized, &configError))
+            {
+                const std::string warning =
+                    fmt::format("Updated default projects folder in session only ({}).", configError);
+                operations_.setStatus(warning, NoticeLevel::Warning);
+                Log::Registry::get("editor").warn("{}", warning);
+                return false;
+            }
+        }
+        operations_.setStatus(fmt::format("Default projects folder set to '{}'.", toNormalizedUtf8(normalized)),
+                              NoticeLevel::Success);
+        return true;
+    }
 }  // namespace Incubator::Editor

@@ -294,6 +294,7 @@ namespace Incubator::Editor
         const float cameraWidth = buttonWidth(focusLabel) + buttonWidth(resetLabel) +
                                   EditorWidgets::iconButtonWidth(EditorIcons::CAMERA, "Cameras") + 3.0f * gap;
         const float screenshotWidth = EditorWidgets::iconButtonWidth(EditorIcons::CAMERA, "Screenshot") + gap;
+        const float focusModeWidth = EditorWidgets::iconButtonWidth(EditorIcons::PANEL, "Focus") + gap;
         const float primary = displayWidth + modeWidth;
         constexpr float MIN_INLINE_MODE_WIDTH = 224.0f;
         const bool showModes = available >= std::max(primary, MIN_INLINE_MODE_WIDTH);
@@ -304,6 +305,7 @@ namespace Incubator::Editor
         const bool showCamera = showSteps && available >= throughSteps + cameraWidth;
         const bool showScreenshot = showSteps && available >= throughSteps + (showCamera ? cameraWidth : 0.0f) +
                                                               screenshotWidth;
+        const bool showFocusMode = showModes && available >= primary + focusModeWidth;
 
         const bool canFocus = controller_.selectionFocusBounds(app.scene()).has_value();
         const auto focus = [&] { controller_.focusSelected(app, controller_.lastExtent()); };
@@ -408,6 +410,17 @@ namespace Incubator::Editor
             : EditorWidgets::iconButton("viewport-display", EditorIcons::SETTINGS, "Display", "Display settings");
         if (openDisplay)
             ImGui::OpenPopup("Viewport display");
+        if (showFocusMode)
+        {
+            ImGui::SameLine();
+            bool focusActive = focusViewport_.active;
+            if (EditorWidgets::iconToggleButton(
+                    "toolbar-focus-viewport", EditorIcons::PANEL, focusActive ? "Restore" : "Focus", focusActive,
+                    focusActive ? "Exit focus viewport (Shift+Space)" : "Focus viewport (Shift+Space)"))
+            {
+                toggleFocusViewport();
+            }
+        }
 
         if (showSteps && ImGui::BeginPopup("Snap steps"))
         {
@@ -452,6 +465,8 @@ namespace Incubator::Editor
 
             if (!showScreenshot && ImGui::MenuItem("Export Screenshot..."))
                 requestExportScreenshot(app);
+            if (!showFocusMode && ImGui::MenuItem("Focus viewport", "Shift+Space", focusViewport_.active))
+                toggleFocusViewport();
             ImGui::MenuItem("Grid", nullptr, &debugOptions_.showGrid);
             ImGui::MenuItem("Selection bounds", nullptr, &debugOptions_.showSelectionBounds);
             ImGui::MenuItem("Light gizmos", nullptr, &debugOptions_.showLightGizmos);

@@ -42,7 +42,7 @@
 ```
 
 - **排版自适应**：窄窗口下自动约束左右侧栏（保留至少 30% 中央宽度）与底栏比例（不超过 42% 高度）；面板拖出为独立浮窗时按当前 DPI 字号自动适配紧凑初始大小。
-- **面板恢复**：可通过关闭按钮或 `View` 菜单独立开关五个面板；执行 `View → Restore default layout` 可一键恢复全部面板与默认停靠比例（不会自动覆盖用户既有布局配置）。
+- **面板恢复与专注预览**：可通过关闭按钮或 `View` 菜单独立开关五个面板；按 `Shift+Space`、点击视口工具条的专注按钮或通过 `Ctrl+K` 执行 `Toggle Focus Viewport` 可一键临时隐藏其他面板最大化视口，再次触发精确恢复原状而不覆写 `layout.ini`（专注期间手动打开其他面板或执行 `View → Restore default layout` 会自动退出专注模式）。执行 `View → Restore default layout` 可一键恢复全部面板与默认停靠比例（不会自动覆盖用户既有布局配置）。
 - **字体与缩放**：`Render::Integration::ImGuiRenderer` 将 Lucide 图标合并到 Noto Sans SC 界面字体。DPI 变化时重建字体图集，图标字体缺失时使用文字标签。
 - **窗口图标与资产根**：启动时从运行目录的 `editor_resources/app_icon.png` 加载图标。`Assets` 面板的浏览根绑定当前活动项目根下的 `assets/`（默认 Studio 用户副本的 `assets/`，不再扫描引擎只读目录或旧测试残留）。
 
@@ -54,11 +54,11 @@
 
 | 操作 / 控件 | 说明 |
 |---|---|
-| **树形列表与行内可见性** | 按同级创建顺序展示层级缩进、实体类型、名称与 `EntityId`。右侧眼睛按钮可切换该行实体的可见性，同时保留当前选中项 |
-| **大纲过滤** | 顶部搜索框支持按名称子串或 `#id` 过滤；子级命中时自动保留并展开其祖先路径 |
+| **树形列表与行内可见性** | 按同级创建顺序展示层级缩进、实体类型、名称与 `EntityId`。右侧眼睛按钮可切换该行实体的可见性，同时保留当前选中项；单选按 `H` 隐藏选中，`Alt+H` 一键显示全部隐藏实体 |
+| **大纲过滤与紧凑工具栏** | 顶部工具栏提供 `+` 创建菜单（基础几何体、`Empty Object`、导入外部模型）、名称/`#id` 搜索框与 `More...` 菜单；子级命中过滤时自动保留并展开其祖先路径 |
 | **多选操作** | 单击替换选择；`Ctrl + 点击` 切换单项选中；`Shift + 点击` 在当前可见行中从锚点连续区间选中 |
-| **父子层级操作** | `Objects → More...` 提供 `Parent selected to... (keep local)` 与 `Unparent selected (keep local)`，自动过滤自身与后代以防止循环，成功变更记 1 步撤销 |
-| **实体右键菜单** | 可打开名称编辑、复制、聚焦相机、切换可见性、解除父级或删除该实体 |
+| **父子层级操作** | 支持在大纲内直接拖拽实体设父级，拖到列表底部空白区可解绑为根节点（均保留局部变换并防循环）；`Objects → More...` 亦提供 `Parent selected to...` 与 `Unparent selected`，成功变更记 1 步撤销 |
+| **实体右键菜单与行内重命名** | 双击实体行、单选按 `F2` 或右键 `Rename` 可原地行内重命名（`Enter` / 失焦提交，`Esc` 取消，未变化不入栈）；右键还可复制、聚焦相机、切换可见性、解除父级或删除该实体 |
 | **创建与批量编辑** | `Create` 菜单、大纲右键 / `More...` 与 `Ctrl+K` 提供 `Cube`/`Sphere`/`Plane`/`Cylinder`/`Torus` 5 种单位尺寸 PBR 基础几何体一键创建（按需幂等复制至当前项目 `assets/primitives/`，不覆写用户同名文件且不改 Scene JSON）；`New model / Create object` 仍可按预设添加模型；`Show selected` / `Hide selected`、`Duplicate`（保持集合内父子关系；非空名追加`" 副本"`，空名命名为`"未命名 副本"`）、`Delete selected`（自底向上删除叶节点并保护仍有子级的节点）与 `Clear scene` 均记入撤销栈 |
 | **一键落地与对齐/分布** | `Edit → Snap to Ground`（`End`，亦可在大纲右键执行）按世界 AABB 将顶层选中实体贴合至 `y = 0`；`Edit → Align` 支持多选（≥ 2）沿 X/Y/Z 轴按 `Min / Center / Max` 对齐（默认主选中实体为锚点）；`Edit → Distribute` 支持多选（≥ 3）沿 X/Y/Z 轴按包围盒中心均匀分布。自动跳过已包含选中祖先的子节点并用父世界逆矩阵回写局部坐标；零位移不置脏，整批折叠为 1 步 Undo/Redo |
 
@@ -70,18 +70,20 @@
 | **Transform Gizmo** | 视口上方工具条支持切换 `Translate (W)`、`Rotate (E)`、`Scale (R)` 与 `World / Local (X)` 坐标系（窄视口自动折入菜单）。左键优先按 8 逻辑像素容差命中 Gizmo 轴（X/Y/Z 红/绿/蓝；旋转支持外圈屏幕空间 `View` 环与球内自由 `Trackball` 轨球；单选 `Scale` 即使处于 `World` 模式也始终沿实体局部轴缩放）；单次拖拽可移出视口继续，松键折叠为 1 步撤销，失焦或最小化自动回滚至起点 |
 | **多选 Gizmo 变换** | 以有效顶层选中实体（排除隐藏、父级矩阵奇异或已有选中祖先的实体）的世界位置质心为锚点；`World` 用世界轴、`Local` 用主选中旋转轴；缩放沿组轴伸缩相对位置并更新局部缩放尺度，保留实体原有旋转与镜像方向 |
 | **网格吸附（`Snap / Steps...`）** | 默认关闭；开启后对平移、单轴/View 环旋转与相对缩放增量进行量化（`Trackball` 保持连续）；默认步长 `0.5` 单位 / `15°` / `0.1`（10%），下限 `0.01` / `1°` / `0.01`；拖拽期间按住 `Ctrl` 临时反转吸附开关 |
+| **3D 方向轴罗盘与右键菜单** | 视口右上角独立悬浮层显示 3D 方向轴罗盘（自动避让性能悬浮卡片并按 HiDPI/视口短边自适应缩放）；短点击 `±X/±Y/±Z` 平滑飞行切换正交视角，拖动直接旋转轨道相机。视口内独立右键单击（位移小于拖拽阈值且未与左/中键手势并发）按命中实体或空白处弹出对应上下文菜单 |
+| **局部光源视口点选与 Gizmo** | 开启 `Light gizmos` 时可在视口直接点选点光源/聚光灯图标（与实体选中互斥），复用 Translate/Rotate Gizmo 拖拽光源位置与聚光灯朝向（点光源在旋转模式下回退为平移）；拖拽接入光照连续事务，支持吸附、单步 Undo/Redo 以及失焦或按 `Esc` 自动回滚，并与 `Properties → Scene → Lighting` 卡片高亮双向联动 |
 
 ### 3. 属性面板（`Properties`）
 
 `Properties` 拆分为 `Object` 与 `Scene` 两个页签（切换选中实体时保留当前页签；切页、关闭面板或切换选中时自动结算进行中的连续编辑事务）：
 
 - **`Object` 页**：
-  - 顶部可编辑名称和可见性。多选时显示主选、显隐、复制与删除等批量操作。模型分区显示来源、网格与材质槽数，可定位至 Assets 或热重载。
-  - **Transform**：点击 `X`、`Y`、`Z` 重置单轴，点击行标题旁的重置按钮重置整行。`Rotation` 保留欧拉角草稿，连续输入与拖动各折叠为单步撤销。
+  - 顶部可编辑名称和可见性。多选时显示主选、显隐、复制、删除、`Reset Pos / Rot / Scale` 批量重置与 `Unlit / Lambert / PBR` 批量切换 `Shading`（均折叠为单步撤销）。模型分区显示来源、网格与材质槽数，可定位至 Assets 或热重载。
+  - **Transform**：点击 `X`、`Y`、`Z` 重置单轴，点击行标题旁的重置按钮重置整行；拖动数值时按住 `Shift` 可临时降速至 `0.1x` 进行精细微调。`Rotation` 保留欧拉角草稿，连续输入与拖动各折叠为单步撤销。
   - **Shading**：按 `Unlit` / `Lambert` / `PBR` 切换准备模式（源 `unlit` 材质保持不受光），复用 `ModelManager` 缓存并纳入撤销栈。
   - **Material（材质槽覆盖）**：选择源模型材质槽，可预览该槽已有的 PBR 贴图，并查看透明、双面、法线与自发光状态。支持修改基色染色、粗糙度与金属度，以及单槽或全部重置。
 - **`Scene` 页**：
-  - **Lighting**：编辑方向主光（Yaw/Pitch、线性 RGB、强度 `[0, 4]`、环境 `[0, 1]`）与 `Local Lights (N / 16)`（增删 `Point` / `Spot`、单灯启用、`castShadow` 开关、位置/颜色/强度/范围与内外锥角）。
+  - **Lighting**：编辑方向主光（Yaw/Pitch、2D 方向圆盘、线性 RGB、强度 `[0, 4]`、环境 `[0, 1]`）与 `Local Lights (N / 16)`（增删 `Point` / `Spot`、视口双向联动 `Select`/`Selected`、单灯启用、`castShadow` 开关、位置/颜色/强度/范围与内外锥角）。
   - **Display & Environment**：设置背景色、`Tone mapping`（`Off` / `Reinhard` / `ACES Filmic`）、`Exposure (EV)`（`[-8, +8]`）、`Skybox`、`Bloom`（开关/阈值/强度）、`Environment (HDRI)`（按需递归枚举 `.hdr`、支持 `Refresh HDRI` 与 `Restore studio`）以及 `SSAO`（开关/半径/偏移/强度）。
   - **渲染与阴影设置（随场景 JSON 1.5 持久化并接入历史）**：`FXAA`、`IBL` 开关、`Shadows`（全局开关与参数组，兼容 1.0–1.4 旧场景的默认开启与 `depthBias = 0.003`）、`3-cascade CSM`、`Cascade Blend`（仅开启多级联 CSM 时显示，范围 `[0, 0.5]`）、`Shadow size`（`512`–`4096`）、`Spot shadow size`（存在 `Spot` 光源时显示，范围 `256`–`2048`）、`Fit scene bounds`、`Depth bias`（`[0, 0.01]`）与 `Normal bias`（`[0, 0.1]`）；连续滑块拖动经 `PanelTransactionKind::Shadows` 折叠为单步撤销。
 
@@ -96,14 +98,14 @@
 
 ### 5. 文件工作流、快捷键与截图
 
-- **持久化、项目切换与安全写盘**：`File` 菜单提供运行期 `New Project...`（可选 `Studio` / `Blank` 模板并支持勾选设为默认项目根目录写回 `projects_root.txt`）、`Open Project...`（打开已有项目目录）与 `Open Recent`（展示 `<项目名> - <相对场景路径>`，跨项目自动安全换绑 `AssetSource` 并清空缩略图与旧 HDRI 缓存，含 `Clear Recent`），以及 `Open Scene...`、`Save`（`Ctrl+S`）、`Save As...`、`Create Studio Copy from Template...`。未保存修改会在切换/新建项目、打开、清空与退出前弹出确认框。保存先写同目录临时文件、刷盘关闭后再原子替换目标，按使用特性写出 JSON `1.1`–`1.5`。
+- **持久化、项目切换与安全写盘**：`File` 菜单提供卡片化 `Projects...` 管理弹窗（集中展示当前活动项目、默认项目根目录与可一键更改按钮、`New Project...`/`Open Project...` 入口以及带 `Ready`/`Missing` 徽章与单项 `Open`/`Remove` 操作的最近项目卡片列表），并保留 `New Project...`（可选 `Studio` / `Blank` 模板并支持勾选设为默认项目根目录写回 `projects_root.txt`）、`Open Project...`、`Open Recent`（跨项目自动安全换绑 `AssetSource` 并清空缩略图与旧 HDRI 缓存，含 `Clear Recent`）、`Open Scene...`、`Save`（`Ctrl+S`）、`Save As...` 与 `Create Studio Copy from Template...`。未保存修改会在切换/新建项目、打开、清空与退出前弹出确认框。保存先写同目录临时文件、刷盘关闭后再原子替换目标，按使用特性写出 JSON `1.1`–`1.5`。
   > **构建副本提示**：从 `build/<配置>/bin/` 运行且未指定 `--project` / `--scene` 时，默认编辑 `<默认项目根目录>/Studio/` 下的工作副本（优先由 `%LOCALAPPDATA%/Incubator/projects_root.txt` 指定，未配置时回退至 `Documents/Incubator/Studio/`；模板更新与增量构建不覆盖）；如需修改内置模板源资产，应编辑仓库 `assets/templates/studio/` 并登记部署规则。
-- **顶部工具栏**：提供新建、打开、保存、另存和导入，以及撤销、重做。新建后开启未命名文档并清空文档历史。
+- **顶部工具栏**：提供新建、打开、保存、另存、导入，以及带具体操作名悬浮提示的 Undo/Redo 按钮和历史下拉列表（可高亮当前步、标识已保存修订并点击任意历史步骤直接跳转）。新建后开启未命名文档并清空文档历史。
 - **未保存保护**：状态栏圆点表示文档存在未保存修改。此时新建、打开、清空或退出会弹出居中确认框，提供 `Save`、`Discard` 与 `Cancel`。文件对话框和确认框均可用 `Esc` 取消。
 - **命令面板**：按 `Ctrl+K` 或点击状态栏入口，按标题或类别搜索当前可执行的命令。用方向键选中，`Enter` 执行，`Esc` 关闭。
 - **操作反馈**：保存、导入、截图和热重载结果在视口右下角短暂显示。可关闭通知，点击警告或错误可定位到 Console。状态栏显示当前路径、最近反馈、选中数量、坐标空间和吸附状态。
 - **关于与快捷键**：从 `Help → About Incubator` 查看版本和常用快捷键。
-- **快捷键**：`Ctrl+Z`（撤销）、`Ctrl+Y` / `Ctrl+Shift+Z`（重做，上限 64 步，回到已保存修订号自动清除脏标记）、`Ctrl+S`（保存）、`Ctrl+D`（复制）、`Delete`（删除）、`End`（一键落地）、`Ctrl+1..9` / `Alt+1..9`（保存/切换相机书签）、`F`（仅在存在有效选中包围盒时聚焦选中；无选中时不重置相机，需重置时使用工具条 `Reset view` 恢复 `(0,0,6)`）、`W`/`E`/`R`/`X`（Gizmo 模式与坐标系）。文本输入、弹窗与活跃拖拽期间自动屏蔽单键快捷键。
+- **快捷键**：`Ctrl+Z`（撤销）、`Ctrl+Y` / `Ctrl+Shift+Z`（重做，上限 64 步，回到已保存修订号自动清除脏标记）、`Ctrl+S`（保存）、`Ctrl+D`（复制）、`Delete`（删除）、`End`（一键落地）、`H` / `Alt+H`（隐藏选中 / 显示全部隐藏）、`F2`（行内重命名）、`Shift+Space`（一键专注最大化/恢复视口）、`Ctrl+1..9` / `Alt+1..9`（保存/切换相机书签）、`F`（仅在存在有效选中包围盒时聚焦选中；无选中时不重置相机，需重置时使用工具条 `Reset view` 恢复 `(0,0,6)`）、`W`/`E`/`R`/`X`（Gizmo 模式与坐标系）。文本输入、弹窗与活跃拖拽期间自动屏蔽单键快捷键。
 - **视口诊断**：视口 `Display` 菜单提供 `Grid`、`Selection bounds`、`Light gizmos`、`Wireframe`、`Shadow bounds` 与 `Stats overlay`（默认关闭，开启后在右上角以鼠标穿透浮窗实时显示 CPU/FPS、GPU 耗时、绘制统计、Pass 耗时与显存占用）开关，并在菜单内汇总 `CPU frame`、`GPU viewport`、绘制计数、`Pass timings` 与 `GPU memory` 明细。
 - **截图导出**：`File → Export Screenshot...` 调用 `Renderer::captureLastSceneViewport()` 将最近完成的离屏图像（含后处理与选中轮廓、不含 ImGui UI）导出为 PNG。
 

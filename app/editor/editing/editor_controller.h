@@ -131,6 +131,65 @@ namespace Incubator::Editor
         Scene::EntityId hitEntity;
     };
 
+    /// @brief 最近项目卡片条目摘要（零 ImGui 依赖）。
+    struct RecentProjectEntry
+    {
+        std::string projectName;
+        std::string sceneName;
+        std::string scenePath;
+        std::string projectRoot;
+        bool exists = false;
+    };
+
+    /// @brief 视口一键专注最大化模式的纯 C++ 状态机（不污染 `layout.ini`）。
+    struct FocusViewportState
+    {
+        bool active = false;
+        bool savedObjects = true;
+        bool savedProperties = true;
+        bool savedAssets = true;
+        bool savedConsole = true;
+
+        void enter(bool& objectsOpen, bool& propertiesOpen, bool& assetsOpen, bool& consoleOpen) noexcept
+        {
+            if (active)
+                return;
+            savedObjects = objectsOpen;
+            savedProperties = propertiesOpen;
+            savedAssets = assetsOpen;
+            savedConsole = consoleOpen;
+            objectsOpen = false;
+            propertiesOpen = false;
+            assetsOpen = false;
+            consoleOpen = false;
+            active = true;
+        }
+
+        void exit(bool& objectsOpen, bool& propertiesOpen, bool& assetsOpen, bool& consoleOpen) noexcept
+        {
+            if (!active)
+                return;
+            objectsOpen = savedObjects;
+            propertiesOpen = savedProperties;
+            assetsOpen = savedAssets;
+            consoleOpen = savedConsole;
+            active = false;
+        }
+
+        void toggle(bool& objectsOpen, bool& propertiesOpen, bool& assetsOpen, bool& consoleOpen) noexcept
+        {
+            if (active)
+                exit(objectsOpen, propertiesOpen, assetsOpen, consoleOpen);
+            else
+                enter(objectsOpen, propertiesOpen, assetsOpen, consoleOpen);
+        }
+
+        void clearOnManualPanelChange() noexcept
+        {
+            active = false;
+        }
+    };
+
     /// @brief 零 ImGui 依赖的编辑器纯 C++ 控制器。
     /// @note 统一承载文档工作流、未保存拦截、虚拟资产浏览、连续事务通道、视口 Gizmo/相机状态机与叠加图元组装。
     class EditorController
@@ -486,6 +545,12 @@ namespace Incubator::Editor
         bool saveRecentScenes(FileIO::FileIO* fileIO, std::string_view storagePath) const;
         /// @brief 清空内存与持久化的最近场景列表。
         bool clearRecentScenes(FileIO::FileIO* fileIO);
+        /// @brief 返回用于卡片式「Projects」弹窗展示的结构化最近项目条目。
+        std::vector<RecentProjectEntry> recentProjectEntries() const;
+        /// @brief 从最近记录中移除指定场景路径，并在配置可写时同步持久化。
+        bool removeRecentScene(FileIO::FileIO* fileIO, std::string_view path);
+        /// @brief 更新默认新建项目根目录并按需写回 `projects_root.txt`。
+        bool updateDefaultProjectsDirectory(FileIO::FileIO* fileIO, const std::filesystem::path& directory);
         /// @brief 打开指定场景路径；有未保存修改时先进入确认流程（跨项目会拒绝）。
         void requestOpenPath(EditorApp& app, std::string_view path);
         /// @brief 从最近列表打开场景：同项目直接打开，跨项目走运行期项目切换。
