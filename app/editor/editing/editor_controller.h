@@ -513,6 +513,17 @@ namespace Incubator::Editor
         bool undo(EditorApp& app);
         bool redo(Scene::Scene& scene, std::array<float, 4>& clearColor);
         bool redo(EditorApp& app);
+        std::string_view undoLabel() const noexcept
+        {
+            return operations_.undoLabel();
+        }
+        std::string_view redoLabel() const noexcept
+        {
+            return operations_.redoLabel();
+        }
+        /// @brief 跳转至指定编辑历史步骤（`0` 为最早基线），自动结算并同步相机与光源选中。
+        bool jumpToHistory(Scene::Scene& scene, std::array<float, 4>& clearColor, size_t targetStepIndex);
+        bool jumpToHistory(EditorApp& app, size_t targetStepIndex);
 
         std::string statusText() const;
         const std::string& message() const noexcept
@@ -628,6 +639,13 @@ namespace Incubator::Editor
         /// @brief 先结算 Gizmo 与面板事务，再为选中实体切换模型准备着色模式。
         bool setEntityShading(Scene::Scene& scene, std::array<float, 4>& clearColor, Render::ShadingMode shading);
         bool setEntityShading(EditorApp& app, Render::ShadingMode shading);
+        /// @brief 为全部持有模型的选中实体批量切换着色模式并折叠为单步撤销。
+        bool setSelectedShading(Scene::Scene& scene, std::array<float, 4>& clearColor, Render::ShadingMode shading);
+        bool setSelectedShading(EditorApp& app, Render::ShadingMode shading);
+        /// @brief 为选中实体批量重置局部位置、旋转或缩放并折叠为单步撤销。
+        bool resetSelectedTransform(Scene::Scene& scene, const std::array<float, 4>& clearColor, bool resetPosition,
+                                    bool resetRotation, bool resetScale);
+        bool resetSelectedTransform(EditorApp& app, bool resetPosition, bool resetRotation, bool resetScale);
         /// @brief 先结算 Gizmo 与其他面板事务，再为选中实体设置 PBR 材质槽覆盖。
         bool setMaterialOverride(Scene::Scene& scene, std::array<float, 4>& clearColor,
                                  const Scene::MaterialOverride& overrideValue);
@@ -670,8 +688,8 @@ namespace Incubator::Editor
 
         /// @brief 开启指定面板属性通道的连续事务；若已有其他通道事务激活则先自动提交。
         bool beginPanelTransaction(Scene::Scene& scene, const std::array<float, 4>& clearColor,
-                                   PanelTransactionKind kind);
-        bool beginPanelTransaction(EditorApp& app, PanelTransactionKind kind);
+                                   PanelTransactionKind kind, std::string label = {});
+        bool beginPanelTransaction(EditorApp& app, PanelTransactionKind kind, std::string label = {});
 
         /// @brief 提交当前激活的面板属性事务（若存在）。
         void commitPanelTransactions(Scene::Scene& scene, const std::array<float, 4>& clearColor);

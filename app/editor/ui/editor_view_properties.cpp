@@ -403,8 +403,10 @@ namespace Incubator::Editor
         {
             auto lighting = app.scene().lighting();
             const auto lightingState = App::lightingWidget(lighting);
-            bool localChanged = false;
-            bool localActive = false;
+            rows.label("Direction pad");
+            const auto dirPadState = EditorWidgets::directionPad("##dir-light-pad", lighting.direction, 36.0f);
+            bool localChanged = dirPadState.changed;
+            bool localActive = dirPadState.active && windowFocused;
             bool discreteLightEdit = false;
             std::optional<size_t> removeLightIdx;
             std::optional<size_t> selectLightIdx;

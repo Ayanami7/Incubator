@@ -2,6 +2,10 @@
 
 #include <algorithm>
 #include <array>
+#include <cmath>
+#include <glm/common.hpp>
+#include <glm/geometric.hpp>
+#include <glm/trigonometric.hpp>
 #include <string>
 
 #include "app/editor/ui/editor_theme.h"
@@ -45,6 +49,96 @@ namespace Incubator::Editor::EditorWidgets
         }
     }  // namespace
 
+    glm::vec2 directionToPadCoord(const glm::vec3& direction) noexcept
+    {
+        const float len = glm::length(direction);
+        if (!std::isfinite(len) || len <= 1e-6f)
+            return {0.0f, 0.0f};
+        const glm::vec3 d = direction / len;
+        const float yaw = std::atan2(d.x, -d.z);
+        const float pitchDeg = std::clamp(glm::degrees(std::asin(std::clamp(d.y, -1.0f, 1.0f))), -89.0f, 89.0f);
+        const float r = std::clamp((pitchDeg + 89.0f) / 178.0f, 0.0f, 1.0f);
+        return {r * std::sin(yaw), -r * std::cos(yaw)};
+    }
+
+    glm::vec3 padCoordToDirection(glm::vec2 pad) noexcept
+    {
+        if (!std::isfinite(pad.x) || !std::isfinite(pad.y))
+            return {0.0f, -1.0f, 0.0f};
+        const float len = glm::length(pad);
+        const float r = std::clamp(len, 0.0f, 1.0f);
+        const float yaw = r > 1e-5f ? std::atan2(pad.x, -pad.y) : 0.0f;
+        const float pitch = glm::radians(r * 178.0f - 89.0f);
+        const float cosPitch = std::cos(pitch);
+        const glm::vec3 dir(cosPitch * std::sin(yaw), std::sin(pitch), -cosPitch * std::cos(yaw));
+        return glm::normalize(dir);
+    }
+
+    bool dragFloat(const char* label, float* value, float speed, float min, float max, const char* format,
+                   ImGuiSliderFlags flags)
+    {
+        // ImGui 默认按住 Shift 会将拖拽加速 10x，此处屏蔽内置加速以确保按住 Shift 精确降速为 0.1x。
+        const ImGuiSliderFlags effectiveFlags = flags | ImGuiSliderFlags_NoSpeedTweaks;
+        const float effectiveSpeed = ImGui::GetIO().KeyShift ? speed * 0.1f : speed;
+        return ImGui::DragFloat(label, value, effectiveSpeed, min, max, format, effectiveFlags);
+    }
+
+    DirectionPadResult directionPad(const char* id, glm::vec3& direction, float radius)
+    {
+        DirectionPadResult result;
+        if (!std::isfinite(radius) || radius < 16.0f)
+            radius = 38.0f;
+        const float diameter = radius * 2.0f;
+        ImGui::PushID(id);
+        const ImVec2 min = ImGui::GetCursorScreenPos();
+        ImGui::InvisibleButton("##pad", {diameter, diameter});
+        const bool hovered = ImGui::IsItemHovered();
+        const bool active = ImGui::IsItemActive();
+        result.active = active;
+
+        const ImVec2 center(min.x + radius, min.y + radius);
+        if (active)
+        {
+            const ImVec2 mouse = ImGui::GetIO().MousePos;
+            const glm::vec2 raw((mouse.x - center.x) / radius, (mouse.y - center.y) / radius);
+            const glm::vec3 updated = padCoordToDirection(raw);
+            if (glm::distance(updated, direction) > 1e-5f)
+            {
+                direction = updated;
+                result.changed = true;
+            }
+        }
+
+        const glm::vec2 pad = directionToPadCoord(direction);
+        const ImVec2 dot(center.x + pad.x * (radius - 4.0f), center.y + pad.y * (radius - 4.0f));
+        auto* draw = ImGui::GetWindowDrawList();
+        const ImU32 bgColor = ImGui::GetColorU32(active ? EditorTheme::surfacePanelColor()
+                                                        : EditorTheme::surfaceCardColor());
+        const ImU32 borderColor = ImGui::GetColorU32((hovered || active) ? EditorTheme::accentHoverColor()
+                                                                         : EditorTheme::mutedTextColor());
+        const ImU32 gridColor = IM_COL32(180, 190, 205, 64);
+
+        draw->AddCircleFilled(center, radius, bgColor, 32);
+        draw->AddCircle(center, radius * 0.5f, gridColor, 28, 1.0f);
+        draw->AddLine({center.x - radius, center.y}, {center.x + radius, center.y}, gridColor, 1.0f);
+        draw->AddLine({center.x, center.y - radius}, {center.x, center.y + radius}, gridColor, 1.0f);
+        draw->AddCircle(center, radius, borderColor, 32, (hovered || active) ? 1.5f : 1.0f);
+        draw->AddLine(center, dot, ImGui::GetColorU32(EditorTheme::warningColor()), 1.5f);
+        draw->AddCircleFilled(dot, 4.5f, ImGui::GetColorU32(EditorTheme::warningColor()), 14);
+        draw->AddCircle(dot, 4.5f, IM_COL32(20, 24, 30, 220), 14, 1.0f);
+
+        if (hovered || active)
+        {
+            const float len = glm::length(direction);
+            const glm::vec3 d = len > 1e-6f ? direction / len : glm::vec3(0.0f, -1.0f, 0.0f);
+            const float yawDeg = glm::degrees(std::atan2(d.x, -d.z));
+            const float pitchDeg = glm::degrees(std::asin(std::clamp(d.y, -1.0f, 1.0f)));
+            ImGui::SetItemTooltip("Yaw %.0f deg, Pitch %.0f deg", yawDeg, pitchDeg);
+        }
+        ImGui::PopID();
+        return result;
+    }
+
     bool vec3Control(const char* id, glm::vec3& value, const Vec3Options& options, const Vec3Callbacks& callbacks)
     {
         const std::array axes{"X", "Y", "Z"};
@@ -68,8 +162,8 @@ namespace Incubator::Editor::EditorWidgets
             ImGui::SetItemTooltip("Reset %s", axes[axis]);
             ImGui::SameLine(0.0f, style.ItemInnerSpacing.x);
             ImGui::SetNextItemWidth(std::max(1.0f, columnWidth - badgeWidth - style.ItemInnerSpacing.x));
-            const bool edited = ImGui::DragFloat("", &value[axis], options.step, options.min, options.max,
-                                                options.format, ImGuiSliderFlags_AlwaysClamp);
+            const bool edited = dragFloat("", &value[axis], options.step, options.min, options.max, options.format,
+                                          ImGuiSliderFlags_AlwaysClamp);
             if (ImGui::IsItemActivated() && callbacks.begin)
                 callbacks.begin();
             if (edited && callbacks.change)

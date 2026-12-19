@@ -30,6 +30,16 @@ namespace Incubator::Editor
         std::vector<std::string> affectedTexturePaths;
     };
 
+    /// @brief 编辑历史时间线单步摘要（用于工具栏 Tooltip 与历史下拉跳转）。
+    struct HistoryEntry
+    {
+        size_t stepIndex = 0;     ///< 0 为基线状态，undoStack 长度为当前所在步骤。
+        std::string label;        ///< 语义化操作名称。
+        uint64_t revision = 0;    ///< 该步骤对应的文档修订号。
+        bool isCurrent = false;   ///< 是否为当前所处步骤。
+        bool isSaved = false;     ///< 是否与已保存修订号一致。
+    };
+
     /// @brief 组合选择状态并执行场景编辑与文件操作，维护文档脏状态与编辑历史，不持有场景或实体指针。
     class EditorOperations
     {
@@ -81,6 +91,12 @@ namespace Incubator::Editor
         bool setVisible(Scene::Scene& scene, const std::array<float, 4>& clearColor, Scene::EntityId id, bool visible);
         /// @brief 为选中实体切换模型准备着色模式，成功替换后压入一条撤销记录；失败保留原模型与历史。
         bool setEntityShading(Scene::Scene& scene, const std::array<float, 4>& clearColor, Render::ShadingMode shading);
+        /// @brief 为全部持有模型的选中实体批量切换着色模式并折叠为单步撤销；失败时保持原场景与历史。
+        bool setSelectedShading(Scene::Scene& scene, const std::array<float, 4>& clearColor,
+                                Render::ShadingMode shading);
+        /// @brief 为选中实体批量重置局部位置、旋转或缩放，折叠为单步撤销；无变化时不入栈。
+        bool resetSelectedTransform(Scene::Scene& scene, const std::array<float, 4>& clearColor, bool resetPosition,
+                                    bool resetRotation, bool resetScale);
         /// @brief 为选中实体指定源材质槽设置 PBR 覆盖，按需构建独立 GPU 材质并支持连续事务或单步历史。
         bool setMaterialOverride(Scene::Scene& scene, const std::array<float, 4>& clearColor,
                                  const Scene::MaterialOverride& overrideValue);
@@ -130,15 +146,25 @@ namespace Incubator::Editor
             return transaction_.has_value();
         }
         /// @brief 开始一次连续编辑事务，采集起始场景与背景色快照；若已在事务中则保持当前起始快照。
-        void beginTransaction(const Scene::Scene& scene, const std::array<float, 4>& clearColor);
-        /// @brief 提交当前连续编辑事务；若实体、相机、光照、显示设置、环境路径或背景色相对起始快照发生变化则压入 1 条撤销记录，未变化则静默丢弃。
-        bool commitTransaction(const Scene::Scene& scene, const std::array<float, 4>& clearColor);
+        void beginTransaction(const Scene::Scene& scene, const std::array<float, 4>& clearColor,
+                              std::string label = "Edit");
+        /// @brief 提交当前连续编辑事务；若状态相对起始快照发生变化则压入 1 条撤销记录，未变化则静默丢弃。
+        bool commitTransaction(const Scene::Scene& scene, const std::array<float, 4>& clearColor,
+                               std::string label = {});
         /// @brief 取消当前连续编辑事务并回滚场景与背景色到起始快照，不产生历史记录且不修改 revision。
         bool cancelTransaction(Scene::Scene& scene, std::array<float, 4>& clearColor);
         /// @brief 撤销最近一次历史记录并还原 Scene、clearColor、选中集合及主选中。
         bool undo(Scene::Scene& scene, std::array<float, 4>& clearColor);
         /// @brief 重做最近一次被撤销的记录并还原 Scene、clearColor、选中集合及主选中。
         bool redo(Scene::Scene& scene, std::array<float, 4>& clearColor);
+        /// @brief 返回即将被撤销的操作名称；无撤销记录时返回空视图。
+        std::string_view undoLabel() const noexcept;
+        /// @brief 返回即将被重做的操作名称；无重做记录时返回空视图。
+        std::string_view redoLabel() const noexcept;
+        /// @brief 按时间顺序返回基线与全部可撤销/可重做历史步骤摘要。
+        std::vector<HistoryEntry> historyEntries() const;
+        /// @brief 跳转至指定历史步骤（`0` 为最早基线），自动复用撤销/重做并同步脏状态。
+        bool jumpToHistory(Scene::Scene& scene, std::array<float, 4>& clearColor, size_t targetStepIndex);
 
         bool save(FileIO::FileIO& file, const Scene::Scene& scene, const std::array<float, 4>& color,
                   std::string_view path);
@@ -193,11 +219,12 @@ namespace Incubator::Editor
             std::array<float, 4> clearColor{0.12f, 0.16f, 0.22f, 1.0f};
             EditorSelection selection;
             uint64_t revision = 0;
+            std::string label;
         };
 
         HistorySnapshot captureSnapshot(const Scene::Scene& scene, const std::array<float, 4>& clearColor,
-                                        uint64_t revision) const;
-        void pushUndoSnapshot(HistorySnapshot before);
+                                        uint64_t revision, std::string label = {}) const;
+        void pushUndoSnapshot(HistorySnapshot before, std::string label = "Edit");
         void applySnapshot(Scene::Scene& scene, std::array<float, 4>& clearColor, const HistorySnapshot& snapshot);
         void resetDocumentHistory(std::string_view path);
         static std::string logPath(std::string_view path);

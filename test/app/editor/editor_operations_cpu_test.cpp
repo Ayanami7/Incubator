@@ -619,4 +619,99 @@ namespace
         EXPECT_FALSE(scene.fxaaEnabled());
         EXPECT_FALSE(operations.isDirty());
     }
+
+    TEST(EditorOperationsHistoryTest, HistoryLabelsJumpToHistoryAndDirtyRevisionSync)
+    {
+        Editor::EditorOperations operations;
+        Scene::Scene scene;
+        std::array<float, 4> clearColor{0.1f, 0.1f, 0.1f, 1.0f};
+        const auto id = scene.createEntity(nullptr, Scene::Transform({0.0f, 0.0f, 0.0f}), true, "Item");
+        operations.select(id);
+
+        EXPECT_TRUE(operations.undoLabel().empty());
+        EXPECT_TRUE(operations.redoLabel().empty());
+
+        ASSERT_TRUE(operations.rename(scene, clearColor, "Step1"));
+        EXPECT_EQ(operations.undoLabel(), "Rename object");
+
+        operations.beginTransaction(scene, clearColor, "Move light");
+        auto lighting = scene.lighting();
+        lighting.intensity = 2.5f;
+        ASSERT_TRUE(operations.setLighting(scene, clearColor, lighting));
+        ASSERT_TRUE(operations.commitTransaction(scene, clearColor));
+        EXPECT_EQ(operations.undoLabel(), "Move light");
+
+        ASSERT_TRUE(operations.setTransform(scene, clearColor, Scene::Transform({3.0f, 0.0f, 0.0f})));
+        EXPECT_EQ(operations.undoLabel(), "Transform object");
+
+        const auto entries = operations.historyEntries();
+        ASSERT_EQ(entries.size(), 4u);
+        EXPECT_EQ(entries[0].label, "Initial state");
+        EXPECT_TRUE(entries[0].isSaved);
+        EXPECT_FALSE(entries[0].isCurrent);
+        EXPECT_EQ(entries[1].label, "Rename object");
+        EXPECT_EQ(entries[2].label, "Move light");
+        EXPECT_EQ(entries[3].label, "Transform object");
+        EXPECT_TRUE(entries[3].isCurrent);
+
+        EXPECT_FALSE(operations.jumpToHistory(scene, clearColor, 99u));
+        ASSERT_TRUE(operations.jumpToHistory(scene, clearColor, 0u));
+        EXPECT_FALSE(operations.isDirty());
+        EXPECT_EQ(scene.find(id)->name, "Item");
+        EXPECT_FLOAT_EQ(scene.lighting().intensity, 1.0f);
+        EXPECT_EQ(operations.redoLabel(), "Rename object");
+
+        ASSERT_TRUE(operations.jumpToHistory(scene, clearColor, 2u));
+        EXPECT_TRUE(operations.isDirty());
+        EXPECT_EQ(scene.find(id)->name, "Step1");
+        EXPECT_FLOAT_EQ(scene.lighting().intensity, 2.5f);
+        EXPECT_EQ(scene.find(id)->transform.position(), glm::vec3(0.0f, 0.0f, 0.0f));
+        EXPECT_EQ(operations.undoLabel(), "Move light");
+        EXPECT_EQ(operations.redoLabel(), "Transform object");
+
+        ASSERT_TRUE(operations.jumpToHistory(scene, clearColor, 3u));
+        EXPECT_EQ(scene.find(id)->transform.position(), glm::vec3(3.0f, 0.0f, 0.0f));
+    }
+
+    TEST(EditorOperationsHistoryTest, ResetSelectedTransformFoldsIntoSingleUndoAndIgnoresNoOps)
+    {
+        Editor::EditorOperations operations;
+        Scene::Scene scene;
+        std::array<float, 4> clearColor{0.1f, 0.1f, 0.1f, 1.0f};
+        const auto a = scene.createEntity(
+            nullptr,
+            Scene::Transform({2.0f, 3.0f, 4.0f}, glm::angleAxis(0.5f, glm::vec3(0.0f, 1.0f, 0.0f)),
+                             {2.0f, 2.0f, 2.0f}),
+            true, "A");
+        const auto b = scene.createEntity(
+            nullptr,
+            Scene::Transform({-1.0f, 5.0f, 0.0f}, glm::angleAxis(-0.3f, glm::vec3(1.0f, 0.0f, 0.0f)),
+                             {0.5f, 1.5f, 1.0f}),
+            true, "B");
+        const std::array sel{a, b};
+        operations.selectMany(sel, a);
+
+        ASSERT_TRUE(operations.resetSelectedTransform(scene, clearColor, true, false, false));
+        EXPECT_EQ(scene.find(a)->transform.position(), glm::vec3(0.0f));
+        EXPECT_EQ(scene.find(b)->transform.position(), glm::vec3(0.0f));
+        EXPECT_EQ(operations.undoLabel(), "Reset position");
+        EXPECT_FALSE(operations.resetSelectedTransform(scene, clearColor, true, false, false));
+
+        ASSERT_TRUE(operations.resetSelectedTransform(scene, clearColor, false, true, false));
+        EXPECT_NEAR(std::abs(glm::dot(scene.find(a)->transform.rotation(), glm::quat(1.0f, 0.0f, 0.0f, 0.0f))), 1.0f,
+                    1e-5f);
+        EXPECT_EQ(operations.undoLabel(), "Reset rotation");
+
+        ASSERT_TRUE(operations.resetSelectedTransform(scene, clearColor, false, false, true));
+        EXPECT_EQ(scene.find(a)->transform.scale(), glm::vec3(1.0f));
+        EXPECT_EQ(scene.find(b)->transform.scale(), glm::vec3(1.0f));
+        EXPECT_EQ(operations.undoLabel(), "Reset scale");
+
+        ASSERT_TRUE(operations.undo(scene, clearColor));
+        EXPECT_EQ(scene.find(a)->transform.scale(), glm::vec3(2.0f));
+        ASSERT_TRUE(operations.undo(scene, clearColor));
+        ASSERT_TRUE(operations.undo(scene, clearColor));
+        EXPECT_EQ(scene.find(a)->transform.position(), glm::vec3(2.0f, 3.0f, 4.0f));
+        EXPECT_FALSE(operations.isDirty());
+    }
 }  // namespace

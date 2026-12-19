@@ -3,6 +3,7 @@
 #include <functional>
 #include <span>
 
+#include <glm/vec2.hpp>
 #include <glm/vec3.hpp>
 
 #include "app/editor/ui/editor_icons.h"
@@ -27,9 +28,28 @@ namespace Incubator::Editor::EditorWidgets
         std::function<void()> end;
     };
 
-    /// @brief 绘制等宽三轴数值输入，轴标按钮可重置对应分量。
+    /// @brief 2D 方向圆盘控件的当帧交互状态。
+    struct DirectionPadResult
+    {
+        bool changed = false;
+        bool active = false;
+    };
+
+    /// @brief 将世界空间方向向量映射为 2D 圆盘归一化坐标（单位圆内，半径表示俯仰角）。
+    glm::vec2 directionToPadCoord(const glm::vec3& direction) noexcept;
+    /// @brief 将 2D 圆盘归一化坐标反算为归一化世界空间方向向量（自动钳制到单位圆内）。
+    glm::vec3 padCoordToDirection(glm::vec2 pad) noexcept;
+
+    /// @brief 绘制等宽三轴数值输入，轴标按钮可重置对应分量；按住 Shift 拖动时步长降为 0.1x。
     bool vec3Control(const char* id, glm::vec3& value, const Vec3Options& options = {},
                      const Vec3Callbacks& callbacks = {});
+
+    /// @brief 支持按住 Shift 精细降速（0.1x）的通用浮点拖拽控件。
+    bool dragFloat(const char* label, float* value, float speed = 0.05f, float min = 0.0f, float max = 0.0f,
+                   const char* format = "%.3f", ImGuiSliderFlags flags = 0);
+
+    /// @brief 绘制圆形 2D 光照方向调节圆盘，拖动实时更新归一化方向向量。
+    DirectionPadResult directionPad(const char* id, glm::vec3& direction, float radius = 38.0f);
 
     /// @brief 分段按钮的可读标签、可选图标和悬停提示。
     struct Segment

@@ -944,6 +944,23 @@ namespace Incubator::Editor
         return redo(app.scene(), app.clearColor());
     }
 
+    bool EditorController::jumpToHistory(Scene::Scene& scene, std::array<float, 4>& clearColor, size_t targetStepIndex)
+    {
+        cancelGizmoDrag(scene, clearColor);
+        if (!operations_.jumpToHistory(scene, clearColor, targetStepIndex))
+            return false;
+        activePanelTransaction_ = PanelTransactionKind::None;
+        marqueeDrag_.reset();
+        pruneSelectedLocalLight(scene);
+        orbit_.synchronize(scene.camera());
+        return true;
+    }
+
+    bool EditorController::jumpToHistory(EditorApp& app, size_t targetStepIndex)
+    {
+        return jumpToHistory(app.scene(), app.clearColor(), targetStepIndex);
+    }
+
     std::string EditorController::statusText() const
     {
         std::string text =
@@ -1165,6 +1182,34 @@ namespace Incubator::Editor
         return setEntityShading(app.scene(), app.clearColor(), shading);
     }
 
+    bool EditorController::setSelectedShading(Scene::Scene& scene, std::array<float, 4>& clearColor,
+                                              Render::ShadingMode shading)
+    {
+        cancelGizmoDrag(scene, clearColor);
+        commitPanelTransactions(scene, clearColor);
+        return operations_.setSelectedShading(scene, clearColor, shading);
+    }
+
+    bool EditorController::setSelectedShading(EditorApp& app, Render::ShadingMode shading)
+    {
+        return setSelectedShading(app.scene(), app.clearColor(), shading);
+    }
+
+    bool EditorController::resetSelectedTransform(Scene::Scene& scene, const std::array<float, 4>& clearColor,
+                                                  bool resetPosition, bool resetRotation, bool resetScale)
+    {
+        auto mutableColor = clearColor;
+        cancelGizmoDrag(scene, mutableColor);
+        commitPanelTransactions(scene, clearColor);
+        return operations_.resetSelectedTransform(scene, clearColor, resetPosition, resetRotation, resetScale);
+    }
+
+    bool EditorController::resetSelectedTransform(EditorApp& app, bool resetPosition, bool resetRotation,
+                                                  bool resetScale)
+    {
+        return resetSelectedTransform(app.scene(), app.clearColor(), resetPosition, resetRotation, resetScale);
+    }
+
     bool EditorController::setMaterialOverride(Scene::Scene& scene, std::array<float, 4>& clearColor,
                                                const Scene::MaterialOverride& overrideValue)
     {
@@ -1355,7 +1400,7 @@ namespace Incubator::Editor
     }
 
     bool EditorController::beginPanelTransaction(Scene::Scene& scene, const std::array<float, 4>& clearColor,
-                                                 PanelTransactionKind kind)
+                                                 PanelTransactionKind kind, std::string label)
     {
         if (kind == PanelTransactionKind::None)
             return false;
@@ -1363,15 +1408,28 @@ namespace Incubator::Editor
             commitPanelTransactions(scene, clearColor);
         if (!operations_.inTransaction())
         {
-            operations_.beginTransaction(scene, clearColor);
+            if (label.empty())
+            {
+                switch (kind)
+                {
+                    case PanelTransactionKind::Entity: label = "Edit object"; break;
+                    case PanelTransactionKind::Material: label = "Edit material"; break;
+                    case PanelTransactionKind::Lighting: label = "Edit lighting"; break;
+                    case PanelTransactionKind::Shadows: label = "Edit shadows"; break;
+                    case PanelTransactionKind::Display: label = "Edit display"; break;
+                    case PanelTransactionKind::Background: label = "Edit background"; break;
+                    case PanelTransactionKind::None: break;
+                }
+            }
+            operations_.beginTransaction(scene, clearColor, std::move(label));
             activePanelTransaction_ = operations_.inTransaction() ? kind : PanelTransactionKind::None;
         }
         return activePanelTransaction_ == kind;
     }
 
-    bool EditorController::beginPanelTransaction(EditorApp& app, PanelTransactionKind kind)
+    bool EditorController::beginPanelTransaction(EditorApp& app, PanelTransactionKind kind, std::string label)
     {
-        return beginPanelTransaction(app.scene(), app.clearColor(), kind);
+        return beginPanelTransaction(app.scene(), app.clearColor(), kind, std::move(label));
     }
 
     void EditorController::commitPanelTransactions(Scene::Scene& scene, const std::array<float, 4>& clearColor)

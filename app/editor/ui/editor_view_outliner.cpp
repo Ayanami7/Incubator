@@ -526,6 +526,37 @@ namespace Incubator::Editor
         ImGui::SameLine();
         if (ImGui::Button("Delete selected"))
             controller_.deleteSelected(app);
+        ImGui::Spacing();
+        ImGui::TextUnformatted("Reset Transform");
+        if (ImGui::SmallButton("Reset Pos##multi-reset-pos"))
+            controller_.resetSelectedTransform(app, true, false, false);
+        ImGui::SameLine();
+        if (ImGui::SmallButton("Reset Rot##multi-reset-rot"))
+            controller_.resetSelectedTransform(app, false, true, false);
+        ImGui::SameLine();
+        if (ImGui::SmallButton("Reset Scale##multi-reset-scale"))
+            controller_.resetSelectedTransform(app, false, false, true);
+        const bool hasModel = std::ranges::any_of(controller_.selectedEntities(), [&](Scene::EntityId id) {
+            const auto* entity = app.scene().find(id);
+            return entity && entity->model != nullptr;
+        });
+        if (hasModel)
+        {
+            ImGui::Spacing();
+            ImGui::TextUnformatted("Shading");
+            ImGui::SameLine();
+            ImGui::SetNextItemWidth(-1.0f);
+            if (ImGui::BeginCombo("##multi-shading", "Apply to selected..."))
+            {
+                if (ImGui::Selectable("Unlit"))
+                    controller_.setSelectedShading(app, Render::ShadingMode::Unlit);
+                if (ImGui::Selectable("Lambert"))
+                    controller_.setSelectedShading(app, Render::ShadingMode::Lambert);
+                if (ImGui::Selectable("PBR"))
+                    controller_.setSelectedShading(app, Render::ShadingMode::Pbr);
+                ImGui::EndCombo();
+            }
+        }
         return true;
     }
 }  // namespace Incubator::Editor

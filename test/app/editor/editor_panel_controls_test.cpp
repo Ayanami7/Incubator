@@ -1,3 +1,4 @@
+#include "app/editor/ui/editor_widgets.h"
 #include "editor_test_fixture.h"
 
 namespace Incubator::Test
@@ -171,6 +172,82 @@ namespace Incubator::Test
                      [&](auto& app) { editor.ui(app); }, {}, {},
                      [&](auto& app) { editor.layout(app); }});
         EXPECT_EQ(step, 3);
+        cleanValidation();
+    }
+
+    TEST_F(EditorPanelControlsTest, HistoryJumpAndBatchResetAndShadingWorkWithSingleUndo)
+    {
+        copyShowcaseModels();
+        Editor::EditorApp session(options(false, 1280, 720), userConfigDir());
+        Editor::EditorView editor;
+        Scene::EntityId a, b;
+        int frame = 0;
+        bool verified = false;
+        session.run({[&](auto& app) {
+                         editor.initialize(app, "assets/scenes/mixed.json");
+                         ASSERT_GE(app.scene().entities().size(), 2u);
+                         a = app.scene().entities()[0].id;
+                         b = app.scene().entities()[1].id;
+                     },
+                     [&](auto& app, const auto&) {
+                         if (++frame > 20)
+                         {
+                             app.requestExit();
+                             return;
+                         }
+                         if (frame == 3)
+                         {
+                             // 1. 多选批量重置 Position 并验证单步 Undo。
+                             ASSERT_TRUE(app.scene().setTransform(a, Scene::Transform({2.0f, 1.0f, 0.0f})));
+                             ASSERT_TRUE(app.scene().setTransform(b, Scene::Transform({-3.0f, 2.0f, 1.0f})));
+                             const std::array sel{a, b};
+                             editor.controller().operations().selectMany(sel, a);
+                             ASSERT_TRUE(editor.controller().resetSelectedTransform(app, true, false, false));
+                             EXPECT_EQ(app.scene().find(a)->transform.position(), glm::vec3(0.0f));
+                             EXPECT_EQ(app.scene().find(b)->transform.position(), glm::vec3(0.0f));
+                             EXPECT_EQ(editor.controller().undoLabel(), "Reset position");
+
+                             // 2. 多选批量切换 Shading 为 PBR 并验证单步 Undo。
+                             ASSERT_TRUE(editor.controller().setSelectedShading(app, Render::ShadingMode::Pbr));
+                             EXPECT_EQ(app.scene().find(a)->model->source().options().shading,
+                                       Render::ShadingMode::Pbr);
+                             EXPECT_EQ(app.scene().find(b)->model->source().options().shading,
+                                       Render::ShadingMode::Pbr);
+                             EXPECT_EQ(editor.controller().undoLabel(), "Set shading (PBR)");
+
+                             // 3. 方向光连续事务折叠与历史跳转。
+                             ASSERT_TRUE(editor.controller().beginPanelTransaction(
+                                 app, Editor::PanelTransactionKind::Lighting, "Edit direction"));
+                             auto lighting = app.scene().lighting();
+                             lighting.direction = Editor::EditorWidgets::padCoordToDirection({0.4f, -0.3f});
+                             ASSERT_TRUE(editor.controller().operations().setLighting(app.scene(), app.clearColor(),
+                                                                                      lighting));
+                             lighting.direction = Editor::EditorWidgets::padCoordToDirection({0.6f, 0.2f});
+                             ASSERT_TRUE(editor.controller().operations().setLighting(app.scene(), app.clearColor(),
+                                                                                      lighting));
+                             editor.controller().commitPanelTransactions(app);
+                             EXPECT_EQ(editor.controller().undoLabel(), "Edit direction");
+
+                             const auto entries = editor.controller().operations().historyEntries();
+                             ASSERT_EQ(entries.size(), 4u);
+                             EXPECT_TRUE(entries[0].isSaved);
+                             EXPECT_TRUE(entries[3].isCurrent);
+
+                             ASSERT_TRUE(editor.controller().jumpToHistory(app, 1u));
+                             EXPECT_EQ(app.scene().find(a)->transform.position(), glm::vec3(0.0f));
+                             EXPECT_NE(app.scene().find(a)->model->source().options().shading,
+                                       Render::ShadingMode::Pbr);
+                             EXPECT_EQ(editor.controller().redoLabel(), "Set shading (PBR)");
+
+                             ASSERT_TRUE(editor.controller().jumpToHistory(app, 0u));
+                             EXPECT_FALSE(editor.controller().isDirty());
+                             verified = true;
+                             app.requestExit();
+                         }
+                     },
+                     [&](auto& app) { editor.ui(app); }, {}, {},
+                     [&](auto& app) { editor.layout(app); }});
+        EXPECT_TRUE(verified);
         cleanValidation();
     }
 }  // namespace Incubator::Test

@@ -512,7 +512,10 @@ namespace Incubator::Editor
                 {
                     auto drag = beginLocalLightGizmoDrag(scene, *selectedLocalLight_, gizmoMode_, hoveredGizmoAxis_,
                                                          extent, region, cursorScreenPos, gizmoScreenLength);
-                    if (drag.active && beginPanelTransaction(scene, clearColor, PanelTransactionKind::Lighting))
+                    const char* dragLabel =
+                        drag.mode == GizmoMode::Rotate ? "Rotate spot light" : "Move local light";
+                    if (drag.active &&
+                        beginPanelTransaction(scene, clearColor, PanelTransactionKind::Lighting, dragLabel))
                     {
                         lightGizmoDragging_ = true;
                         lightGizmoIndex_ = *selectedLocalLight_;
@@ -528,7 +531,10 @@ namespace Incubator::Editor
                     if (drag.active)
                     {
                         commitPanelTransactions(scene, clearColor);
-                        operations_.beginTransaction(scene, clearColor);
+                        const char* dragLabel = gizmoMode_ == GizmoMode::Translate ? "Move object"
+                                                : gizmoMode_ == GizmoMode::Rotate  ? "Rotate object"
+                                                                                   : "Scale object";
+                        operations_.beginTransaction(scene, clearColor, dragLabel);
                         gizmoDrag_ = std::move(drag);
                     }
                 }

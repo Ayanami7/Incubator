@@ -68,7 +68,7 @@ namespace Incubator::Editor
 
     EditorOperations::HistorySnapshot EditorOperations::captureSnapshot(const Scene::Scene& scene,
                                                                         const std::array<float, 4>& clearColor,
-                                                                        uint64_t revision) const
+                                                                        uint64_t revision, std::string label) const
     {
         const auto entities = scene.entities();
         return {std::vector<Scene::Entity>(entities.begin(), entities.end()),
@@ -80,11 +80,13 @@ namespace Incubator::Editor
                 scene.environmentPath(),
                 clearColor,
                 selection_,
-                revision};
+                revision,
+                std::move(label)};
     }
 
-    void EditorOperations::pushUndoSnapshot(HistorySnapshot before)
+    void EditorOperations::pushUndoSnapshot(HistorySnapshot before, std::string label)
     {
+        before.label = label.empty() ? std::string("Edit") : std::move(label);
         undoStack_.push_back(std::move(before));
         if (undoStack_.size() > MAX_HISTORY)
         {
@@ -114,14 +116,17 @@ namespace Incubator::Editor
         currentRevision_ = snapshot.revision;
     }
 
-    void EditorOperations::beginTransaction(const Scene::Scene& scene, const std::array<float, 4>& clearColor)
+    void EditorOperations::beginTransaction(const Scene::Scene& scene, const std::array<float, 4>& clearColor,
+                                            std::string label)
     {
         if (transaction_)
             return;
-        transaction_ = captureSnapshot(scene, clearColor, currentRevision_);
+        transaction_ = captureSnapshot(scene, clearColor, currentRevision_,
+                                       label.empty() ? std::string("Edit") : std::move(label));
     }
 
-    bool EditorOperations::commitTransaction(const Scene::Scene& scene, const std::array<float, 4>& clearColor)
+    bool EditorOperations::commitTransaction(const Scene::Scene& scene, const std::array<float, 4>& clearColor,
+                                             std::string label)
     {
         if (!transaction_)
             return false;
@@ -130,7 +135,8 @@ namespace Incubator::Editor
         if (sameSnapshotState(before.entities, before.lighting, before.display, before.shadows, before.iblEnabled,
                               before.fxaaEnabled, before.environmentPath, before.clearColor, scene, clearColor))
             return false;
-        pushUndoSnapshot(std::move(before));
+        std::string resolvedLabel = !label.empty() ? std::move(label) : std::move(before.label);
+        pushUndoSnapshot(std::move(before), std::move(resolvedLabel));
         return true;
     }
 
@@ -154,7 +160,7 @@ namespace Incubator::Editor
             auto name = Utils::Utf8::toUtf8String(Utils::Utf8::toFsPath(path).stem());
             auto before = captureSnapshot(scene, clearColor, currentRevision_);
             selection_.select(scene.createEntity(std::move(model), transform, true, std::move(name)));
-            pushUndoSnapshot(std::move(before));
+            pushUndoSnapshot(std::move(before), "Add model");
             messageError_ = false;
             message_ = "Added model: " + std::string(path);
             Log::Registry::get("editor").info("{}", message_);
@@ -190,7 +196,9 @@ namespace Incubator::Editor
                                    : std::string(entityName);
             auto before = captureSnapshot(scene, clearColor, currentRevision_);
             selection_.select(scene.createEntity(std::move(model), transform, true, std::move(name)));
-            pushUndoSnapshot(std::move(before));
+            pushUndoSnapshot(std::move(before),
+                             entityName.empty() ? std::string("Create primitive")
+                                                : fmt::format("Create {}", entityName));
             messageError_ = false;
             message_ = "Created primitive: " + std::string(entityName);
             Log::Registry::get("editor").info("{}", message_);
@@ -212,7 +220,7 @@ namespace Incubator::Editor
         auto before = captureSnapshot(scene, clearColor, currentRevision_);
         const auto id = scene.createEntity(nullptr, Scene::Transform{}, true, std::move(name));
         selection_.select(id);
-        pushUndoSnapshot(std::move(before));
+        pushUndoSnapshot(std::move(before), "Create empty object");
         messageError_ = false;
         message_ = fmt::format("Created empty object #{}", id.value());
         Log::Registry::get("editor").info("{}", message_);
@@ -231,7 +239,7 @@ namespace Incubator::Editor
         auto before = captureSnapshot(scene, clearColor, currentRevision_);
         if (!selection_.rename(scene, std::move(name)))
             return false;
-        pushUndoSnapshot(std::move(before));
+        pushUndoSnapshot(std::move(before), "Rename object");
         return true;
     }
 
@@ -257,7 +265,7 @@ namespace Incubator::Editor
             return found;
         const bool ownsTransaction = !transaction_;
         if (ownsTransaction)
-            beginTransaction(scene, clearColor);
+            beginTransaction(scene, clearColor, visible ? "Show objects" : "Hide objects");
         for (const auto id : selected)
             scene.setVisible(id, visible);
         if (ownsTransaction)
@@ -283,7 +291,7 @@ namespace Incubator::Editor
             if (!entity.visible)
                 scene.setVisible(entity.id, true);
         }
-        pushUndoSnapshot(std::move(before));
+        pushUndoSnapshot(std::move(before), "Show all hidden");
         setStatus(hiddenCount == 1u ? "Showed 1 hidden object"
                                     : fmt::format("Showed {} hidden objects", hiddenCount),
                   NoticeLevel::Info);
@@ -303,7 +311,7 @@ namespace Incubator::Editor
         auto before = captureSnapshot(scene, clearColor, currentRevision_);
         if (!scene.setVisible(id, visible))
             return false;
-        pushUndoSnapshot(std::move(before));
+        pushUndoSnapshot(std::move(before), visible ? "Show object" : "Hide object");
         return true;
     }
 
@@ -326,12 +334,12 @@ namespace Incubator::Editor
             auto before = captureSnapshot(scene, clearColor, currentRevision_);
             if (!scene.setModel(entity->id, std::move(model)))
                 return false;
-            pushUndoSnapshot(std::move(before));
+            const char* shadingName = shading == Render::ShadingMode::Unlit ? "Unlit"
+                                      : shading == Render::ShadingMode::Pbr ? "PBR"
+                                                                            : "Lambert";
+            pushUndoSnapshot(std::move(before), fmt::format("Set shading ({})", shadingName));
             messageError_ = false;
-            message_ = fmt::format("Updated shading for '{}' to {}", entity->name,
-                                   shading == Render::ShadingMode::Unlit ? "Unlit"
-                                   : shading == Render::ShadingMode::Pbr ? "PBR"
-                                                                         : "Lambert");
+            message_ = fmt::format("Updated shading for '{}' to {}", entity->name, shadingName);
             Log::Registry::get("editor").info("{}", message_);
             return true;
         }
@@ -342,6 +350,83 @@ namespace Incubator::Editor
                 Log::Registry::get("editor").error("{}", message_);
             return false;
         }
+    }
+
+    bool EditorOperations::setSelectedShading(Scene::Scene& scene, const std::array<float, 4>& clearColor,
+                                              Render::ShadingMode shading)
+    {
+        commitTransaction(scene, clearColor);
+        struct PendingModel
+        {
+            Scene::EntityId id;
+            std::shared_ptr<const Model::PreparedModel> model;
+        };
+        std::vector<PendingModel> updates;
+        try
+        {
+            for (const auto id : selection_.selectedEntities())
+            {
+                const auto* entity = scene.find(id);
+                if (!entity || !entity->model)
+                    continue;
+                const auto& source = entity->model->source();
+                if (source.options().shading == shading)
+                    continue;
+                Model::PrepareOptions options = source.options();
+                options.shading = shading;
+                updates.push_back({id, cache_->resolve(Model::ModelReference(source.path(), options))});
+            }
+        }
+        catch (const Error::Exception& error)
+        {
+            setStatus("Cannot update shading: " + error.message(), true);
+            if (!dynamic_cast<const Model::LoadError*>(&error))
+                Log::Registry::get("editor").error("{}", message_);
+            return false;
+        }
+        if (updates.empty())
+            return false;
+        auto before = captureSnapshot(scene, clearColor, currentRevision_);
+        for (auto& item : updates)
+            scene.setModel(item.id, std::move(item.model));
+        const char* shadingName = shading == Render::ShadingMode::Unlit ? "Unlit"
+                                  : shading == Render::ShadingMode::Pbr ? "PBR"
+                                                                        : "Lambert";
+        pushUndoSnapshot(std::move(before), fmt::format("Set shading ({})", shadingName));
+        setStatus(fmt::format("Updated shading for {} objects to {}", updates.size(), shadingName),
+                  NoticeLevel::Success);
+        return true;
+    }
+
+    bool EditorOperations::resetSelectedTransform(Scene::Scene& scene, const std::array<float, 4>& clearColor,
+                                                  bool resetPosition, bool resetRotation, bool resetScale)
+    {
+        if (!resetPosition && !resetRotation && !resetScale)
+            return false;
+        std::vector<TransformUpdate> updates;
+        for (const auto id : selection_.selectedEntities())
+        {
+            const auto* entity = scene.find(id);
+            if (!entity)
+                continue;
+            Scene::Transform next = entity->transform;
+            if (resetPosition)
+                next.setPosition({0.0f, 0.0f, 0.0f});
+            if (resetRotation)
+                next.setRotation({1.0f, 0.0f, 0.0f, 0.0f});
+            if (resetScale)
+                next.setScale({1.0f, 1.0f, 1.0f});
+            if (!sameTransform(entity->transform, next))
+                updates.push_back({id, next});
+        }
+        if (updates.empty())
+            return false;
+        const std::string label =
+            (resetPosition && !resetRotation && !resetScale)   ? "Reset position"
+            : (!resetPosition && resetRotation && !resetScale) ? "Reset rotation"
+            : (!resetPosition && !resetRotation && resetScale) ? "Reset scale"
+                                                               : "Reset transform";
+        return applyTransforms(scene, clearColor, updates, label);
     }
 
     bool EditorOperations::setMaterialOverride(Scene::Scene& scene, const std::array<float, 4>& clearColor,
@@ -373,7 +458,7 @@ namespace Incubator::Editor
             auto before = captureSnapshot(scene, clearColor, currentRevision_);
             if (!scene.setMaterialOverride(entity->id, overrideValue, std::move(compiled)))
                 return false;
-            pushUndoSnapshot(std::move(before));
+            pushUndoSnapshot(std::move(before), "Edit material");
             messageError_ = false;
             return true;
         }
@@ -402,7 +487,7 @@ namespace Incubator::Editor
         auto before = captureSnapshot(scene, clearColor, currentRevision_);
         if (!scene.clearMaterialOverride(entity->id, materialSlot))
             return false;
-        pushUndoSnapshot(std::move(before));
+        pushUndoSnapshot(std::move(before), "Reset material slot");
         messageError_ = false;
         return true;
     }
@@ -417,7 +502,7 @@ namespace Incubator::Editor
         auto before = captureSnapshot(scene, clearColor, currentRevision_);
         if (!scene.clearMaterialOverrides(entity->id))
             return false;
-        pushUndoSnapshot(std::move(before));
+        pushUndoSnapshot(std::move(before), "Reset all materials");
         messageError_ = false;
         return true;
     }
@@ -437,7 +522,7 @@ namespace Incubator::Editor
             setStatus("Cannot reparent entity: invalid target or cycle", true);
             return false;
         }
-        pushUndoSnapshot(std::move(before));
+        pushUndoSnapshot(std::move(before), parent.valid() ? "Set parent" : "Unparent object");
         messageError_ = false;
         message_ = parent.valid() ? fmt::format("Parented #{} under #{} (kept local transform)", id.value(), parent.value())
                                   : fmt::format("Unparented #{} (kept local transform)", id.value());
@@ -458,7 +543,7 @@ namespace Incubator::Editor
         auto before = captureSnapshot(scene, clearColor, currentRevision_);
         if (!selection_.setTransform(scene, std::move(transform)))
             return false;
-        pushUndoSnapshot(std::move(before));
+        pushUndoSnapshot(std::move(before), "Transform object");
         return true;
     }
 
@@ -488,7 +573,7 @@ namespace Incubator::Editor
             if (scene.find(update.id))
                 scene.setTransform(update.id, update.transform);
         }
-        pushUndoSnapshot(std::move(before));
+        pushUndoSnapshot(std::move(before), statusMessage.empty() ? std::string("Transform objects") : statusMessage);
         if (!statusMessage.empty())
             setStatus(std::move(statusMessage), NoticeLevel::Success);
         return true;
@@ -529,7 +614,7 @@ namespace Incubator::Editor
                 scene.setParent(copy->second, parentCopy->second);
         }
         selection_.selectMany(copyIds, primaryCopy);
-        pushUndoSnapshot(std::move(before));
+        pushUndoSnapshot(std::move(before), "Duplicate");
         return selection_.selected();
     }
 
@@ -579,7 +664,7 @@ namespace Incubator::Editor
             for (const auto id : order)
                 scene.destroyEntity(id);
             selection_.pruneMissing(scene);
-            pushUndoSnapshot(std::move(before));
+            pushUndoSnapshot(std::move(before), order.size() == 1u ? "Delete object" : "Delete objects");
         }
         if (protectedCount && selectedCount == 1)
         {
@@ -607,7 +692,7 @@ namespace Incubator::Editor
         }
         auto before = captureSnapshot(scene, clearColor, currentRevision_);
         selection_.clear(scene);
-        pushUndoSnapshot(std::move(before));
+        pushUndoSnapshot(std::move(before), "Clear scene");
         return true;
     }
 
@@ -658,7 +743,7 @@ namespace Incubator::Editor
         }
         auto before = captureSnapshot(scene, clearColor, currentRevision_);
         scene.setLighting(lighting);
-        pushUndoSnapshot(std::move(before));
+        pushUndoSnapshot(std::move(before), "Edit lighting");
         return true;
     }
 
@@ -674,7 +759,7 @@ namespace Incubator::Editor
         }
         auto before = captureSnapshot(scene, clearColor, currentRevision_);
         scene.setDisplay(display);
-        pushUndoSnapshot(std::move(before));
+        pushUndoSnapshot(std::move(before), "Edit display");
         return true;
     }
 
@@ -690,7 +775,7 @@ namespace Incubator::Editor
         }
         auto before = captureSnapshot(scene, clearColor, currentRevision_);
         scene.setShadows(shadows);
-        pushUndoSnapshot(std::move(before));
+        pushUndoSnapshot(std::move(before), "Edit shadows");
         return true;
     }
 
@@ -705,7 +790,7 @@ namespace Incubator::Editor
         }
         auto before = captureSnapshot(scene, clearColor, currentRevision_);
         scene.setIblEnabled(enabled);
-        pushUndoSnapshot(std::move(before));
+        pushUndoSnapshot(std::move(before), "Toggle IBL");
         return true;
     }
 
@@ -720,7 +805,7 @@ namespace Incubator::Editor
         }
         auto before = captureSnapshot(scene, clearColor, currentRevision_);
         scene.setFxaaEnabled(enabled);
-        pushUndoSnapshot(std::move(before));
+        pushUndoSnapshot(std::move(before), "Toggle FXAA");
         return true;
     }
 
@@ -737,7 +822,7 @@ namespace Incubator::Editor
         }
         auto before = captureSnapshot(scene, clearColor, currentRevision_);
         scene.setEnvironmentPath(normalized);
-        pushUndoSnapshot(std::move(before));
+        pushUndoSnapshot(std::move(before), "Change environment");
         return true;
     }
 
@@ -753,7 +838,7 @@ namespace Incubator::Editor
         }
         auto before = captureSnapshot(scene, clearColor, currentRevision_);
         clearColor = newColor;
-        pushUndoSnapshot(std::move(before));
+        pushUndoSnapshot(std::move(before), "Edit background");
         return true;
     }
 
@@ -762,13 +847,13 @@ namespace Incubator::Editor
         commitTransaction(scene, clearColor);
         if (undoStack_.empty())
             return false;
-        auto current = captureSnapshot(scene, clearColor, currentRevision_);
         auto target = std::move(undoStack_.back());
         undoStack_.pop_back();
+        auto current = captureSnapshot(scene, clearColor, currentRevision_, target.label);
         applySnapshot(scene, clearColor, target);
         redoStack_.push_back(std::move(current));
         messageError_ = false;
-        message_ = "Undid last action";
+        message_ = target.label.empty() ? std::string("Undid last action") : "Undid: " + target.label;
         return true;
     }
 
@@ -777,9 +862,9 @@ namespace Incubator::Editor
         commitTransaction(scene, clearColor);
         if (redoStack_.empty())
             return false;
-        auto current = captureSnapshot(scene, clearColor, currentRevision_);
         auto target = std::move(redoStack_.back());
         redoStack_.pop_back();
+        auto current = captureSnapshot(scene, clearColor, currentRevision_, target.label);
         applySnapshot(scene, clearColor, target);
         undoStack_.push_back(std::move(current));
         if (undoStack_.size() > MAX_HISTORY)
@@ -790,7 +875,78 @@ namespace Incubator::Editor
                 savedRevision_.reset();
         }
         messageError_ = false;
-        message_ = "Redid action";
+        message_ = target.label.empty() ? std::string("Redid action") : "Redid: " + target.label;
+        return true;
+    }
+
+    std::string_view EditorOperations::undoLabel() const noexcept
+    {
+        return undoStack_.empty() ? std::string_view{} : std::string_view(undoStack_.back().label);
+    }
+
+    std::string_view EditorOperations::redoLabel() const noexcept
+    {
+        return redoStack_.empty() ? std::string_view{} : std::string_view(redoStack_.back().label);
+    }
+
+    std::vector<HistoryEntry> EditorOperations::historyEntries() const
+    {
+        std::vector<HistoryEntry> entries;
+        entries.reserve(undoStack_.size() + 1u + redoStack_.size());
+        const size_t currentStep = undoStack_.size();
+        const uint64_t baseRevision = undoStack_.empty() ? currentRevision_ : undoStack_.front().revision;
+        entries.push_back({0u,
+                           currentFile_.empty() ? "Initial state" : "Loaded / Initial",
+                           baseRevision,
+                           currentStep == 0u,
+                           savedRevision_.has_value() && baseRevision == *savedRevision_});
+        for (size_t i = 0; i < undoStack_.size(); ++i)
+        {
+            const size_t step = i + 1u;
+            const uint64_t rev = (step < undoStack_.size()) ? undoStack_[step].revision : currentRevision_;
+            entries.push_back({step,
+                               undoStack_[i].label.empty() ? "Edit" : undoStack_[i].label,
+                               rev,
+                               step == currentStep,
+                               savedRevision_.has_value() && rev == *savedRevision_});
+        }
+        size_t nextStep = currentStep + 1u;
+        for (auto it = redoStack_.rbegin(); it != redoStack_.rend(); ++it, ++nextStep)
+        {
+            entries.push_back({nextStep,
+                               it->label.empty() ? "Edit" : it->label,
+                               it->revision,
+                               false,
+                               savedRevision_.has_value() && it->revision == *savedRevision_});
+        }
+        return entries;
+    }
+
+    bool EditorOperations::jumpToHistory(Scene::Scene& scene, std::array<float, 4>& clearColor, size_t targetStepIndex)
+    {
+        commitTransaction(scene, clearColor);
+        const size_t currentStep = undoStack_.size();
+        const size_t maxStep = undoStack_.size() + redoStack_.size();
+        if (targetStepIndex > maxStep)
+            return false;
+        if (targetStepIndex == currentStep)
+            return true;
+        if (targetStepIndex < currentStep)
+        {
+            const size_t steps = currentStep - targetStepIndex;
+            for (size_t i = 0; i < steps; ++i)
+            {
+                if (!undo(scene, clearColor))
+                    return false;
+            }
+            return true;
+        }
+        const size_t steps = targetStepIndex - currentStep;
+        for (size_t i = 0; i < steps; ++i)
+        {
+            if (!redo(scene, clearColor))
+                return false;
+        }
         return true;
     }
 

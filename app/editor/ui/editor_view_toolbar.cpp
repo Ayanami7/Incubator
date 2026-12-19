@@ -209,15 +209,44 @@ namespace Incubator::Editor
             ImGui::SeparatorEx(ImGuiSeparatorFlags_Vertical);
             ImGui::SameLine();
 
+            const auto undoName = controller_.undoLabel();
+            const std::string undoTooltip =
+                undoName.empty() ? "Undo (Ctrl+Z)" : fmt::format("Undo: {} (Ctrl+Z)", undoName);
             ImGui::BeginDisabled(!controller_.canUndo());
-            if (EditorWidgets::iconButton("toolbar-undo", EditorIcons::RESET, "Undo", "Undo (Ctrl+Z)"))
+            if (EditorWidgets::iconButton("toolbar-undo", EditorIcons::RESET, "Undo", undoTooltip.c_str()))
                 controller_.undo(app);
             ImGui::EndDisabled();
             ImGui::SameLine();
+            const auto redoName = controller_.redoLabel();
+            const std::string redoTooltip =
+                redoName.empty() ? "Redo (Ctrl+Y)" : fmt::format("Redo: {} (Ctrl+Y)", redoName);
             ImGui::BeginDisabled(!controller_.canRedo());
-            if (EditorWidgets::iconButton("toolbar-redo", EditorIcons::ROTATE, "Redo", "Redo (Ctrl+Y)"))
+            if (EditorWidgets::iconButton("toolbar-redo", EditorIcons::ROTATE, "Redo", redoTooltip.c_str()))
                 controller_.redo(app);
             ImGui::EndDisabled();
+            ImGui::SameLine();
+            if (ImGui::ArrowButton("##toolbar-history", ImGuiDir_Down))
+                ImGui::OpenPopup("Edit history");
+            ImGui::SetItemTooltip("Edit history");
+            if (ImGui::BeginPopup("Edit history"))
+            {
+                const auto entries = controller_.operations().historyEntries();
+                std::optional<size_t> jumpTarget;
+                for (auto it = entries.rbegin(); it != entries.rend(); ++it)
+                {
+                    const auto& entry = *it;
+                    const std::string rowLabel =
+                        fmt::format("{}{} {}###history-{}", entry.isSaved ? "* " : "  ",
+                                    entry.isCurrent ? ">" : " ", entry.label, entry.stepIndex);
+                    if (ImGui::Selectable(rowLabel.c_str(), entry.isCurrent))
+                        jumpTarget = entry.stepIndex;
+                    if (entry.isSaved && ImGui::IsItemHovered())
+                        ImGui::SetTooltip("Saved revision");
+                }
+                if (jumpTarget.has_value())
+                    controller_.jumpToHistory(app, *jumpTarget);
+                ImGui::EndPopup();
+            }
         }
         ImGui::End();
         ImGui::PopStyleColor();
