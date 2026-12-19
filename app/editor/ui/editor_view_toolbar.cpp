@@ -50,15 +50,21 @@ namespace Incubator::Editor
         }
     }
 
-    void EditorView::drawStatsOverlay(Editor::EditorApp& app) const
+    void EditorView::drawStatsOverlay(Editor::EditorApp& app)
     {
         if (!showStatsOverlay_ || !viewportOpen_)
+        {
+            controller_.setStatsOverlaySize(std::nullopt);
             return;
+        }
         const auto& region = app.viewportRegion();
         if (!app.sceneDrawList() || !std::isfinite(region.origin.x) || !std::isfinite(region.origin.y) ||
             !std::isfinite(region.size.x) || !std::isfinite(region.size.y) || region.size.x <= 1.0 ||
             region.size.y <= 1.0)
+        {
+            controller_.setStatsOverlaySize(std::nullopt);
             return;
+        }
 
         const float rawScale = app.window().getContentScale();
         const float scale = (std::isfinite(rawScale) && rawScale > 0.0f) ? rawScale : 1.0f;
@@ -80,6 +86,7 @@ namespace Incubator::Editor
         ImGui::PopStyleColor();
         if (!overlayVisible)
         {
+            controller_.setStatsOverlaySize(std::nullopt);
             ImGui::End();
             return;
         }
@@ -146,6 +153,8 @@ namespace Incubator::Editor
                             bytesToMb(*memStats.deviceBudgetBytes));
             }
         }
+        const ImVec2 winSize = ImGui::GetWindowSize();
+        controller_.setStatsOverlaySize(glm::vec2(winSize.x, winSize.y));
         ImGui::End();
     }
 

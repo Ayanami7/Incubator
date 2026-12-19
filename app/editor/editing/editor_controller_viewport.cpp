@@ -101,6 +101,12 @@ namespace Incubator::Editor
         orbit_.cancel();
         cameraBookmarks_.cancelFlight();
         marqueeDrag_.reset();
+        orientationGizmoActive_ = false;
+        orientationGizmoDragging_ = false;
+        orientationGizmoStartAxis_.reset();
+        hoveredOrientationAxis_.reset();
+        rightClickPending_ = false;
+        rightClickDragged_ = false;
         const bool wasGizmoDragging = gizmoDrag_.active;
         gizmoDrag_ = {};
         hoveredGizmoAxis_ = GizmoAxis::None;
@@ -182,6 +188,39 @@ namespace Incubator::Editor
         }
     }  // namespace
 
+    std::optional<OrientationGizmoLayout> EditorController::orientationGizmoLayout(
+        const Scene::Scene& scene, const App::ViewportRegion& region, float dpiScale) const noexcept
+    {
+        const float scale = safeDpiScale(dpiScale);
+        const float maxRadius =
+            std::min(static_cast<float>(region.size.x), static_cast<float>(region.size.y)) * 0.14f;
+        const float radius = std::min(36.0f * scale, maxRadius);
+        if (radius < 18.0f || region.size.x < 96.0f || region.size.y < 96.0f)
+            return std::nullopt;
+        const float effectiveScale = radius / 36.0f;
+        const float padding = 10.0f * effectiveScale;
+        const glm::vec2 center = computeOrientationGizmoCenter(region, radius, padding, statsOverlaySize_);
+        return buildOrientationGizmoLayout(scene.camera().rotation(), center, radius, effectiveScale);
+    }
+
+    bool EditorController::flyToOrientationAxis(Scene::Scene& scene, OrientationAxis axis)
+    {
+        orbit_.synchronize(scene.camera());
+        const auto from = CameraBookmarkManager::captureFromCamera(orbit_, scene.camera());
+        const auto targetAngles = orbitAnglesForAxis(axis);
+        CameraBookmark to = from;
+        to.yaw = targetAngles.yaw;
+        to.pitch = targetAngles.pitch;
+        return cameraBookmarks_.startFlight(from, to);
+    }
+
+    std::optional<ViewportContextRequest> EditorController::consumeViewportContextRequest() noexcept
+    {
+        auto request = viewportContextRequest_;
+        viewportContextRequest_.reset();
+        return request;
+    }
+
     void EditorController::input(Scene::Scene& scene, std::array<float, 4>& clearColor, Render::FrameExtent extent,
                                  const App::ViewportRegion& region, Input::PointerValue windowSize,
                                  const App::UiInput& uiInput, float dragThreshold, float dpiScale)
@@ -206,6 +245,90 @@ namespace Incubator::Editor
         const bool cameraGesture = uiInput.rotate.down || uiInput.rotate.pressed || uiInput.rotate.released ||
                                    uiInput.pan.down || uiInput.pan.pressed || uiInput.pan.released ||
                                    uiInput.scroll.y != 0 || orbit_.dragging();
+
+        // 区分独立的右键单击（弹出视口上下文菜单）与右键拖拽（旋转轨道相机）或组合键手势。
+        if (uiInput.rotate.pressed && !uiInput.captureMouse && !uiInput.select.down && !uiInput.pan.down &&
+            !marqueeDrag_ && !gizmoDrag_.active)
+        {
+            rightClickPending_ = true;
+            rightClickDragged_ = false;
+            rightClickStart_ = cursorScreenPos;
+        }
+        if (rightClickPending_)
+        {
+            if (uiInput.select.down || uiInput.pan.down || gizmoDrag_.active || uiInput.captureMouse)
+            {
+                rightClickPending_ = false;
+                rightClickDragged_ = false;
+            }
+            else if (glm::length(cursorScreenPos - rightClickStart_) >= dragThreshold)
+            {
+                rightClickDragged_ = true;
+            }
+            if (rightClickPending_ && (uiInput.rotate.released || !uiInput.rotate.down))
+            {
+                if (!rightClickDragged_ && extent.width && extent.height &&
+                    region.size.x > 0 && region.size.y > 0)
+                {
+                    const glm::vec2 normalized(
+                        static_cast<float>((cursorScreenPos.x - region.origin.x) / region.size.x),
+                        static_cast<float>((cursorScreenPos.y - region.origin.y) / region.size.y));
+                    Scene::EntityId hitEntity;
+                    if (normalized.x >= 0.0f && normalized.x <= 1.0f && normalized.y >= 0.0f && normalized.y <= 1.0f)
+                    {
+                        if (const auto hit = scene.pick(extent, normalized))
+                        {
+                            hitEntity = hit->id;
+                            if (!operations_.isSelected(hitEntity))
+                                operations_.select(hitEntity);
+                        }
+                    }
+                    viewportContextRequest_ = ViewportContextRequest{cursorScreenPos, hitEntity};
+                }
+                rightClickPending_ = false;
+                rightClickDragged_ = false;
+            }
+        }
+
+        // 方向轴罗盘优先拦截左键输入：短点击平滑切正交视角，拖动直接旋转轨道相机。
+        const auto compassLayout = orientationGizmoLayout(scene, region, scale);
+        hoveredOrientationAxis_ =
+            (compassLayout && !uiInput.captureMouse) ? hitTestOrientationGizmo(*compassLayout, cursorScreenPos)
+                                                     : std::nullopt;
+        if (orientationGizmoActive_)
+        {
+            if (glm::length(cursorScreenPos - orientationGizmoStartCursor_) >= dragThreshold)
+                orientationGizmoDragging_ = true;
+            if (orientationGizmoDragging_ && (uiInput.delta.x != 0.0 || uiInput.delta.y != 0.0))
+            {
+                cameraBookmarks_.cancelFlight();
+                orbit_.synchronize(camera);
+                const float nextYaw = orbit_.yaw() - static_cast<float>(uiInput.delta.x) * 0.005f;
+                const float nextPitch = orbit_.pitch() - static_cast<float>(uiInput.delta.y) * 0.005f;
+                orbit_.setOrbitState(camera, orbit_.target(), nextYaw, nextPitch, orbit_.distance(),
+                                     camera.perspective().verticalFov);
+                scene.setCamera(camera);
+            }
+            if (uiInput.select.released || !uiInput.select.down)
+            {
+                if (!orientationGizmoDragging_ && orientationGizmoStartAxis_)
+                    flyToOrientationAxis(scene, *orientationGizmoStartAxis_);
+                orientationGizmoActive_ = false;
+                orientationGizmoDragging_ = false;
+                orientationGizmoStartAxis_.reset();
+            }
+            return;
+        }
+        if (compassLayout && uiInput.select.pressed && !uiInput.captureMouse && !cameraGesture && !gizmoDrag_.active &&
+            isInsideOrientationGizmo(*compassLayout, cursorScreenPos))
+        {
+            orientationGizmoActive_ = true;
+            orientationGizmoDragging_ = false;
+            orientationGizmoStartCursor_ = cursorScreenPos;
+            orientationGizmoStartAxis_ = hitTestOrientationGizmo(*compassLayout, cursorScreenPos);
+            marqueeDrag_.reset();
+            return;
+        }
 
         if (gizmoDrag_.active)
         {

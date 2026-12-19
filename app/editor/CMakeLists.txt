@@ -24,6 +24,7 @@ set(EDITOR_HEADERS
     ui/workspace.h
     viewport/camera_bookmarks.h
     viewport/gizmo.h
+    viewport/orientation_gizmo.h
     viewport/selection_overlay.h
     viewport/viewport_debug_lines.h
     viewport/viewport_screenshot.h
@@ -55,6 +56,7 @@ set(EDITOR_SOURCES
     ui/editor_widgets.cpp
     viewport/camera_bookmarks.cpp
     viewport/gizmo.cpp
+    viewport/orientation_gizmo.cpp
     viewport/selection_overlay.cpp
     viewport/viewport_debug_lines.cpp
     viewport/viewport_screenshot.cpp

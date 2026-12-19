@@ -16,6 +16,7 @@
 #include "app/editor/editing/editor_operations.h"
 #include "app/editor/viewport/camera_bookmarks.h"
 #include "app/editor/viewport/gizmo.h"
+#include "app/editor/viewport/orientation_gizmo.h"
 #include "runtime/platform/input/input_state.h"
 #include "runtime/render/frame_input.h"
 #include "runtime/resource/asset_source.h"
@@ -120,6 +121,13 @@ namespace Incubator::Editor
         bool endPressed = false;
         bool hPressed = false;
         bool f2Pressed = false;
+    };
+
+    /// @brief 视口右键单击触发上下文菜单时携带的屏幕位置与命中实体。
+    struct ViewportContextRequest
+    {
+        glm::vec2 screenPos{0.0f};
+        Scene::EntityId hitEntity;
     };
 
     /// @brief 零 ImGui 依赖的编辑器纯 C++ 控制器。
@@ -692,6 +700,23 @@ namespace Incubator::Editor
         void handleShortcuts(Scene::Scene& scene, std::array<float, 4>& clearColor, const ShortcutInput& state);
         void handleShortcuts(EditorApp& app, const ShortcutInput& state);
 
+        /// @brief 同步本帧性能悬浮卡片逻辑尺寸（用于方向轴罗盘自动避让）。
+        void setStatsOverlaySize(std::optional<glm::vec2> size) noexcept
+        {
+            statsOverlaySize_ = std::move(size);
+        }
+        /// @brief 返回当前方向轴罗盘的屏幕布局（区域过小时返回空值）。
+        std::optional<OrientationGizmoLayout> orientationGizmoLayout(const Scene::Scene& scene,
+                                                                     const App::ViewportRegion& region,
+                                                                     float dpiScale = 1.0f) const noexcept;
+        std::optional<OrientationAxis> hoveredOrientationAxis() const noexcept
+        {
+            return hoveredOrientationAxis_;
+        }
+        /// @brief 启动向指定世界方向轴正交视角的平滑飞行过渡。
+        bool flyToOrientationAxis(Scene::Scene& scene, OrientationAxis axis);
+        /// @brief 消费由视口右键单击触发的上下文菜单请求。
+        std::optional<ViewportContextRequest> consumeViewportContextRequest() noexcept;
         /// @brief 组装纯 C++ 视口叠加辅助线段批次（先非高亮 Gizmo 轴、最后高亮轴，以及框选矩形）。
         ViewportOverlay buildViewportOverlay(const Scene::Scene& scene, Render::FrameExtent extent,
                                              const App::ViewportRegion& region, float dpiScale = 1.0f) const;
@@ -783,5 +808,15 @@ namespace Incubator::Editor
         GizmoSnapSettings snapSettings_{};
         GizmoAxis hoveredGizmoAxis_ = GizmoAxis::None;
         GizmoDragState gizmoDrag_{};
+        std::optional<glm::vec2> statsOverlaySize_;
+        bool orientationGizmoActive_ = false;
+        bool orientationGizmoDragging_ = false;
+        glm::vec2 orientationGizmoStartCursor_{0.0f};
+        std::optional<OrientationAxis> orientationGizmoStartAxis_;
+        std::optional<OrientationAxis> hoveredOrientationAxis_;
+        bool rightClickPending_ = false;
+        bool rightClickDragged_ = false;
+        glm::vec2 rightClickStart_{0.0f};
+        std::optional<ViewportContextRequest> viewportContextRequest_;
     };
 }  // namespace Incubator::Editor

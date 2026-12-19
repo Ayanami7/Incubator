@@ -12,6 +12,7 @@ add_executable(editor_cpu_test
     editor_primitives_cpu_test.cpp
     editor_alignment_cpu_test.cpp
     camera_bookmarks_cpu_test.cpp
+    orientation_gizmo_cpu_test.cpp
 )
 target_link_libraries(editor_cpu_test PRIVATE GTest::gtest_main IncubatorEditorSupport)
 target_include_directories(editor_cpu_test PRIVATE "${CMAKE_SOURCE_DIR}" "${CMAKE_SOURCE_DIR}/test")

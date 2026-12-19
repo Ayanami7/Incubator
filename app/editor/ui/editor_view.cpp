@@ -219,6 +219,8 @@ namespace Incubator::Editor
         handleShortcuts(app);
         drawSelectionOverlay(app);
         drawStatsOverlay(app);
+        drawOrientationGizmo(app);
+        viewportContextMenu(app);
     }
 
     void EditorView::handleShortcuts(Editor::EditorApp& app)
@@ -306,6 +308,162 @@ namespace Incubator::Editor
                               rect->borderThickness);
         }
         drawList->PopClipRect();
+    }
+
+    void EditorView::drawOrientationGizmo(Editor::EditorApp& app) const
+    {
+        if (!viewportOpen_)
+            return;
+        const auto& region = app.viewportRegion();
+        const float rawScale = app.window().getContentScale();
+        const float dpiScale = (std::isfinite(rawScale) && rawScale > 0.0f) ? rawScale : 1.0f;
+        const auto layout = controller_.orientationGizmoLayout(app.scene(), region, dpiScale);
+        if (!layout)
+            return;
+        const float scale = layout->radius / 36.0f;
+
+        const float pad = 4.0f * scale;
+        const ImVec2 winPos(layout->center.x - layout->radius - pad, layout->center.y - layout->radius - pad);
+        const ImVec2 winSize((layout->radius + pad) * 2.0f, (layout->radius + pad) * 2.0f);
+        ImGui::SetNextWindowPos(winPos, ImGuiCond_Always);
+        ImGui::SetNextWindowSize(winSize, ImGuiCond_Always);
+        constexpr ImGuiWindowFlags kGizmoFlags =
+            ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoBackground | ImGuiWindowFlags_NoSavedSettings |
+            ImGuiWindowFlags_NoFocusOnAppearing | ImGuiWindowFlags_NoNav | ImGuiWindowFlags_NoMove |
+            ImGuiWindowFlags_NoDocking | ImGuiWindowFlags_NoInputs | ImGuiWindowFlags_NoScrollbar;
+        if (!ImGui::Begin("##orientation-gizmo-overlay", nullptr, kGizmoFlags))
+        {
+            ImGui::End();
+            return;
+        }
+        auto* drawList = ImGui::GetWindowDrawList();
+        const ImVec2 clipMin(static_cast<float>(region.origin.x), static_cast<float>(region.origin.y));
+        const ImVec2 clipMax(static_cast<float>(region.origin.x + region.size.x),
+                             static_cast<float>(region.origin.y + region.size.y));
+        const auto hovered = controller_.hoveredOrientationAxis();
+
+        const auto axisColor = [](OrientationAxis axis) -> ImU32 {
+            switch (axis)
+            {
+                case OrientationAxis::PosX:
+                case OrientationAxis::NegX: return IM_COL32(230, 70, 70, 255);
+                case OrientationAxis::PosY:
+                case OrientationAxis::NegY: return IM_COL32(70, 210, 90, 255);
+                case OrientationAxis::PosZ:
+                case OrientationAxis::NegZ: return IM_COL32(70, 140, 245, 255);
+            }
+            return IM_COL32(220, 220, 220, 255);
+        };
+
+        drawList->PushClipRect(clipMin, clipMax, true);
+        const ImVec2 center(layout->center.x, layout->center.y);
+        drawList->AddCircleFilled(center, layout->radius, IM_COL32(18, 20, 26, hovered ? 120 : 72), 32);
+        if (hovered)
+            drawList->AddCircle(center, layout->radius, IM_COL32(180, 195, 215, 70), 32, 1.0f * scale);
+
+        for (const auto& node : layout->nodes)
+        {
+            const ImVec2 pos(node.screenPos.x, node.screenPos.y);
+            const ImU32 color = axisColor(node.axis);
+            const bool isHovered = hovered && *hovered == node.axis;
+            if (node.positive)
+            {
+                drawList->AddLine(center, pos, color, (isHovered ? 2.6f : 1.8f) * scale);
+                drawList->AddCircleFilled(pos, node.radius, isHovered ? IM_COL32(255, 240, 100, 255) : color, 16);
+                const auto label = orientationAxisLabel(node.axis);
+                const ImVec2 textSize = ImGui::CalcTextSize(label.data(), label.data() + label.size());
+                drawList->AddText({pos.x - textSize.x * 0.5f, pos.y - textSize.y * 0.5f},
+                                  isHovered ? IM_COL32(15, 18, 22, 255) : IM_COL32(248, 250, 252, 255),
+                                  label.data(), label.data() + label.size());
+            }
+            else
+            {
+                const ImU32 fill = isHovered ? IM_COL32(255, 240, 100, 220) : IM_COL32(28, 32, 40, 185);
+                drawList->AddCircleFilled(pos, node.radius, fill, 14);
+                drawList->AddCircle(pos, node.radius, color, 14, (isHovered ? 1.8f : 1.2f) * scale);
+                if (isHovered)
+                {
+                    const auto label = orientationAxisLabel(node.axis);
+                    const ImVec2 textSize = ImGui::CalcTextSize(label.data(), label.data() + label.size());
+                    drawList->AddText({pos.x - textSize.x * 0.5f, pos.y - textSize.y * 0.5f},
+                                      IM_COL32(15, 18, 22, 255), label.data(), label.data() + label.size());
+                }
+            }
+        }
+        drawList->PopClipRect();
+        ImGui::End();
+    }
+
+    void EditorView::viewportContextMenu(Editor::EditorApp& app)
+    {
+        constexpr auto kPopupName = "Viewport context menu";
+        if (const auto request = controller_.consumeViewportContextRequest())
+        {
+            activeViewportContext_ = request;
+            ImGui::SetNextWindowPos({request->screenPos.x, request->screenPos.y}, ImGuiCond_Appearing);
+            ImGui::OpenPopup(kPopupName);
+        }
+        if (!ImGui::IsPopupOpen(kPopupName))
+        {
+            activeViewportContext_.reset();
+            return;
+        }
+        if (!ImGui::BeginPopup(kPopupName))
+            return;
+
+        const Scene::EntityId hitId = activeViewportContext_ ? activeViewportContext_->hitEntity : Scene::EntityId{};
+        const auto* hitEntity = hitId.valid() ? app.scene().find(hitId) : nullptr;
+        if (hitEntity)
+        {
+            if (ImGui::MenuItem("Focus", "F", false, hitEntity->visible))
+                controller_.focusSelected(app, controller_.lastExtent());
+            if (ImGui::MenuItem("Snap to Ground", "End"))
+                controller_.snapSelectedToGround(app);
+            if (ImGui::MenuItem("Duplicate", "Ctrl+D"))
+                controller_.duplicateSelected(app);
+            const bool canLocate = hitEntity->model &&
+                                   controller_.canLocateAsset(app.assetSource(), hitEntity->model->source().path());
+            if (ImGui::MenuItem("Locate in Assets", nullptr, false, canLocate))
+            {
+                if (controller_.locateAsset(app.assetSource(), hitEntity->model->source().path()))
+                {
+                    assetsOpen_ = true;
+                    revealLocatedAsset_ = true;
+                }
+            }
+            if (ImGui::MenuItem("Hide", "H", false, hitEntity->visible))
+                controller_.setSelectedVisible(app, false);
+            ImGui::Separator();
+            if (ImGui::MenuItem("Delete", "Del"))
+                controller_.deleteSelected(app);
+        }
+        else
+        {
+            if (ImGui::BeginMenu("Create Primitive"))
+            {
+                for (const auto& spec : builtinPrimitives())
+                {
+                    if (ImGui::MenuItem(spec.displayName.data()))
+                        controller_.createPrimitive(app, spec.kind);
+                }
+                ImGui::EndMenu();
+            }
+            if (ImGui::MenuItem("Show All Hidden", "Alt+H"))
+                controller_.showAll(app);
+            if (ImGui::MenuItem("Reset View"))
+                controller_.resetCamera(app);
+            if (ImGui::MenuItem("Save Camera Bookmark"))
+            {
+                const auto emptySlot = controller_.cameraBookmarks().findFirstEmptySlot();
+                cameraBookmarkTargetSlot_ = emptySlot.value_or(0u);
+                const std::string suggested = "Camera " + std::to_string(cameraBookmarkTargetSlot_ + 1);
+                cameraBookmarkName_.fill('\0');
+                std::copy_n(suggested.begin(), std::min(suggested.size(), cameraBookmarkName_.size() - 1),
+                            cameraBookmarkName_.begin());
+                saveCameraBookmarkRequested_ = true;
+            }
+        }
+        ImGui::EndPopup();
     }
 
     void EditorView::menu(Editor::EditorApp& app)

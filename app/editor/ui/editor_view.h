@@ -101,8 +101,10 @@ namespace Incubator::Editor
         void drawToasts(EditorApp& app);
 
         void drawSelectionOverlay(Editor::EditorApp& app) const;
+        void drawOrientationGizmo(Editor::EditorApp& app) const;
+        void viewportContextMenu(Editor::EditorApp& app);
         void updateSmoothedFrameStats(double deltaSeconds) noexcept;
-        void drawStatsOverlay(Editor::EditorApp& app) const;
+        void drawStatsOverlay(Editor::EditorApp& app);
 
         void assets(Editor::EditorApp& app);
         bool importModel(Editor::EditorApp& app);
@@ -143,6 +145,7 @@ namespace Incubator::Editor
         DirectoryPicker pickDirectory_;
         ViewportDebugOptions debugOptions_{};
         bool showStatsOverlay_ = false;
+        std::optional<ViewportContextRequest> activeViewportContext_;
         double statsAccumSeconds_ = 0.0;
         uint32_t statsAccumFrames_ = 0;
         double displayedCpuMs_ = 0.0;

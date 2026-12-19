@@ -922,4 +922,121 @@ f 1 4 5 6
         EXPECT_TRUE(done);
         cleanValidation();
     }
+
+    TEST_F(EditorInteractionTest, OrientationGizmoClickFliesAndRightClickDistinguishesDragFromContextMenu)
+    {
+        const fs::path projectRoot = sandbox_ / "orientation_proj";
+        fs::create_directories(projectRoot / "assets");
+        fs::create_directories(projectRoot / "scenes");
+        {
+            auto io = FileIO::createPlatformFileIO();
+            const Scene::Scene initial;
+            const std::array<float, 4> clearColor{0.1f, 0.1f, 0.1f, 1.0f};
+            Scene::writeScene(*io, Utils::Utf8::toUtf8String(projectRoot / "scenes/main.json"),
+                              Scene::captureScene(initial, clearColor));
+        }
+
+        auto cfg = options(false, 1280, 720);
+        cfg.engineAssetRoot = Utils::Utf8::toUtf8String(sandbox_ / "assets");
+        cfg.projectAssetRoot = Utils::Utf8::toUtf8String(projectRoot / "assets");
+
+        Editor::EditorApp session(cfg, userConfigDir());
+        Editor::EditorView editor;
+        int frame = 0;
+        bool done = false;
+        glm::vec2 posXCenter{};
+        session.run({[&](auto& app) {
+                         Editor::EditorLaunchConfig initCfg;
+                         initCfg.projectRoot = projectRoot;
+                         initCfg.startupScene = Utils::Utf8::toUtf8String(projectRoot / "scenes/main.json");
+                         editor.initialize(app, initCfg);
+                     },
+                     [&](auto& app, const auto&) {
+                         if (++frame > 30)
+                         {
+                             ADD_FAILURE() << "方向轴罗盘与右键菜单测试超时";
+                             app.requestExit();
+                             return;
+                         }
+                         const auto region = app.viewportRegion();
+                         const Render::FrameExtent extent = app.sceneExtent();
+                         if (!extent.width || !extent.height || region.size.x <= 1.0)
+                             return;
+
+                         if (frame == 3)
+                         {
+                             // 1. 点击方向轴罗盘 +X 轴球：触发平滑相机转向且不误选物体。
+                             const float scale = app.window().getContentScale();
+                             const auto layout = editor.controller().orientationGizmoLayout(app.scene(), region, scale);
+                             ASSERT_TRUE(layout.has_value());
+                             for (const auto& node : layout->nodes)
+                             {
+                                 if (node.axis == Editor::OrientationAxis::PosX)
+                                     posXCenter = node.screenPos;
+                             }
+                             App::UiInput down{};
+                             down.position = {posXCenter.x - region.origin.x, posXCenter.y - region.origin.y};
+                             down.select.down = true;
+                             down.select.pressed = true;
+                             editor.controller().input(app, extent, down);
+
+                             App::UiInput up = down;
+                             up.select.down = false;
+                             up.select.pressed = false;
+                             up.select.released = true;
+                             editor.controller().input(app, extent, up);
+
+                             EXPECT_TRUE(editor.controller().cameraBookmarks().isFlying());
+                             EXPECT_FALSE(editor.controller().selected().valid());
+                             ASSERT_TRUE(editor.controller().updateCameraFlight(app, 0.3));
+                             EXPECT_FALSE(editor.controller().cameraBookmarks().isFlying());
+                             const glm::vec3 camDir = app.scene().camera().rotation() * glm::vec3(0.0f, 0.0f, 1.0f);
+                             EXPECT_GT(camDir.x, 0.99f);
+
+                             // 2. 右键拖动超过阈值：旋转相机且不触发上下文菜单请求。
+                             App::UiInput rDown{};
+                             rDown.position = {region.size.x * 0.5, region.size.y * 0.5};
+                             rDown.rotate.down = true;
+                             rDown.rotate.pressed = true;
+                             editor.controller().input(app, extent, rDown);
+
+                             App::UiInput rMove = rDown;
+                             rMove.rotate.pressed = false;
+                             rMove.position = {region.size.x * 0.5 + 40.0, region.size.y * 0.5};
+                             rMove.delta = {40.0, 0.0};
+                             editor.controller().input(app, extent, rMove);
+
+                             App::UiInput rUp = rMove;
+                             rUp.rotate.down = false;
+                             rUp.rotate.released = true;
+                             rUp.delta = {0.0, 0.0};
+                             editor.controller().input(app, extent, rUp);
+                             EXPECT_FALSE(editor.controller().consumeViewportContextRequest().has_value());
+
+                             // 3. 右键轻点（位移小于阈值）：触发上下文菜单请求。
+                             App::UiInput clickDown{};
+                             clickDown.position = {region.size.x * 0.5, region.size.y * 0.5};
+                             clickDown.rotate.down = true;
+                             clickDown.rotate.pressed = true;
+                             editor.controller().input(app, extent, clickDown);
+
+                             App::UiInput clickUp = clickDown;
+                             clickUp.rotate.down = false;
+                             clickUp.rotate.pressed = false;
+                             clickUp.rotate.released = true;
+                             editor.controller().input(app, extent, clickUp);
+                             const auto ctx = editor.controller().consumeViewportContextRequest();
+                             EXPECT_TRUE(ctx.has_value());
+                             done = true;
+                             app.requestExit();
+                         }
+                     },
+                     [&](auto& app) { editor.ui(app); },
+                     [&](auto& app) { editor.controller().cancelInteraction(app); },
+                     [&](auto& app, auto extent, const auto& input) { editor.input(app, extent, input); },
+                     [&](auto& app) { editor.layout(app); },
+                     [&](auto& app) { editor.controller().requestClose(app); }});
+        EXPECT_TRUE(done);
+        cleanValidation();
+    }
 }  // namespace
