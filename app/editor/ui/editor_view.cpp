@@ -15,6 +15,7 @@
 #include <vector>
 
 #include "app/common/lighting_controls.h"
+#include "app/common/startup_config.h"
 #include "app/common/viewport.h"
 #include "app/editor/assets/editor_asset_drag.h"
 #include "app/editor/editor_resources.h"
@@ -28,8 +29,11 @@
 
 namespace Incubator::Editor
 {
-    EditorView::EditorView(ExternalModelPicker picker, ScreenshotPathPicker screenshotPicker)
-        : pickExternalModel_(std::move(picker)), pickScreenshotPath_(std::move(screenshotPicker))
+    EditorView::EditorView(ExternalModelPicker picker, ScreenshotPathPicker screenshotPicker,
+                           DirectoryPicker directoryPicker)
+        : pickExternalModel_(std::move(picker)),
+          pickScreenshotPath_(std::move(screenshotPicker)),
+          pickDirectory_(std::move(directoryPicker))
     {}
 
     void EditorView::initialize(Editor::EditorApp& app, std::string_view path)
@@ -54,6 +58,11 @@ namespace Incubator::Editor
                 : resolveStudioTemplateRoot(launch.startupScene, templateRoot);
         const auto configuredProjectsRoot = readProjectsRootDirectory(
             app.fileIO(), Utils::Utf8::toFsPath(app.userConfig().projectsRootFilePath));
+        controller_.setProjectsRootConfig(Utils::Utf8::toFsPath(app.userConfig().projectsRootFilePath),
+                                          app.userConfig().projectsRootWritable, configuredProjectsRoot);
+        controller_.setBeforeProjectSwitchCallback([this](EditorApp& currentApp) {
+            clearMaterialPreviews(currentApp);
+        });
         const auto defaultStudioRoot = !launch.defaultStudioRoot.empty()
                                            ? launch.defaultStudioRoot
                                            : defaultStudioProjectDirectory(configuredProjectsRoot);
@@ -199,6 +208,7 @@ namespace Incubator::Editor
         commandPalette(app);
         documentDialogs(app);
         createStudioCopyDialog(app);
+        newProjectDialog(app);
         aboutDialog(app);
         if (controller_.consumeSaveRequested())
             controller_.save(app);
@@ -280,20 +290,44 @@ namespace Incubator::Editor
             return;
         if (ImGui::BeginMenu("File"))
         {
-            if (ImGui::MenuItem("New"))
-                controller_.requestNew(app);
-            if (ImGui::MenuItem("Open..."))
-                controller_.requestOpen(app);
-            if (ImGui::BeginMenu("Recent Scenes", !controller_.recentScenes().empty()))
+            if (ImGui::MenuItem("New Project..."))
+                controller_.requestNewProject(app);
+            if (ImGui::MenuItem("Open Project...", nullptr, false, static_cast<bool>(pickDirectory_)))
+                openProjectWithPicker(app);
+            if (ImGui::BeginMenu("Open Recent", !controller_.recentScenes().empty()))
             {
                 const auto recents = controller_.recentScenes();
                 for (const auto& recentPath : recents)
                 {
-                    if (ImGui::MenuItem(recentPath.c_str()))
-                        controller_.requestOpenPath(app, recentPath);
+                    std::string label = recentPath;
+                    try
+                    {
+                        const auto fsPath = Utils::Utf8::toFsPath(recentPath);
+                        const auto projRoot = App::deriveProjectRootFromSceneFile(fsPath);
+                        const auto rel = fsPath.lexically_relative(projRoot);
+                        std::string relStr = Utils::Utf8::toUtf8String(rel);
+                        std::replace(relStr.begin(), relStr.end(), '\\', '/');
+                        label = fmt::format("{} - {}###recent-{}", Utils::Utf8::toUtf8String(projRoot.filename()),
+                                            relStr, recentPath);
+                    }
+                    catch (const Error::Exception&)
+                    {
+                    }
+                    if (ImGui::MenuItem(label.c_str()))
+                        controller_.requestOpenRecent(app, recentPath);
+                    if (ImGui::IsItemHovered())
+                        ImGui::SetTooltip("%s", recentPath.c_str());
                 }
+                ImGui::Separator();
+                if (ImGui::MenuItem("Clear Recent"))
+                    controller_.clearRecentScenes(&app.fileIO());
                 ImGui::EndMenu();
             }
+            ImGui::Separator();
+            if (ImGui::MenuItem("New Scene"))
+                controller_.requestNew(app);
+            if (ImGui::MenuItem("Open Scene..."))
+                controller_.requestOpen(app);
             if (ImGui::MenuItem("Save", "Ctrl+S"))
                 controller_.requestSave();
             if (ImGui::MenuItem("Save As..."))

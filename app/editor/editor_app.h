@@ -3,6 +3,7 @@
 #include <filesystem>
 #include <functional>
 #include <optional>
+#include <string_view>
 #include <vector>
 
 #include "app/common/app_session.h"
@@ -103,9 +104,16 @@ namespace Incubator::Editor
         /// @brief 打开外部模型文件选择框，取消时返回空值。
         /// @throws Error::Exception 系统对话框失败时抛出 IO。
         std::optional<std::filesystem::path> pickExternalModelFile();
+        /// @brief 清空缩略图缓存并安全换绑当前会话的项目资产源根目录。
+        /// @param projectAssetRoot 新项目的 `assets/` 目录路径。
+        /// @throws Error::Exception 换绑前置条件不满足或路径无效时抛出 CONFIG/IO。
+        void rebindProjectAssetRoot(const std::filesystem::path& projectAssetRoot);
         /// @brief 打开视口 PNG 截图保存对话框，取消时返回空值。
         /// @throws Error::Exception 系统对话框失败时抛出 IO。
         std::optional<std::filesystem::path> pickScreenshotSavePath();
+        /// @brief 打开系统目录选择对话框，取消时返回空值。
+        /// @throws Error::Exception 系统对话框失败时抛出 IO。
+        std::optional<std::filesystem::path> pickDirectory(std::string_view title = "Select Folder");
         /// @brief 获取当前 Scene 的借用引用。
         /// @note 仅在会话打开时有效；调用 setScene 后必须重新获取。
         Scene::Scene& scene()

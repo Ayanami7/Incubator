@@ -9,7 +9,9 @@
 #include "app/editor/editor_resources.h"
 #include "app/editor/ui/editor_theme.h"
 #include "app/editor/ui/editor_widgets.h"
+#include "runtime/core/error/error.h"
 #include "runtime/core/log/logger.h"
+#include "runtime/core/utils/utf8.h"
 #include "runtime/resource/loader/texture_resource.h"
 
 namespace Incubator::Editor
@@ -49,6 +51,9 @@ namespace Incubator::Editor
             commands_.add({category, title, shortcut, icon.codepoint, std::move(execute), std::move(available)});
         };
         const auto selected = [this] { return !controller_.selectedEntities().empty(); };
+        add("File", "New Project...", EditorIcons::FOLDER, "", [this, &app] { controller_.requestNewProject(app); });
+        add("File", "Open Project...", EditorIcons::FOLDER, "", [this, &app] { openProjectWithPicker(app); },
+            [this] { return static_cast<bool>(pickDirectory_); });
         add("File", "New Scene", EditorIcons::FILE, "", [this, &app] { controller_.requestNew(app); });
         add("File", "Open Scene", EditorIcons::FOLDER, "", [this, &app] { controller_.requestOpen(app); });
         add("File", "Save Scene", EditorIcons::SAVE, "Ctrl+S", [this] { controller_.requestSave(); });
@@ -367,6 +372,121 @@ namespace Incubator::Editor
             controller_.cancelCreateStudioCopy();
         if (!open || !controller_.isCreateStudioCopyOpen())
             studioCopyModalOpen_ = false;
+    }
+
+    void EditorView::openProjectWithPicker(EditorApp& app)
+    {
+        if (!pickDirectory_)
+            return;
+        try
+        {
+            if (const auto dir = pickDirectory_(app, "Open Project Folder"))
+                controller_.requestSwitchProject(app, *dir);
+        }
+        catch (const Error::Exception& error)
+        {
+            controller_.operations().setStatus(error.message(), true);
+        }
+    }
+
+    void EditorView::newProjectDialog(EditorApp& app)
+    {
+        constexpr auto TITLE = "New Project";
+        const bool requested = controller_.isNewProjectOpen();
+        if (requested != newProjectModalOpen_)
+        {
+            if (requested)
+            {
+                ImGui::OpenPopup(TITLE);
+            }
+            else if (ImGui::IsPopupOpen(TITLE) && beginCenteredModal(TITLE, 30.0f))
+            {
+                ImGui::CloseCurrentPopup();
+                ImGui::EndPopup();
+            }
+            newProjectModalOpen_ = requested;
+        }
+        if (!requested)
+            return;
+
+        bool open = true;
+        if (beginCenteredModal(TITLE, 30.0f, &open))
+        {
+            const bool escape = ImGui::IsKeyPressed(ImGuiKey_Escape, false);
+            ImGui::TextUnformatted("Template");
+            int templateIndex = controller_.newProjectTemplate() == ProjectTemplate::Studio ? 0 : 1;
+            if (ImGui::RadioButton("Studio", &templateIndex, 0))
+                controller_.setNewProjectTemplate(ProjectTemplate::Studio);
+            ImGui::SameLine();
+            if (ImGui::RadioButton("Blank", &templateIndex, 1))
+                controller_.setNewProjectTemplate(ProjectTemplate::Blank);
+
+            ImGui::Spacing();
+            ImGui::TextUnformatted("Project name");
+            ImGui::SetNextItemWidth(-1);
+            auto& nameBuf = controller_.newProjectNameBuffer();
+            ImGui::InputText("##new-project-name", nameBuf.data(), nameBuf.size());
+
+            ImGui::Spacing();
+            ImGui::TextUnformatted("Projects folder");
+            const float browseWidth = ImGui::CalcTextSize("Browse...").x + ImGui::GetStyle().FramePadding.x * 2.0f +
+                                      ImGui::GetStyle().ItemSpacing.x;
+            ImGui::SetNextItemWidth(std::max(1.0f, ImGui::GetContentRegionAvail().x - browseWidth));
+            auto& parentBuf = controller_.newProjectParentDirBuffer();
+            ImGui::InputText("##new-project-parent", parentBuf.data(), parentBuf.size());
+            ImGui::SameLine();
+            ImGui::BeginDisabled(!pickDirectory_);
+            if (ImGui::Button("Browse...##new-project-browse"))
+            {
+                try
+                {
+                    if (const auto picked = pickDirectory_(app, "Select Default Projects Folder"))
+                    {
+                        std::string pickedUtf8 = Utils::Utf8::toUtf8String(*picked);
+                        std::replace(pickedUtf8.begin(), pickedUtf8.end(), '\\', '/');
+                        controller_.setNewProjectParentDir(pickedUtf8);
+                    }
+                }
+                catch (const Error::Exception& error)
+                {
+                    controller_.operations().setStatus(error.message(), true);
+                }
+            }
+            ImGui::EndDisabled();
+
+            bool setAsDefault = controller_.newProjectSetAsDefaultRoot();
+            if (ImGui::Checkbox("Set as default projects folder", &setAsDefault))
+                controller_.setNewProjectSetAsDefaultRoot(setAsDefault);
+
+            const auto previewPath = controller_.resolvedNewProjectPath();
+            if (!previewPath.empty())
+            {
+                std::string previewUtf8 = Utils::Utf8::toUtf8String(previewPath);
+                std::replace(previewUtf8.begin(), previewUtf8.end(), '\\', '/');
+                ImGui::TextDisabled("Location: %s", previewUtf8.c_str());
+            }
+
+            if (controller_.messageError() && !controller_.message().empty())
+            {
+                ImGui::PushTextWrapPos();
+                ImGui::TextColored(EditorTheme::errorColor(), "%s", controller_.message().c_str());
+                ImGui::PopTextWrapPos();
+            }
+
+            ImGui::Separator();
+            if (ImGui::Button("Cancel") || escape)
+                open = false;
+            ImGui::SameLine();
+            if (confirmButton("Create Project"))
+                controller_.confirmCreateNewProject(app);
+            if (!open || !controller_.isNewProjectOpen())
+                ImGui::CloseCurrentPopup();
+            ImGui::EndPopup();
+        }
+        if (!open)
+            controller_.cancelNewProject();
+        if (!open || !controller_.isNewProjectOpen())
+            newProjectModalOpen_ = false;
     }
 
     void EditorView::aboutDialog(EditorApp& app)

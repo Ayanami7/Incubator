@@ -594,6 +594,26 @@ namespace Incubator::Editor
         return writeRecentSceneList(*fileIO, Utils::Utf8::toFsPath(storagePath), recentScenes_);
     }
 
+    bool EditorController::clearRecentScenes(FileIO::FileIO* fileIO)
+    {
+        recentScenes_.clear();
+        if (!fileIO || recentStoragePath_.empty() || !recentStorageWritable_)
+            return true;
+        if (!Utils::Utf8::isValid(recentStoragePath_))
+            return false;
+        std::string errorMessage;
+        if (!writeRecentSceneList(*fileIO, Utils::Utf8::toFsPath(recentStoragePath_), {}, &errorMessage))
+        {
+            const std::string warning =
+                fmt::format("Cannot clear recent scenes ({}); editing remains active", errorMessage);
+            operations_.setStatus(warning, NoticeLevel::Warning);
+            Log::Registry::get("editor").warn("{}", warning);
+            return false;
+        }
+        operations_.setStatus("Cleared recent scenes.", NoticeLevel::Info);
+        return true;
+    }
+
     void EditorController::requestOpenPath(EditorApp& app, std::string_view path)
     {
         if (path.empty())
@@ -741,6 +761,9 @@ namespace Incubator::Editor
     bool EditorController::resolveUnsavedSave(EditorApp& app)
     {
         const bool resumeOpen = pendingAction_ == PendingAction::Open && pendingOpenPath_.has_value();
+        const bool resumeSwitch = pendingAction_ == PendingAction::SwitchProject && pendingProjectRoot_.has_value();
+        const auto switchRoot = pendingProjectRoot_;
+        const auto switchScene = pendingProjectScene_;
         if (resolveUnsavedSave(app.scene(), app.clearColor(), &app.fileIO()))
         {
             clearExitRequested();
@@ -749,6 +772,8 @@ namespace Incubator::Editor
         }
         if (resumeOpen && fileAction_ == FileAction::Open)
             confirmFileAction(app);
+        else if (resumeSwitch && pendingAction_ == PendingAction::None && switchRoot)
+            switchProject(app, *switchRoot, switchScene ? std::string_view(*switchScene) : std::string_view{});
         return false;
     }
 
@@ -767,6 +792,9 @@ namespace Incubator::Editor
     bool EditorController::discardPendingAction(EditorApp& app)
     {
         const bool resumeOpen = pendingAction_ == PendingAction::Open && pendingOpenPath_.has_value();
+        const bool resumeSwitch = pendingAction_ == PendingAction::SwitchProject && pendingProjectRoot_.has_value();
+        const auto switchRoot = pendingProjectRoot_;
+        const auto switchScene = pendingProjectScene_;
         if (discardPendingAction(app.scene(), app.clearColor()))
         {
             clearExitRequested();
@@ -775,6 +803,8 @@ namespace Incubator::Editor
         }
         if (resumeOpen && fileAction_ == FileAction::Open)
             confirmFileAction(app);
+        else if (resumeSwitch && switchRoot)
+            switchProject(app, *switchRoot, switchScene ? std::string_view(*switchScene) : std::string_view{});
         return false;
     }
 
@@ -783,6 +813,8 @@ namespace Incubator::Editor
         pendingAction_ = PendingAction::None;
         pendingSaveAs_ = false;
         pendingOpenPath_.reset();
+        pendingProjectRoot_.reset();
+        pendingProjectScene_.reset();
     }
 
     void EditorController::operationPath(std::string_view path)
@@ -853,6 +885,10 @@ namespace Incubator::Editor
             return true;
         }
         const bool resumeOpen = pendingSaveAs_ && pendingAction_ == PendingAction::Open && pendingOpenPath_.has_value();
+        const bool resumeSwitch =
+            pendingSaveAs_ && pendingAction_ == PendingAction::SwitchProject && pendingProjectRoot_.has_value();
+        const auto switchRoot = pendingProjectRoot_;
+        const auto switchScene = pendingProjectScene_;
         if (!confirmFileAction(app.scene(), app.clearColor(), &app.fileIO()))
             return false;
         if (exitRequested_)
@@ -860,6 +896,8 @@ namespace Incubator::Editor
             clearExitRequested();
             app.requestExit();
         }
+        if (resumeSwitch && switchRoot)
+            return switchProject(app, *switchRoot, switchScene ? std::string_view(*switchScene) : std::string_view{});
         return !resumeOpen || confirmFileAction(app);
     }
 
@@ -1211,6 +1249,12 @@ namespace Incubator::Editor
                 break;
             case PendingAction::Exit:
                 exitRequested_ = true;
+                break;
+            case PendingAction::SwitchProject:
+                // 实际的 AssetSource 换绑由 EditorApp 重载的调用方完成；纯 CPU 路径仅记录挂起完成。
+                break;
+            case PendingAction::NewProject:
+                beginNewProject();
                 break;
             case PendingAction::None:
                 break;

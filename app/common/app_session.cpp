@@ -19,6 +19,7 @@
 #include "runtime/resource/loader/shader_resource.h"
 #include "runtime/resource/loader/texture_loader.h"
 #include "runtime/resource/resource_manager.h"
+#include "runtime/resource/resource_registry.h"
 #include "runtime/scene/scene_frame.h"
 
 namespace Incubator::App
@@ -68,15 +69,7 @@ namespace Incubator::App
         ownsRoutes_ = true;
         try
         {
-            manager.registerLoader(Resource::ResourceType::SHADER,
-                                   std::make_unique<Resource::ShaderLoader>(*engineAssetSource_));
-            manager.registerLoader(
-                Resource::ResourceType::ENGINE_TEXTURE,
-                std::make_unique<Resource::TextureLoader>(*engineAssetSource_, Resource::ResourceType::ENGINE_TEXTURE));
-            manager.registerLoader(Resource::ResourceType::TEXTURE,
-                                   std::make_unique<Resource::TextureLoader>(*assetSource_));
-            manager.registerLoader(Resource::ResourceType::MODEL,
-                                   std::make_unique<Resource::ModelLoader>(*assetSource_));
+            registerDefaultLoaders();
             const auto shaders = requireResources<Resource::ShaderResource, 4>(
                 Resource::ResourceType::SHADER,
                 {options_.vertexShader, options_.fragmentShader, options_.displayVertexShader,
@@ -141,6 +134,85 @@ namespace Incubator::App
     {
         requireOpen();
         return *assetSource_;
+    }
+
+    void AppSession::registerDefaultLoaders()
+    {
+        auto& manager = Resource::ResourceManager::instance();
+        manager.registerLoader(Resource::ResourceType::SHADER,
+                               std::make_unique<Resource::ShaderLoader>(*engineAssetSource_));
+        manager.registerLoader(
+            Resource::ResourceType::ENGINE_TEXTURE,
+            std::make_unique<Resource::TextureLoader>(*engineAssetSource_, Resource::ResourceType::ENGINE_TEXTURE));
+        manager.registerLoader(Resource::ResourceType::TEXTURE,
+                               std::make_unique<Resource::TextureLoader>(*assetSource_));
+        manager.registerLoader(Resource::ResourceType::MODEL,
+                               std::make_unique<Resource::ModelLoader>(*assetSource_));
+    }
+
+    void AppSession::rebindProjectAssetRoot(const std::filesystem::path& projectAssetRoot)
+    {
+        requireOpen();
+        if (projectAssetRoot.empty())
+            throw Error::Exception(Error::Code::CONFIG, name_ + " requires a non-empty projectAssetRoot");
+        const std::string rootUtf8 = Utils::Utf8::toUtf8String(projectAssetRoot);
+        if (rootUtf8.empty() || !Utils::Utf8::isValid(rootUtf8))
+            throw Error::Exception(Error::Code::CONFIG, name_ + " requires a valid UTF-8 projectAssetRoot");
+
+        std::error_code ec;
+        const auto absRoot = std::filesystem::absolute(projectAssetRoot, ec).lexically_normal();
+        if (ec || !std::filesystem::exists(absRoot, ec) || !std::filesystem::is_directory(absRoot, ec))
+        {
+            throw Error::Exception(Error::Code::IO,
+                                   name_ + " project asset root does not exist: '" + rootUtf8 + "'");
+        }
+        if (scene_ && !scene_->entities().empty())
+        {
+            throw Error::Exception(Error::Code::CONFIG,
+                                   name_ + " requires an empty Scene before rebinding project asset root");
+        }
+        if (Resource::ResourceRegistry::instance().hasLiveResources())
+        {
+            throw Error::Exception(Error::Code::CONFIG,
+                                   name_ + " requires zero live CPU resources before rebinding project asset root");
+        }
+
+        auto newSource = std::make_unique<Resource::AssetSource>(*fileIO_, absRoot);
+        const std::string normalizedUtf8 = Utils::Utf8::toUtf8String(absRoot);
+
+        // 先释放与旧项目绑定的 HDRI 环境缓存，避免新项目存在同名路径时误复用旧环境贴图。
+        customIblResources_.reset();
+        activeEnvironmentPath_.clear();
+        requestedEnvironmentPath_.reset();
+
+        auto& manager = Resource::ResourceManager::instance();
+        auto oldSource = std::move(assetSource_);
+        const std::string oldRoot = options_.projectAssetRoot;
+        try
+        {
+            manager.reset();
+            manager.bindAssetSource(nullptr);
+            assetSource_ = std::move(newSource);
+            options_.projectAssetRoot = normalizedUtf8;
+            manager.bindAssetSource(assetSource_.get());
+            registerDefaultLoaders();
+            sceneChanged_ = true;
+            Log::Registry::get("app").info("Rebound project asset root to '{}'", normalizedUtf8);
+        }
+        catch (...)
+        {
+            manager.reset();
+            if (manager.assetSource())
+                manager.bindAssetSource(nullptr);
+            assetSource_ = std::move(oldSource);
+            options_.projectAssetRoot = oldRoot;
+            if (assetSource_)
+            {
+                manager.bindAssetSource(assetSource_.get());
+                registerDefaultLoaders();
+            }
+            throw;
+        }
     }
 
     Scene::Scene& AppSession::scene()

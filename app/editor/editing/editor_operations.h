@@ -93,6 +93,8 @@ namespace Incubator::Editor
 
         /// @brief 打开空白未命名文档并重置文档编辑历史。
         void newDocument(Scene::Scene& scene, std::array<float, 4>& clearColor);
+        /// @brief 切换项目前清空场景、编辑历史与模型缓存，释放全部旧项目 GPU/CPU 引用。
+        void resetForProjectSwitch(Scene::Scene& scene, std::array<float, 4>& clearColor);
         bool setLighting(Scene::Scene& scene, const std::array<float, 4>& clearColor, Render::Lighting lighting);
         bool setDisplay(Scene::Scene& scene, const std::array<float, 4>& clearColor, Render::DisplaySettings display);
         bool setShadows(Scene::Scene& scene, const std::array<float, 4>& clearColor, Render::ShadowSettings shadows);

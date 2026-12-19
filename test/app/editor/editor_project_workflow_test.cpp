@@ -276,4 +276,153 @@ namespace Incubator::Test
         }
         cleanValidation();
     }
+
+    TEST_F(EditorAppTest, RuntimeProjectSwitchRebindsAssetRootClearsThumbnailsAndSupportsOpenRecent)
+    {
+        const fs::path fixtureRoot = Utils::Utf8::toFsPath(RUNTIME_TEST_ASSET_DIR);
+        const fs::path projA = sandbox_ / "proj_alpha";
+        const fs::path projB = sandbox_ / "proj_beta";
+
+        fs::create_directories(projA / "scenes");
+        fs::create_directories(projA / "assets/models");
+        fs::create_directories(projA / "assets/textures");
+        fs::create_directories(projB / "scenes");
+        fs::create_directories(projB / "assets/models");
+        fs::create_directories(projB / "assets/textures");
+
+        fs::copy(fixtureRoot / "models/minimal_gltf", projA / "assets/models/minimal_gltf",
+                 fs::copy_options::recursive);
+        fs::copy_file(fixtureRoot / "textures/direction_rgba.png", projA / "assets/textures/direction_rgba.png");
+        fs::copy_file(fixtureRoot / "textures/direction_rgba.png", projA / "assets/textures/alpha_only.png");
+
+        fs::copy(fixtureRoot / "models/minimal_obj", projB / "assets/models/minimal_obj",
+                 fs::copy_options::recursive);
+        fs::copy_file(fixtureRoot / "textures/direction_rgba.png", projB / "assets/textures/direction_rgba.png");
+        fs::copy_file(fixtureRoot / "textures/direction_rgba.png", projB / "assets/textures/beta_only.png");
+
+        {
+            auto io = FileIO::createPlatformFileIO();
+            Scene::Scene sA;
+            sA.createEntity(nullptr, Scene::Transform{}, true, "AlphaMarker");
+            Scene::Scene sB;
+            sB.createEntity(nullptr, Scene::Transform{}, true, "BetaMarker");
+            const std::array<float, 4> clearColor{0.1f, 0.1f, 0.1f, 1.0f};
+            Scene::writeScene(*io, Utils::Utf8::toUtf8String(projA / "scenes/alpha.json"),
+                              Scene::captureScene(sA, clearColor));
+            Scene::writeScene(*io, Utils::Utf8::toUtf8String(projB / "scenes/beta.json"),
+                              Scene::captureScene(sB, clearColor));
+        }
+
+        auto cfg = options(false, 800, 600);
+        cfg.engineAssetRoot = Utils::Utf8::toUtf8String(sandbox_ / "assets");
+        cfg.projectAssetRoot = Utils::Utf8::toUtf8String(projA / "assets");
+
+        Editor::EditorApp session(cfg, userConfigDir());
+        Editor::EditorView editor;
+        int frame = 0;
+        bool finished = false;
+        size_t thumbsBeforeSwitch = 0;
+        session.run({[&](auto& app) {
+                         Editor::EditorLaunchConfig initCfg;
+                         initCfg.startupScene = normalizeForwardSlashes(projA / "scenes/alpha.json");
+                         initCfg.projectRoot = projA;
+                         editor.initialize(app, initCfg);
+                     },
+                     [&](auto& app, const auto&) {
+                         if (++frame > 80)
+                         {
+                             ADD_FAILURE() << "运行期项目切换测试超时";
+                             app.requestExit();
+                             return;
+                         }
+                         if (frame == 2)
+                         {
+                             // 在 projA 中加载资产并生成缩略图缓存。
+                             EXPECT_EQ(app.assetSource().root().lexically_normal(), (projA / "assets").lexically_normal());
+                             ASSERT_TRUE(editor.controller().addModel(app, "models/minimal_gltf/model.gltf"));
+                             app.thumbnails().beginFrame();
+                             const Resource::AssetEntry texEntry{"alpha_only.png",
+                                                                 "textures/alpha_only.png",
+                                                                 Resource::AssetKind::Texture};
+                             const auto preview = editor.controller().assetThumbnail(app, texEntry);
+                             EXPECT_EQ(preview.state, Editor::AssetThumbnailState::Ready);
+                             thumbsBeforeSwitch = app.thumbnails().size();
+                             ASSERT_GT(thumbsBeforeSwitch, 0u);
+
+                             // 脏状态下请求切换到 projB：应触发 Unsaved changes。
+                             ASSERT_TRUE(editor.controller().isDirty());
+                             EXPECT_TRUE(editor.controller().requestSwitchProject(app, projB));
+                             EXPECT_EQ(editor.controller().pendingAction(), Editor::PendingAction::SwitchProject);
+                         }
+                         else if (frame == 6)
+                         {
+                             // Cancel 后仍停留在 projA，资产根与缩略图缓存未被清空。
+                             EXPECT_EQ(editor.controller().pendingAction(), Editor::PendingAction::None);
+                             EXPECT_EQ(app.assetSource().root().lexically_normal(), (projA / "assets").lexically_normal());
+                             EXPECT_EQ(app.thumbnails().size(), thumbsBeforeSwitch);
+
+                             // 再次切换并在 Unsaved changes 中选择 Discard。
+                             EXPECT_TRUE(editor.controller().requestSwitchProject(app, projB));
+                         }
+                         else if (frame == 12)
+                         {
+                             // 已切换到 projB：检查资产根、缩略图缓存清空、场景加载与模型可用性。
+                             EXPECT_EQ(app.assetSource().root().lexically_normal(), (projB / "assets").lexically_normal());
+                             EXPECT_EQ(app.thumbnails().size(), 0u);
+                             EXPECT_FALSE(editor.controller().isDirty());
+                             ASSERT_EQ(app.scene().entities().size(), 1u);
+                             EXPECT_EQ(app.scene().entities()[0].name, "BetaMarker");
+
+                             ASSERT_TRUE(editor.controller().browseDirectory("textures"));
+                             bool sawBeta = false;
+                             bool sawAlpha = false;
+                             for (const auto& entry : editor.controller().assetEntries())
+                             {
+                                 if (entry.path == "textures/beta_only.png")
+                                     sawBeta = true;
+                                 if (entry.path == "textures/alpha_only.png")
+                                     sawAlpha = true;
+                             }
+                             EXPECT_TRUE(sawBeta);
+                             EXPECT_FALSE(sawAlpha);
+                             ASSERT_TRUE(editor.controller().addModel(app, "models/minimal_obj/model.obj"));
+                             ASSERT_EQ(app.scene().entities().size(), 2u);
+
+                             // 通过 Open Recent 跨项目切回 projA（脏状态 -> Discard）。
+                             editor.controller().requestOpenRecent(app, normalizeForwardSlashes(projA / "scenes/alpha.json"));
+                         }
+                         else if (frame == 18)
+                         {
+                             EXPECT_EQ(app.assetSource().root().lexically_normal(), (projA / "assets").lexically_normal());
+                             ASSERT_EQ(app.scene().entities().size(), 1u);
+                             EXPECT_EQ(app.scene().entities()[0].name, "AlphaMarker");
+                             finished = true;
+                             app.requestExit();
+                         }
+                     },
+                     [&](auto& app) {
+                         if (frame == 4)
+                         {
+                             ASSERT_NE(ImGui::FindWindowByName("Unsaved changes"), nullptr);
+                             activateWindowButton("Unsaved changes", "Cancel");
+                         }
+                         else if (frame == 9)
+                         {
+                             ASSERT_NE(ImGui::FindWindowByName("Unsaved changes"), nullptr);
+                             activateWindowButton("Unsaved changes", "Discard");
+                         }
+                         else if (frame == 15)
+                         {
+                             ASSERT_NE(ImGui::FindWindowByName("Unsaved changes"), nullptr);
+                             activateWindowButton("Unsaved changes", "Discard");
+                         }
+                         editor.ui(app);
+                     },
+                     [&](auto& app) { editor.controller().cancelInteraction(app); },
+                     [&](auto& app, auto extent, const auto& input) { editor.input(app, extent, input); },
+                     [&](auto& app) { editor.layout(app); },
+                     [&](auto& app) { editor.controller().requestClose(app); }});
+        EXPECT_TRUE(finished);
+        cleanValidation();
+    }
 }  // namespace

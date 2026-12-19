@@ -1,6 +1,7 @@
 #pragma once
 
 #include <array>
+#include <filesystem>
 #include <functional>
 #include <memory>
 #include <optional>
@@ -87,8 +88,12 @@ namespace Incubator::App
         FileIO::FileIO& fileIO();
         /// @brief 获取引擎内置资产源，借用期截至会话关闭。
         Resource::AssetSource& engineAssetSource();
-        /// @brief 获取会话绑定的项目资产源，借用期截至会话关闭。
+        /// @brief 获取会话绑定的项目资产源，借用期截至会话关闭或下次换绑。
         Resource::AssetSource& assetSource();
+        /// @brief 在无场景实体、无外部 CPU 资源持有时安全换绑项目资产源根目录并重建 Loader 路由。
+        /// @param projectAssetRoot 新项目的 `assets/` 目录路径。
+        /// @throws Error::Exception 路径无效时抛出 CONFIG/IO；尚有场景实体或活 CPU 资源时抛出 CONFIG。
+        void rebindProjectAssetRoot(const std::filesystem::path& projectAssetRoot);
         /// @brief 获取当前 Scene 的借用引用。
         /// @note 仅在会话打开时有效；调用 setScene 后必须重新获取。
         Scene::Scene& scene();
@@ -175,6 +180,7 @@ namespace Incubator::App
         void ensureOutlineResources();
         void ensureFrameResources(const Scene::SceneFrame& frame, bool hasLayout);
         void ensureEnvironment(std::string_view path);
+        void registerDefaultLoaders();
         void close() noexcept;
 
         struct PreparedResources

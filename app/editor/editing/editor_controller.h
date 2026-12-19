@@ -3,6 +3,7 @@
 #include <array>
 #include <cstddef>
 #include <filesystem>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <string>
@@ -55,7 +56,16 @@ namespace Incubator::Editor
         Open,
         Clear,
         New,
-        Exit
+        Exit,
+        SwitchProject,
+        NewProject
+    };
+
+    /// @brief 新建项目时选用的模板类型。
+    enum class ProjectTemplate
+    {
+        Studio,
+        Blank
     };
 
     /// @brief Properties 面板连续属性编辑的互斥事务通道类型。
@@ -317,6 +327,18 @@ namespace Incubator::Editor
         void setTemplateRoot(std::filesystem::path templateRoot);
         /// @brief 配置默认 Studio 副本目录与 Studio 模板项目目录，用于随时创建新副本或恢复缺失项目。
         void setStudioPaths(std::filesystem::path defaultStudioRoot, std::filesystem::path studioTemplateRoot);
+        /// @brief 配置 `projects_root.txt` 路径、可写状态及当前生效的自定义项目根目录。
+        void setProjectsRootConfig(std::filesystem::path configPath, bool writable,
+                                   std::filesystem::path configuredRoot = {});
+        /// @brief 获取用户显式配置的项目根目录（未配置时为空路径）。
+        const std::filesystem::path& configuredProjectsRoot() const noexcept
+        {
+            return configuredProjectsRoot_;
+        }
+        /// @brief 获取当前生效的默认新建项目父目录。
+        std::filesystem::path effectiveProjectsDirectory() const;
+        /// @brief 注册项目切换前清理回调（用于释放视图层持有的旧模型材质预览等 GPU 纹理引用）。
+        void setBeforeProjectSwitchCallback(std::function<void(EditorApp&)> callback);
         const std::filesystem::path& defaultStudioRoot() const noexcept
         {
             return defaultStudioRoot_;
@@ -324,6 +346,76 @@ namespace Incubator::Editor
         const std::filesystem::path& studioTemplateRoot() const noexcept
         {
             return studioTemplateRoot_;
+        }
+
+        /// @brief 请求打开“新建项目”对话框；若当前存在未保存修改则挂起 PendingAction::NewProject。
+        bool requestNewProject(Scene::Scene& scene, std::array<float, 4>& clearColor);
+        void requestNewProject(EditorApp& app);
+        /// @brief 直接打开“新建项目”对话框并填充默认模板、名称与默认项目父目录。
+        void beginNewProject();
+        /// @brief 取消新建项目流程。
+        void cancelNewProject() noexcept;
+        bool isNewProjectOpen() const noexcept
+        {
+            return newProjectOpen_;
+        }
+        ProjectTemplate newProjectTemplate() const noexcept
+        {
+            return newProjectTemplate_;
+        }
+        void setNewProjectTemplate(ProjectTemplate tmpl) noexcept
+        {
+            newProjectTemplate_ = tmpl;
+        }
+        std::vector<char>& newProjectNameBuffer() noexcept
+        {
+            return newProjectName_;
+        }
+        const std::vector<char>& newProjectNameBuffer() const noexcept
+        {
+            return newProjectName_;
+        }
+        void setNewProjectName(std::string_view name);
+        std::vector<char>& newProjectParentDirBuffer() noexcept
+        {
+            return newProjectParentDir_;
+        }
+        const std::vector<char>& newProjectParentDirBuffer() const noexcept
+        {
+            return newProjectParentDir_;
+        }
+        void setNewProjectParentDir(std::string_view path);
+        bool newProjectSetAsDefaultRoot() const noexcept
+        {
+            return newProjectSetAsDefaultRoot_;
+        }
+        void setNewProjectSetAsDefaultRoot(bool value) noexcept
+        {
+            newProjectSetAsDefaultRoot_ = value;
+        }
+        /// @brief 返回当前新建项目表单组合出的目标完整路径（无效时返回空路径）。
+        std::filesystem::path resolvedNewProjectPath() const;
+        /// @brief 创建新建项目（Studio 或 Blank）并按需写回 `projects_root.txt`。
+        bool confirmCreateNewProject(FileIO::FileIO* fileIO, std::filesystem::path* outProjectRoot = nullptr,
+                                     std::string* outInitialScene = nullptr);
+        /// @brief 创建新建项目并在成功后立即切换至新项目会话。
+        bool confirmCreateNewProject(EditorApp& app);
+
+        /// @brief 请求运行期切换项目；若存在未保存修改则挂起 PendingAction::SwitchProject。
+        bool requestSwitchProject(Scene::Scene& scene, std::array<float, 4>& clearColor,
+                                  const std::filesystem::path& projectRoot, std::string_view scenePath = {});
+        bool requestSwitchProject(EditorApp& app, const std::filesystem::path& projectRoot,
+                                  std::string_view scenePath = {});
+        /// @brief 立即执行运行期项目切换（假设调用方已完成未保存确认）。
+        bool switchProject(EditorApp& app, const std::filesystem::path& projectRoot,
+                           std::string_view scenePath = {});
+        const std::optional<std::filesystem::path>& pendingProjectRoot() const noexcept
+        {
+            return pendingProjectRoot_;
+        }
+        const std::optional<std::string>& pendingProjectScene() const noexcept
+        {
+            return pendingProjectScene_;
         }
 
         /// @brief 打开“从模板创建 Studio 副本”对话框并预填不覆盖现有作品的建议目录。
@@ -366,8 +458,12 @@ namespace Incubator::Editor
         bool saveRecentScenes(FileIO::FileIO* fileIO);
         /// @brief 将最近场景列表保存到指定偏好文件；写入失败时返回 false。
         bool saveRecentScenes(FileIO::FileIO* fileIO, std::string_view storagePath) const;
-        /// @brief 打开指定场景路径；有未保存修改时先进入确认流程。
+        /// @brief 清空内存与持久化的最近场景列表。
+        bool clearRecentScenes(FileIO::FileIO* fileIO);
+        /// @brief 打开指定场景路径；有未保存修改时先进入确认流程（跨项目会拒绝）。
         void requestOpenPath(EditorApp& app, std::string_view path);
+        /// @brief 从最近列表打开场景：同项目直接打开，跨项目走运行期项目切换。
+        void requestOpenRecent(EditorApp& app, std::string_view path);
 
         /// @brief 确认当前文件对话框动作（Open 或 SaveAs），并在必要时完成挂起流程。
         bool confirmFileAction(std::unique_ptr<Scene::Scene>& scene, std::array<float, 4>& clearColor,
@@ -581,6 +677,8 @@ namespace Incubator::Editor
         FileAction fileAction_ = FileAction::None;
         PendingAction pendingAction_ = PendingAction::None;
         std::optional<std::string> pendingOpenPath_;
+        std::optional<std::filesystem::path> pendingProjectRoot_;
+        std::optional<std::string> pendingProjectScene_;
         std::optional<uint64_t> discardedOpenRevision_;
         bool pendingSaveAs_ = false;
         bool exitRequested_ = false;
@@ -593,6 +691,15 @@ namespace Incubator::Editor
         std::filesystem::path templateRoot_;
         std::filesystem::path defaultStudioRoot_;
         std::filesystem::path studioTemplateRoot_;
+        std::filesystem::path projectsRootConfigPath_;
+        bool projectsRootConfigWritable_ = false;
+        std::filesystem::path configuredProjectsRoot_;
+        std::function<void(EditorApp&)> beforeProjectSwitch_;
+        bool newProjectOpen_ = false;
+        ProjectTemplate newProjectTemplate_ = ProjectTemplate::Studio;
+        std::vector<char> newProjectName_ = pathBuffer("MyProject");
+        std::vector<char> newProjectParentDir_ = pathBuffer("");
+        bool newProjectSetAsDefaultRoot_ = false;
         std::string recentStoragePath_;
         bool recentStorageWritable_ = true;
         bool createStudioCopyOpen_ = false;

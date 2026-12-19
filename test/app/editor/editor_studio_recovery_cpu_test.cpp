@@ -352,4 +352,101 @@ namespace
         EXPECT_EQ(Editor::defaultStudioProjectDirectory(loadedRoot).lexically_normal(),
                   (customRoot / "Studio").lexically_normal());
     }
+
+    TEST(EditorStudioRecoveryCpuTest, CreateBlankProjectAndPendingProjectActionsWorkSafely)
+    {
+        RecoveryTempGuard guard("incubator_blank_project_");
+        auto fileIO = FileIO::createPlatformFileIO();
+
+        // 1. 不存在目录创建空白项目成功，含合法 scenes/main.json 与 assets/。
+        const fs::path blankA = guard.root / "projects/BlankA";
+        std::string error;
+        ASSERT_TRUE(Editor::createBlankProject(blankA, error, fileIO.get())) << error;
+        EXPECT_TRUE(fs::is_directory(blankA / "assets"));
+        EXPECT_TRUE(fs::is_regular_file(blankA / "scenes/main.json"));
+        const auto blankDesc = Scene::readScene(*fileIO, Utils::Utf8::toUtf8String(blankA / "scenes/main.json"));
+        EXPECT_TRUE(blankDesc.entities.empty());
+
+        // 2. 已存在空目录创建成功。
+        const fs::path blankB = guard.root / "projects/BlankB";
+        fs::create_directories(blankB);
+        ASSERT_TRUE(Editor::createBlankProject(blankB, error, fileIO.get())) << error;
+        EXPECT_TRUE(fs::is_regular_file(blankB / "scenes/main.json"));
+
+        // 3. 已存在非空目录拒绝且不覆写已有文件。
+        const fs::path nonEmpty = guard.root / "projects/NonEmpty";
+        writeTextFile(nonEmpty / "keep.txt", "do-not-delete");
+        EXPECT_FALSE(Editor::createBlankProject(nonEmpty, error, fileIO.get()));
+        EXPECT_FALSE(error.empty());
+        EXPECT_EQ(readTextFile(nonEmpty / "keep.txt"), "do-not-delete");
+        EXPECT_FALSE(fs::exists(nonEmpty / "scenes/main.json"));
+
+        // 4. 普通文件占用拒绝且不破坏原文件。
+        const fs::path filePath = guard.root / "projects/OccupiedFile";
+        writeTextFile(filePath, "file-sentinel");
+        EXPECT_FALSE(Editor::createBlankProject(filePath, error, fileIO.get()));
+        EXPECT_EQ(readTextFile(filePath), "file-sentinel");
+
+        // 5. PendingAction::NewProject / SwitchProject 在脏文档下挂起、取消与丢弃。
+        Scene::Scene scene;
+        std::array<float, 4> clearColor{0.1f, 0.2f, 0.3f, 1.0f};
+        Editor::EditorController controller;
+        controller.operations().beginTransaction(scene, clearColor);
+        scene.createEntity(nullptr, Scene::Transform{}, true, "UnsavedCube");
+        ASSERT_TRUE(controller.operations().commitTransaction(scene, clearColor));
+        ASSERT_TRUE(controller.isDirty());
+
+        EXPECT_TRUE(controller.requestNewProject(scene, clearColor));
+        EXPECT_EQ(controller.pendingAction(), Editor::PendingAction::NewProject);
+        EXPECT_FALSE(controller.isNewProjectOpen());
+        controller.cancelPendingAction();
+        EXPECT_EQ(controller.pendingAction(), Editor::PendingAction::None);
+        EXPECT_FALSE(controller.isNewProjectOpen());
+
+        EXPECT_TRUE(controller.requestNewProject(scene, clearColor));
+        EXPECT_EQ(controller.pendingAction(), Editor::PendingAction::NewProject);
+        controller.discardPendingAction(scene, clearColor);
+        EXPECT_EQ(controller.pendingAction(), Editor::PendingAction::None);
+        EXPECT_TRUE(controller.isNewProjectOpen());
+        controller.cancelNewProject();
+        EXPECT_FALSE(controller.isNewProjectOpen());
+
+        EXPECT_TRUE(controller.requestSwitchProject(scene, clearColor, blankA,
+                                                    Utils::Utf8::toUtf8String(blankA / "scenes/main.json")));
+        EXPECT_EQ(controller.pendingAction(), Editor::PendingAction::SwitchProject);
+        ASSERT_TRUE(controller.pendingProjectRoot().has_value());
+        EXPECT_EQ(controller.pendingProjectRoot()->lexically_normal(), blankA.lexically_normal());
+        controller.cancelPendingAction();
+        EXPECT_EQ(controller.pendingAction(), Editor::PendingAction::None);
+        EXPECT_FALSE(controller.pendingProjectRoot().has_value());
+
+        // 6. confirmCreateNewProject 创建 Blank 项目并勾选设为默认项目根目录，更新 projects_root.txt。
+        const fs::path configDir = guard.root / "user_config";
+        const auto configLayout = Editor::prepareUserConfigLayout(configDir);
+        const fs::path projectsRootCfg = Utils::Utf8::toFsPath(configLayout.projectsRootFilePath);
+        const fs::path newParent = guard.root / "CustomProjectsRoot";
+        fs::create_directories(newParent);
+        controller.setProjectsRootConfig(projectsRootCfg, configLayout.projectsRootWritable, {});
+        controller.setRecentStoragePath(configLayout.recentFilePath, configLayout.recentWritable);
+        controller.beginNewProject();
+        controller.setNewProjectTemplate(Editor::ProjectTemplate::Blank);
+        controller.setNewProjectParentDir(Utils::Utf8::toUtf8String(newParent));
+        controller.setNewProjectName("FreshBlank");
+        controller.setNewProjectSetAsDefaultRoot(true);
+        fs::path createdRoot;
+        std::string createdScene;
+        ASSERT_TRUE(controller.confirmCreateNewProject(fileIO.get(), &createdRoot, &createdScene));
+        EXPECT_EQ(createdRoot.lexically_normal(), (newParent / "FreshBlank").lexically_normal());
+        EXPECT_TRUE(fs::is_regular_file(createdRoot / "scenes/main.json"));
+        EXPECT_EQ(Editor::readProjectsRootDirectory(*fileIO, projectsRootCfg).lexically_normal(),
+                  newParent.lexically_normal());
+
+        // 7. clearRecentScenes 同步清空内存与磁盘 recent.txt。
+        controller.recordRecentScene(createdScene);
+        ASSERT_TRUE(controller.saveRecentScenes(fileIO.get()));
+        ASSERT_EQ(Editor::readRecentSceneList(*fileIO, Utils::Utf8::toFsPath(configLayout.recentFilePath)).size(), 1u);
+        ASSERT_TRUE(controller.clearRecentScenes(fileIO.get()));
+        EXPECT_TRUE(controller.recentScenes().empty());
+        EXPECT_TRUE(Editor::readRecentSceneList(*fileIO, Utils::Utf8::toFsPath(configLayout.recentFilePath)).empty());
+    }
 }  // namespace

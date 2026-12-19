@@ -11,6 +11,8 @@
 #define GLFW_EXPOSE_NATIVE_WIN32
 #include <GLFW/glfw3native.h>
 #include <commdlg.h>
+#include <objbase.h>
+#include <shobjidl.h>
 #ifdef ERROR
 #undef ERROR
 #endif
@@ -23,6 +25,7 @@
 #include "app/editor/ui/editor_view.h"
 #include "runtime/core/error/error.h"
 #include "runtime/core/log/logger.h"
+#include "runtime/core/utils/utf8.h"
 
 namespace Incubator::Editor
 {
@@ -75,6 +78,95 @@ namespace Incubator::Editor
         if (const DWORD error = CommDlgExtendedError())
             throw Error::Exception(Error::Code::IO, fmt::format("Cannot open screenshot save picker (error: {})", error));
         return std::nullopt;
+    }
+
+    void EditorApp::rebindProjectAssetRoot(const std::filesystem::path& projectAssetRoot)
+    {
+        thumbnails_.clear();
+        session_.rebindProjectAssetRoot(projectAssetRoot);
+    }
+
+    std::optional<std::filesystem::path> EditorApp::pickDirectory(std::string_view title)
+    {
+        const HRESULT initHr = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE);
+        const bool shouldUninitialize = SUCCEEDED(initHr);
+        if (FAILED(initHr) && initHr != RPC_E_CHANGED_MODE)
+            throw Error::Exception(Error::Code::IO, fmt::format("Cannot initialize COM for folder picker ({:#x})",
+                                                                static_cast<uint32_t>(initHr)));
+        struct ComUninitGuard
+        {
+            bool active = false;
+            ~ComUninitGuard()
+            {
+                if (active)
+                    CoUninitialize();
+            }
+        } comGuard{shouldUninitialize};
+
+        IFileOpenDialog* rawDialog = nullptr;
+        HRESULT hr = CoCreateInstance(CLSID_FileOpenDialog, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&rawDialog));
+        if (FAILED(hr) || !rawDialog)
+            throw Error::Exception(Error::Code::IO,
+                                   fmt::format("Cannot create folder picker dialog ({:#x})", static_cast<uint32_t>(hr)));
+        struct DialogGuard
+        {
+            IFileOpenDialog* ptr = nullptr;
+            ~DialogGuard()
+            {
+                if (ptr)
+                    ptr->Release();
+            }
+        } dialogGuard{rawDialog};
+
+        DWORD options = 0;
+        if (SUCCEEDED(rawDialog->GetOptions(&options)))
+            rawDialog->SetOptions(options | FOS_PICKFOLDERS | FOS_FORCEFILESYSTEM | FOS_PATHMUSTEXIST);
+
+        if (!title.empty())
+        {
+            const std::filesystem::path titlePath = Utils::Utf8::toFsPath(title);
+            rawDialog->SetTitle(titlePath.c_str());
+        }
+
+        const HWND owner = glfwGetWin32Window(static_cast<GLFWwindow*>(window().getNativeHandle()));
+        hr = rawDialog->Show(owner);
+        if (hr == HRESULT_FROM_WIN32(ERROR_CANCELLED))
+            return std::nullopt;
+        if (FAILED(hr))
+            throw Error::Exception(Error::Code::IO,
+                                   fmt::format("Folder picker dialog failed ({:#x})", static_cast<uint32_t>(hr)));
+
+        IShellItem* rawItem = nullptr;
+        hr = rawDialog->GetResult(&rawItem);
+        if (FAILED(hr) || !rawItem)
+            throw Error::Exception(Error::Code::IO,
+                                   fmt::format("Cannot read selected folder ({:#x})", static_cast<uint32_t>(hr)));
+        struct ItemGuard
+        {
+            IShellItem* ptr = nullptr;
+            ~ItemGuard()
+            {
+                if (ptr)
+                    ptr->Release();
+            }
+        } itemGuard{rawItem};
+
+        PWSTR rawPath = nullptr;
+        hr = rawItem->GetDisplayName(SIGDN_FILESYSPATH, &rawPath);
+        if (FAILED(hr) || !rawPath)
+            throw Error::Exception(Error::Code::IO,
+                                   fmt::format("Cannot read selected folder path ({:#x})", static_cast<uint32_t>(hr)));
+        struct PathGuard
+        {
+            PWSTR ptr = nullptr;
+            ~PathGuard()
+            {
+                if (ptr)
+                    CoTaskMemFree(ptr);
+            }
+        } pathGuard{rawPath};
+
+        return std::filesystem::path(rawPath);
     }
 
     void EditorApp::sceneViewport(const char* title, bool* open, const std::function<void()>& header,

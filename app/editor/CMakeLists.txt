@@ -30,6 +30,7 @@ set(EDITOR_SOURCES
     assets/editor_asset_browser.cpp
     editing/editor_controller.cpp
     editing/editor_controller_assets.cpp
+    editing/editor_controller_project.cpp
     editing/editor_controller_viewport.cpp
     editing/editor_operations.cpp
     editor_app.cpp

@@ -39,9 +39,11 @@ namespace Incubator::Editor
     public:
         using ExternalModelPicker = std::function<std::optional<std::filesystem::path>(EditorApp&)>;
         using ScreenshotPathPicker = std::function<std::optional<std::filesystem::path>(EditorApp&)>;
-        /// @brief 构造场景视图，默认使用 EditorApp 的系统文件选择框。
+        using DirectoryPicker = std::function<std::optional<std::filesystem::path>(EditorApp&, std::string_view)>;
+        /// @brief 构造场景视图，默认使用 EditorApp 的系统文件/目录选择框。
         explicit EditorView(ExternalModelPicker picker = &EditorApp::pickExternalModelFile,
-                             ScreenshotPathPicker screenshotPicker = &EditorApp::pickScreenshotSavePath);
+                            ScreenshotPathPicker screenshotPicker = &EditorApp::pickScreenshotSavePath,
+                            DirectoryPicker directoryPicker = &EditorApp::pickDirectory);
 
         EditorController& controller() noexcept
         {
@@ -92,6 +94,8 @@ namespace Incubator::Editor
         DocumentDialog requestedDocumentDialog() const;
         void documentDialogs(EditorApp& app);
         void createStudioCopyDialog(EditorApp& app);
+        void newProjectDialog(EditorApp& app);
+        void openProjectWithPicker(EditorApp& app);
         void aboutDialog(EditorApp& app);
         void drawToasts(EditorApp& app);
 
@@ -135,6 +139,7 @@ namespace Incubator::Editor
         EditorLogBuffer logBuffer_{512};
         ExternalModelPicker pickExternalModel_;
         ScreenshotPathPicker pickScreenshotPath_;
+        DirectoryPicker pickDirectory_;
         ViewportDebugOptions debugOptions_{};
         bool showStatsOverlay_ = false;
         double statsAccumSeconds_ = 0.0;
@@ -169,6 +174,7 @@ namespace Incubator::Editor
         std::array<char, 128> outlineFilter_{};
         DocumentDialog documentDialog_ = DocumentDialog::None;
         bool studioCopyModalOpen_ = false;
+        bool newProjectModalOpen_ = false;
         EditorCommandPalette commands_;
         EditorToastQueue toasts_;
         std::array<char, 128> commandSearch_{};

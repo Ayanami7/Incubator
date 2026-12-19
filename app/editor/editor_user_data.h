@@ -72,6 +72,16 @@ namespace Incubator::Editor
     /// @brief 判断目录是否包含完整可读的内置 Studio 模板（`scenes/studio.json` 与 `assets/`）。
     bool isValidStudioTemplate(const std::filesystem::path& templateRoot);
 
+    /// @brief 判断目录是否为有效项目目录（存在且包含 `assets/` 与 `scenes/` 目录）。
+    bool isValidProjectDirectory(const std::filesystem::path& projectRoot, std::string* errorMessage = nullptr);
+
+    /// @brief 扫描项目 `<projectRoot>/scenes/` 下的全部 `.json` 场景路径并排序去重（UTF-8 正斜杠）。
+    std::vector<std::string> scanProjectScenes(const std::filesystem::path& projectRoot);
+
+    /// @brief 在空或尚不存在的目标目录创建空白项目骨架（`assets/` 与 `scenes/main.json`），绝不覆写非空目录。
+    bool createBlankProject(const std::filesystem::path& targetRoot, std::string& errorMessage,
+                            FileIO::FileIO* fileIO = nullptr);
+
     /// @brief 将内置 Studio 模板完整复制到空或尚不存在的目标目录，不覆盖或递归清空已有用户内容。
     bool copyStudioTemplateToDirectory(const std::filesystem::path& targetRoot,
                                        const std::filesystem::path& templateRoot,

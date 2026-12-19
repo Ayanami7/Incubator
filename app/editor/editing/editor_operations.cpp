@@ -518,6 +518,15 @@ namespace Incubator::Editor
         setStatus("New scene");
     }
 
+    void EditorOperations::resetForProjectSwitch(Scene::Scene& scene, std::array<float, 4>& clearColor)
+    {
+        newDocument(scene, clearColor);
+        if (renderer_)
+            cache_ = std::make_unique<Model::ModelManager>(*renderer_);
+        else
+            cache_.reset();
+    }
+
     void EditorOperations::resetDocumentHistory(std::string_view path)
     {
         currentFile_ = path;

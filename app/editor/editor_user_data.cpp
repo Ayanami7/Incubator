@@ -250,6 +250,172 @@ namespace Incubator::Editor
         return true;
     }
 
+    bool isValidProjectDirectory(const std::filesystem::path& projectRoot, std::string* errorMessage)
+    {
+        if (projectRoot.empty())
+        {
+            if (errorMessage)
+                *errorMessage = "Project directory cannot be empty";
+            return false;
+        }
+        std::error_code ec;
+        const fs::path absRoot = normalizeCleanPath(fs::absolute(projectRoot, ec));
+        if (ec || !fs::exists(absRoot, ec) || !fs::is_directory(absRoot, ec))
+        {
+            if (errorMessage)
+                *errorMessage = fmt::format("Project directory '{}' does not exist", toNormalizedUtf8(projectRoot));
+            return false;
+        }
+        const fs::path assetsDir = absRoot / "assets";
+        const fs::path scenesDir = absRoot / "scenes";
+        if (!fs::is_directory(assetsDir, ec))
+        {
+            if (errorMessage)
+                *errorMessage =
+                    fmt::format("Directory '{}' is not a valid project (missing 'assets/' directory)",
+                                toNormalizedUtf8(absRoot));
+            return false;
+        }
+        if (!fs::is_directory(scenesDir, ec))
+        {
+            if (errorMessage)
+                *errorMessage =
+                    fmt::format("Directory '{}' is not a valid project (missing 'scenes/' directory)",
+                                toNormalizedUtf8(absRoot));
+            return false;
+        }
+        return true;
+    }
+
+    std::vector<std::string> scanProjectScenes(const std::filesystem::path& projectRoot)
+    {
+        std::vector<std::string> result;
+        if (projectRoot.empty())
+            return result;
+        std::error_code ec;
+        const fs::path absRoot = normalizeCleanPath(fs::absolute(projectRoot, ec));
+        if (ec)
+            return result;
+        const fs::path scenesDir = absRoot / "scenes";
+        if (!fs::is_directory(scenesDir, ec))
+            return result;
+
+        for (fs::recursive_directory_iterator it(scenesDir, fs::directory_options::skip_permission_denied, ec);
+             !ec && it != fs::recursive_directory_iterator(); it.increment(ec))
+        {
+            std::error_code entryEc;
+            if (!it->is_regular_file(entryEc) || entryEc)
+                continue;
+            std::string ext = Utils::Utf8::toUtf8String(it->path().extension());
+            std::transform(ext.begin(), ext.end(), ext.begin(),
+                           [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+            if (ext == ".json")
+                result.push_back(toNormalizedUtf8(it->path()));
+        }
+        std::sort(result.begin(), result.end());
+        result.erase(std::unique(result.begin(), result.end()), result.end());
+        return result;
+    }
+
+    bool createBlankProject(const std::filesystem::path& targetRoot, std::string& errorMessage,
+                            FileIO::FileIO* fileIO)
+    {
+        errorMessage.clear();
+        if (targetRoot.empty())
+        {
+            errorMessage = "Destination project directory cannot be empty";
+            return false;
+        }
+
+        std::error_code ec;
+        const fs::path absTarget = normalizeCleanPath(fs::absolute(targetRoot, ec));
+        if (ec)
+        {
+            errorMessage = fmt::format("Invalid destination path '{}': {}", toNormalizedUtf8(targetRoot), ec.message());
+            return false;
+        }
+
+        bool createdTargetDir = false;
+        if (fs::exists(absTarget, ec))
+        {
+            if (!fs::is_directory(absTarget, ec))
+            {
+                errorMessage =
+                    fmt::format("Destination '{}' already exists and is not a directory", toNormalizedUtf8(absTarget));
+                return false;
+            }
+            if (!fs::is_empty(absTarget, ec) || ec)
+            {
+                errorMessage = fmt::format("Destination directory '{}' is not empty; choose a new folder",
+                                           toNormalizedUtf8(absTarget));
+                return false;
+            }
+        }
+        else if (!fs::create_directories(absTarget, ec))
+        {
+            errorMessage =
+                fmt::format("Cannot create project directory '{}': {}", toNormalizedUtf8(absTarget), ec.message());
+            return false;
+        }
+        else
+        {
+            createdTargetDir = true;
+        }
+
+        const auto cleanupPartial = [&]() {
+            std::error_code cleanupEc;
+            if (createdTargetDir)
+            {
+                fs::remove_all(absTarget, cleanupEc);
+                return;
+            }
+            for (fs::directory_iterator it(absTarget, cleanupEc); !cleanupEc && it != fs::directory_iterator();
+                 it.increment(cleanupEc))
+            {
+                std::error_code removeEc;
+                fs::remove_all(it->path(), removeEc);
+            }
+        };
+
+        const fs::path assetsDir = absTarget / "assets";
+        const fs::path scenesDir = absTarget / "scenes";
+        if (!fs::create_directories(assetsDir, ec) && !fs::is_directory(assetsDir, ec))
+        {
+            errorMessage =
+                fmt::format("Cannot create directory '{}': {}", toNormalizedUtf8(assetsDir), ec.message());
+            cleanupPartial();
+            return false;
+        }
+        if (!fs::create_directories(scenesDir, ec) && !fs::is_directory(scenesDir, ec))
+        {
+            errorMessage =
+                fmt::format("Cannot create directory '{}': {}", toNormalizedUtf8(scenesDir), ec.message());
+            cleanupPartial();
+            return false;
+        }
+
+        try
+        {
+            std::unique_ptr<FileIO::FileIO> ownedIo;
+            FileIO::FileIO* ioPtr = fileIO;
+            if (!ioPtr)
+            {
+                ownedIo = FileIO::createPlatformFileIO();
+                ioPtr = ownedIo.get();
+            }
+            const fs::path mainScene = scenesDir / "main.json";
+            const Scene::SceneDescription blankScene;
+            Scene::writeScene(*ioPtr, toNormalizedUtf8(mainScene), blankScene);
+        }
+        catch (const std::exception& error)
+        {
+            errorMessage = fmt::format("Cannot create initial scene file: {}", error.what());
+            cleanupPartial();
+            return false;
+        }
+        return true;
+    }
+
     bool copyStudioTemplateToDirectory(const std::filesystem::path& targetRoot,
                                        const std::filesystem::path& templateRoot,
                                        std::string& errorMessage)
