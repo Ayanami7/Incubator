@@ -2,7 +2,7 @@
 
 ## 项目概述
 
-Incubator 是一个 C++ 图形渲染器/游戏引擎项目。当前以 Windows、Vulkan 1.3、单窗口和主线程同步调用为基础，核心能力集中在 `IncubatorRuntime` 静态库；`app/editor/` 是正式编辑工具，`examples/demo/` 是最小展示消费者。
+Incubator 是一个开发中的三维游戏引擎。当前以 Windows、Vulkan 1.3、单窗口和主线程同步调用为基础，`IncubatorRuntime` 静态库提供资产、场景与实时渲染能力。`app/editor/` 是正式编辑工具，`examples/demo/` 是最小展示程序。
 
 ## 技术栈
 
@@ -28,7 +28,7 @@ Incubator/
 │   └── common/         # 两个应用共用的会话、输入、相机与启动配置
 ├── test/               # 单元测试、集成测试与精确 fixture
 ├── docs/               # 构建、模块接口与使用说明
-├── .agents/specs/      # 可选方向、当前任务与任务归档
+├── .agents/specs/      # 发展规划、当前任务与任务归档
 ├── ARCHITECTURE.md     # 当前架构、职责边界与所有权
 ├── WORKFLOW.md         # 构建、测试与提交规范
 ├── incubator.json      # 默认应用启动配置，构建时部署到运行目录
@@ -62,7 +62,7 @@ Incubator/
 | [CMake 结构](./docs/cmake.md) | 构建目标、依赖、资产部署与运行 cwd |
 | [模块文档](./docs/README.md) | 公开接口、支持范围与使用方式（聚焦当前状态） |
 | [WORKFLOW.md](./WORKFLOW.md)与[代码风格](./.agents/rules/code_style.md) | 构建、测试、提交及编码规范 |
-| [TO_DO.md](./.agents/specs/TO_DO.md) | 候选的后续开发方向（仅作参考，不代表排期） |
+| [TO_DO.md](./.agents/specs/TO_DO.md) | 长期发展路线、候选方向与技术选型（仅作参考，不代表排期） |
 
 文档与源码存在冲突时，以当前公开接口及实现为准，并同步修正对应文档。任务完成情况以任务记录和实际验证为准。
 
