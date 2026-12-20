@@ -1137,9 +1137,21 @@ namespace
         controller.selectLocalLight(scene, 99u);
         EXPECT_FALSE(controller.selectedLocalLight().has_value());
 
+        ASSERT_TRUE(controller.operations().setTransform(scene, clearColor, Scene::Transform({1, 0, 0})));
+        controller.selectLocalLight(scene, 0u);
+        ASSERT_TRUE(controller.jumpToHistory(scene, clearColor, 0u));
+        EXPECT_EQ(controller.selected(), entityId);
+        EXPECT_FALSE(controller.selectedLocalLight());
+
         controller.selectLocalLight(scene, 2u);
         ASSERT_TRUE(controller.removeLocalLight(scene, clearColor, 0u));
         EXPECT_EQ(controller.selectedLocalLight(), 1u);
+        ASSERT_TRUE(controller.undo(scene, clearColor));
+        EXPECT_FALSE(controller.selectedLocalLight());
+        controller.selectLocalLight(scene, 1u);
+        ASSERT_TRUE(controller.redo(scene, clearColor));
+        EXPECT_FALSE(controller.selectedLocalLight());
+        controller.selectLocalLight(scene, 1u);
         ASSERT_TRUE(controller.removeLocalLight(scene, clearColor, 1u));
         EXPECT_FALSE(controller.selectedLocalLight().has_value());
 

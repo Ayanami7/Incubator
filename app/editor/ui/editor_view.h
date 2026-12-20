@@ -79,6 +79,7 @@ namespace Incubator::Editor
         }
         /// @brief 切换一键最大化视口/专注预览模式（不污染 `layout.ini`）。
         void toggleFocusViewport() noexcept;
+
         bool focusViewportActive() const noexcept
         {
             return focusViewport_.active;
@@ -113,6 +114,8 @@ namespace Incubator::Editor
 
         void drawSelectionOverlay(Editor::EditorApp& app) const;
         void drawOrientationGizmo(Editor::EditorApp& app) const;
+        /// @brief 打开资产面板并显示已定位的资产。
+        void revealLocatedAsset() noexcept;
         void viewportContextMenu(Editor::EditorApp& app);
         void updateSmoothedFrameStats(double deltaSeconds) noexcept;
         void drawStatsOverlay(Editor::EditorApp& app);

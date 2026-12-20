@@ -1218,6 +1218,8 @@ f 1 4 5 6
                                          1e-4f);
 
                              // 4. 拖拽期间失焦（cancelInteraction）自动回滚至起点。
+                             EXPECT_FALSE(editor.controller().selectedLocalLight());
+                             editor.controller().selectLocalLight(app, 1u);
                              const glm::vec3 beforeCancelDir = app.scene().lighting().localLights[1].direction;
                              editor.controller().input(app, extent, rgDown);
                              ASSERT_TRUE(editor.controller().lightGizmoDragging());

@@ -202,8 +202,7 @@ namespace Incubator::Editor
             if (EditorWidgets::iconButton("toolbar-import", EditorIcons::ADD, "Import", "Import external model") &&
                 importModel(app))
             {
-                assetsOpen_ = true;
-                revealLocatedAsset_ = true;
+                revealLocatedAsset();
             }
             ImGui::SameLine();
             ImGui::SeparatorEx(ImGuiSeparatorFlags_Vertical);

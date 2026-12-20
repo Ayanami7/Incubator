@@ -94,6 +94,7 @@ namespace Incubator::Editor
                 if (!dismiss && (toast.level == NoticeLevel::Error || toast.level == NoticeLevel::Warning) &&
                     !ImGui::IsItemHovered() && ImGui::IsWindowHovered() && ImGui::IsMouseClicked(ImGuiMouseButton_Left))
                 {
+                    focusViewport_.clearOnManualPanelChange();
                     consoleOpen_ = true;
                     requestedPanelFocus_ = "Console";
                     dismiss = toast.id;

@@ -255,8 +255,7 @@ namespace Incubator::Editor
                                               "Locate in Assets") &&
                     controller_.locateAsset(app.assetSource(), modelPath))
                 {
-                    assetsOpen_ = true;
-                    revealLocatedAsset_ = true;
+                    revealLocatedAsset();
                 }
                 ImGui::SameLine();
                 if (EditorWidgets::iconButton("model-reload", EditorIcons::RESET, "Reload", "Reload model"))

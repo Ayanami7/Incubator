@@ -243,6 +243,7 @@ namespace Incubator::Editor
         std::vector<HistorySnapshot> undoStack_;
         std::vector<HistorySnapshot> redoStack_;
         std::optional<HistorySnapshot> transaction_;
+        uint64_t initialRevision_ = 0;
         uint64_t currentRevision_ = 0;
         uint64_t nextRevision_ = 1;
         std::optional<uint64_t> savedRevision_ = 0;

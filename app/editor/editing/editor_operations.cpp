@@ -728,6 +728,7 @@ namespace Incubator::Editor
         redoStack_.clear();
         transaction_.reset();
         currentRevision_ = nextRevision_++;
+        initialRevision_ = currentRevision_;
         savedRevision_ = currentRevision_;
     }
 
@@ -895,8 +896,9 @@ namespace Incubator::Editor
         entries.reserve(undoStack_.size() + 1u + redoStack_.size());
         const size_t currentStep = undoStack_.size();
         const uint64_t baseRevision = undoStack_.empty() ? currentRevision_ : undoStack_.front().revision;
+        const char* initialLabel = currentFile_.empty() ? "Initial state" : "Loaded / Initial";
         entries.push_back({0u,
-                           currentFile_.empty() ? "Initial state" : "Loaded / Initial",
+                           baseRevision == initialRevision_ ? initialLabel : "Oldest available state",
                            baseRevision,
                            currentStep == 0u,
                            savedRevision_.has_value() && baseRevision == *savedRevision_});

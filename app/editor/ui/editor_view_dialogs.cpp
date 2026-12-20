@@ -64,8 +64,7 @@ namespace Incubator::Editor
         add("File", "Import External Model", EditorIcons::ADD, "", [this, &app] {
             if (importModel(app))
             {
-                assetsOpen_ = true;
-                revealLocatedAsset_ = true;
+                revealLocatedAsset();
             }
         }, [this] { return static_cast<bool>(pickExternalModel_); });
         add("File", "Export Viewport Screenshot", EditorIcons::CAMERA, "",

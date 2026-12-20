@@ -917,7 +917,7 @@ namespace Incubator::Editor
             return false;
         activePanelTransaction_ = PanelTransactionKind::None;
         marqueeDrag_.reset();
-        pruneSelectedLocalLight(scene);
+        selectedLocalLight_.reset();
         orbit_.synchronize(scene.camera());
         return true;
     }
@@ -934,7 +934,7 @@ namespace Incubator::Editor
             return false;
         activePanelTransaction_ = PanelTransactionKind::None;
         marqueeDrag_.reset();
-        pruneSelectedLocalLight(scene);
+        selectedLocalLight_.reset();
         orbit_.synchronize(scene.camera());
         return true;
     }
@@ -951,7 +951,7 @@ namespace Incubator::Editor
             return false;
         activePanelTransaction_ = PanelTransactionKind::None;
         marqueeDrag_.reset();
-        pruneSelectedLocalLight(scene);
+        selectedLocalLight_.reset();
         orbit_.synchronize(scene.camera());
         return true;
     }

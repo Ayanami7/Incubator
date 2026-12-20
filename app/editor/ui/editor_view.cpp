@@ -180,6 +180,13 @@ namespace Incubator::Editor
         focusViewport_.toggle(objectsOpen_, propertiesOpen_, assetsOpen_, consoleOpen_);
     }
 
+    void EditorView::revealLocatedAsset() noexcept
+    {
+        focusViewport_.clearOnManualPanelChange();
+        assetsOpen_ = true;
+        revealLocatedAsset_ = true;
+    }
+
     void EditorView::restoreLayout()
     {
         focusViewport_.clearOnManualPanelChange();
@@ -437,15 +444,18 @@ namespace Incubator::Editor
             if (ImGui::MenuItem("Snap to Ground", "End"))
                 controller_.snapSelectedToGround(app);
             if (ImGui::MenuItem("Duplicate", "Ctrl+D"))
+            {
+                ImGui::EndPopup();
                 controller_.duplicateSelected(app);
+                return;
+            }
             const bool canLocate = hitEntity->model &&
                                    controller_.canLocateAsset(app.assetSource(), hitEntity->model->source().path());
             if (ImGui::MenuItem("Locate in Assets", nullptr, false, canLocate))
             {
                 if (controller_.locateAsset(app.assetSource(), hitEntity->model->source().path()))
                 {
-                    assetsOpen_ = true;
-                    revealLocatedAsset_ = true;
+                    revealLocatedAsset();
                 }
             }
             if (ImGui::MenuItem("Hide", "H", false, hitEntity->visible))

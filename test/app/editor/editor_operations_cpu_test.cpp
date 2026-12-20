@@ -376,6 +376,7 @@ namespace
         const auto target = boundedScene.createEntity({}, Scene::Transform({0, 0, 0}));
         bounded.select(target);
         for (int s = 1; s <= 65; ++s) ASSERT_TRUE(bounded.setTransform(boundedScene, boundedColor, Scene::Transform({float(s), 0, 0})));
+        EXPECT_EQ(bounded.historyEntries().front().label, "Oldest available state");
         size_t undos = 0; while (bounded.undo(boundedScene, boundedColor)) ++undos;
         EXPECT_TRUE(undos == Editor::EditorOperations::MAX_HISTORY &&
                     boundedScene.find(target)->transform.position().x == 1.0f && bounded.isDirty());

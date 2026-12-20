@@ -83,8 +83,7 @@ namespace Incubator::Editor
             if (ImGui::MenuItem("Import Model...", nullptr, false, static_cast<bool>(pickExternalModel_)) &&
                 importModel(app))
             {
-                assetsOpen_ = true;
-                revealLocatedAsset_ = true;
+                revealLocatedAsset();
             }
             ImGui::EndPopup();
         }
