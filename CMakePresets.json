@@ -19,7 +19,14 @@
         { "name": "release", "configurePreset": "release" }
     ],
     "testPresets": [
-        { "name": "debug", "configurePreset": "debug", "output": { "outputOnFailure": true } },
+        {
+            "name": "debug",
+            "configurePreset": "debug",
+            "environment": {
+                "VK_IMPLICIT_LAYER_PATH": "${sourceDir}/build/debug/test/empty-implicit-layers"
+            },
+            "output": { "outputOnFailure": true }
+        },
         { "name": "release", "configurePreset": "release", "output": { "outputOnFailure": true } }
     ]
 }

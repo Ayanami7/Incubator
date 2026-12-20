@@ -116,6 +116,23 @@ cmake --build --preset debug --target Incubator demo
 > - 依赖部署资产的测试通过 `TEST_APP_DIR` 定位当前配置的 `bin/`，测试临时副本和截图留在测试工作目录或 `<build>/review/`。
 > - `VulkanReviewTest` 与 `ImGuiIntegrationTest` 通过编译期宏 `RUNTIME_TEST_ASSET_DIR` 切换到 `<build>/test-fixtures/` 并在结束时恢复原目录；需要修改资产的集成测试均在独立临时副本目录执行，确保不污染生产部署资产或共享夹具。
 
+### Vulkan 隐式图层隔离
+
+Debug 测试预设将 `VK_IMPLICIT_LAYER_PATH` 指向 CMake 配置时创建的空目录 `build/debug/test/empty-implicit-layers`，避免系统注册的覆盖层、捕获工具或失效清单干扰回归。驱动提供的隐式图层也会被排除。显式的 Khronos Validation Layer 仍按测试要求加载。Editor 和 Demo 正常启动时沿用系统环境。
+
+TestMate 不读取 CTest 预设，且本地 `.vscode/settings.json` 不入库。将 `testMate.cpp.test.executables` 替换为以下配置片段，保留原有工作目录、并发和超时设置。
+
+```json
+"testMate.cpp.test.advancedExecutables": [
+    {
+        "pattern": "build/debug/test/{runtime,app/editor,app/common,examples/demo}/*_test.exe",
+        "env": {
+            "VK_IMPLICIT_LAYER_PATH": "${workspaceFolder}/build/debug/test/empty-implicit-layers"
+        }
+    }
+]
+```
+
 ---
 
 ## 第三方依赖约定（`3rdparty/`）
