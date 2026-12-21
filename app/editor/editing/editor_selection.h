@@ -72,7 +72,7 @@ namespace Incubator::Editor
         /// @brief 移除场景中已不存在的选中标识，保留其余顺序。
         void pruneMissing(const Scene::Scene& scene)
         {
-            std::erase_if(selectedIds_, [&](Scene::EntityId id) { return scene.find(id) == nullptr; });
+            std::erase_if(selectedIds_, [&](Scene::EntityId id) { return !scene.lookup(id); });
             if (!isSelected(primary_))
                 primary_ = selectedIds_.empty() ? Scene::EntityId{} : selectedIds_.back();
         }
@@ -93,7 +93,7 @@ namespace Incubator::Editor
         /// @brief 复制指定实体并按编辑器约定设置副本名称。
         static Scene::EntityId duplicateEntity(Scene::Scene& scene, Scene::EntityId sourceId)
         {
-            const auto* source = scene.find(sourceId);
+            const auto source = scene.lookup(sourceId);
             if (!source)
                 return {};
             auto name = source->name.empty() ? std::string("未命名 副本") : source->name + " 副本";

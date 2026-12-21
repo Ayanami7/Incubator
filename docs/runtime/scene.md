@@ -8,7 +8,7 @@ Scene 模块负责管理场景实体及其父子层级、世界空间相机与�
 
 | 头文件（`src/runtime/scene/`） | 核心类型 / 接口 | 职责 |
 |---|---|---|
-| `entity.h` | `EntityId`、`EntityView`、`EntitySnapshot`、`Entity`、`MaterialOverride`、`EntityMaterialOverride` | 逻辑实体身份、只读视图、实体快照与材质槽覆盖值 |
+| `entity.h` | `EntityId`、`EntityView`、`EntitySnapshot`、`MaterialOverride`、`EntityMaterialOverride` | 逻辑实体身份、只读视图、实体快照与材质槽覆盖值 |
 | `transform.h` | `Transform` | TRS 局部变换真源与矩阵计算 |
 | `camera.h` | `Camera`、`Perspective` | 刚体相机位姿、透视投影与视口线段反投影 |
 | `frustum.h` | `Frustum` | 从最终 `projection * view` 提取 6 平面视锥执行保守 AABB 裁剪 |
@@ -32,13 +32,23 @@ auto model = Incubator::Model::prepareModel(renderer, "models/avocado/glTF/Avoca
 const auto rootId  = scene.createEntity(model, Incubator::Scene::Transform({-1, 0, 0}), true, "Avocado");
 const auto childId = scene.createEntity(model, Incubator::Scene::Transform({2, 0, 0}));
 scene.setParent(childId, rootId);
+
+if (const auto child = scene.lookup(childId))
+    scene.setVisible(childId, !child->visible);
+
+for (size_t i = 0; i < scene.entityCount(); ++i)
+{
+    const auto entity = scene.entityAt(i);
+    if (entity.visible && entity.model)
+        processModel(entity.id, *entity.model);  // 调用方提供的只读处理函数。
+}
 ```
 
 ### 实体身份与结构约定
 
 - **`EntityId`**：进程内单调递增的 64 位非零包装（`0` 为无效值）。常规 `createEntity` / `duplicateEntity` 在删除实体、清空或销毁场景后不复用旧 ID。`restoreEntities` 专用于编辑历史 Undo/Redo 时按快照还原既有 ID 与父子层级，并自动将分配器推进到已恢复的最大 ID 之后。
 - **只读视图与按 ID 修改**。用 `entityAt(index)` 或 `lookup(id)` 获取 `EntityView`。视图按值保存 ID、父级与可见性，借用变换、名称、模型引用和材质覆盖列表。修改统一通过 `Scene` 的 ID 接口完成，写后重新查询。视图依赖所属场景的生命周期，跨帧只保留 ID 或自有快照。
-- **名称与局部真源**：`Entity::name` 允许为空或重复，可通过 `validEntityName(name)`（`entity.h`）校验是否为不含 NUL 的合法 UTF-8；`Transform` 为局部变换真源，`worldMatrix(id)` 按 `parentWorld * localMatrix` 实时计算，不做跨帧脏标记缓存。隐藏父级不连带修改子级的 `visible` 标志。
+- **名称与局部真源**：`EntityView::name` 允许为空或重复，可通过 `validEntityName(name)`（`entity.h`）校验是否为不含 NUL 的合法 UTF-8；`Transform` 为局部变换真源，`worldMatrix(id)` 按 `parentWorld * localMatrix` 实时计算，不做跨帧脏标记缓存。隐藏父级不连带修改子级的 `visible` 标志。
 
 ### 编辑历史与实体快照
 
@@ -54,7 +64,6 @@ scene.setParent(childId, rootId);
 | `duplicateEntity(id)` | 复制实体的名称、局部变换、可见性、父级、材质覆盖与共享模型（不连带子树） |
 | `entityCount()` / `entityAt(index)` | 按创建顺序从零开始读取存活实体，索引越界抛出 `std::out_of_range` |
 | `lookup(id)` | 无效、外部或已删除的 ID 返回 `std::nullopt`。有效实体即使没有模型也返回视图 |
-| `find(id)` / `entities()` | 迁移期间保留的只读指针与连续数组接口 |
 | `setTransform` / `setVisible` / `setName` / `setModel` | 更新实体属性；`setModel` 切换至不同模型或空模型时自动清除材质覆盖；`setName` 遇到无效 `EntityId` 返回 `false`，实体存在且名称非法时抛出 `CONFIG` |
 | `setMaterialOverride` / `clearMaterialOverride` / `clearMaterialOverrides` | 为 PBR 模型的指定源材质槽设置或移除 `MaterialOverride`（非 PBR 或无效槽位抛 `CONFIG`） |
 | `setReloadedModel(id, model, overrides)` | 模型热重载后原地原子替换实体的模型与已预编译的材质覆盖 |

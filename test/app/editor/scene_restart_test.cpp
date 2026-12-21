@@ -112,8 +112,9 @@ namespace
                      else
                      {
                          bool found = false;
-                         for (const auto& entity : session.scene().entities())
+                         for (size_t index = 0; index < session.scene().entityCount(); ++index)
                          {
+                             const auto entity = session.scene().entityAt(index);
                              if (entity.name == tag)
                              {
                                  found = true;
@@ -284,7 +285,7 @@ int main(int argc, char** argv)
                              d.entities[3].name != "茶壶 ## 一 副本" || d.entities[4].name != "空 ### 对象" ||
                              d.entities[4].model || d.entities[4].visible || !d.entities[5].model ||
                              !d.entities[6].model ||
-                             session.scene().entities()[2].model != session.scene().entities()[3].model ||
+                             session.scene().entityAt(2).model != session.scene().entityAt(3).model ||
                              !expectNearTransform(d.entities[2].transform, expectedTea) ||
                              !expectNearTransform(d.entities[3].transform, expectedTea) ||
                              d.entities[2].transform.position().x <= 0.15f ||
@@ -292,7 +293,7 @@ int main(int argc, char** argv)
                              std::abs(d.entities[2].transform.scale().x - (-0.1f)) <= 0.01f ||
                              d.entities[5].model->path() != "models/restart-import/sculpture.obj" ||
                              d.entities[5].model != d.entities[6].model ||
-                             session.scene().entities()[5].model != session.scene().entities()[6].model ||
+                             session.scene().entityAt(5).model != session.scene().entityAt(6).model ||
                              d.entities[5].model->options() != expected ||
                              d.entities[0].model->path() != "models/avocado/gltf/avocado.gltf" ||
                              d.entities[2].model->path() != "models/utah_teapot/utah_teapot.obj" ||
@@ -313,8 +314,8 @@ int main(int argc, char** argv)
                      }
                      else if (mode == "write-hierarchy")
                      {
-                         const auto root = session.scene().entities()[0].id;
-                         const auto child1 = session.scene().entities()[1].id;
+                         const auto root = session.scene().entityAt(0).id;
+                         const auto child1 = session.scene().entityAt(1).id;
                          editor.controller().selectModel(true);
                          const auto child2 = editor.controller().createEntity(session);
                          session.scene().setName(root, "RootGroup");
@@ -366,11 +367,11 @@ int main(int argc, char** argv)
                              std::cerr << "Editor session state should reset on fresh hierarchy restart\n";
                              result = 1;
                          }
-                         const auto entities = session.scene().entities();
-                         if (entities.size() != 3 || entities[0].parent.valid() ||
-                             entities[1].parent != entities[0].id || entities[2].parent != entities[0].id ||
-                             entities[0].name != "RootGroup" || entities[1].name != "ChildItem" ||
-                             entities[2].name != "ChildItem")
+                         const auto& scene = session.scene();
+                         if (scene.entityCount() != 3 || scene.entityAt(0).parent.valid() ||
+                             scene.entityAt(1).parent != scene.entityAt(0).id || scene.entityAt(2).parent != scene.entityAt(0).id ||
+                             scene.entityAt(0).name != "RootGroup" || scene.entityAt(1).name != "ChildItem" ||
+                             scene.entityAt(2).name != "ChildItem")
                          {
                              std::cerr << "Restored hierarchy structure mismatch\n";
                              result = 1;
@@ -390,8 +391,8 @@ int main(int argc, char** argv)
                              }
                              else
                              {
-                                 const auto w1 = session.scene().worldMatrix(entities[1].id);
-                                 const auto w2 = session.scene().worldMatrix(entities[2].id);
+                                 const auto w1 = session.scene().worldMatrix(scene.entityAt(1).id);
+                                 const auto w2 = session.scene().worldMatrix(scene.entityAt(2).id);
                                  for (int idx = 0; idx < 2; ++idx)
                                  {
                                      const auto& actual = idx == 0 ? *w1 : *w2;
@@ -602,7 +603,7 @@ int main(int argc, char** argv)
                                 makeViewportInput(region, xMid + glm::vec2(80.0f, 0.0f), true, false, false));
                      editor.input(session, extent,
                                 makeViewportInput(region, xMid + glm::vec2(80.0f, 0.0f), false, false, true));
-                     const auto posAfterTranslate = session.scene().find(tea)->transform.position();
+                     const auto posAfterTranslate = session.scene().lookup(tea)->transform.position();
                      if (posAfterTranslate.x <= 0.15f)
                      {
                          std::cerr << "Gizmo translate did not move entity\n";
@@ -629,11 +630,11 @@ int main(int argc, char** argv)
                                 makeViewportInput(region, zRingPt + zRingTangent * 60.0f, true, false, false));
                      editor.input(session, extent,
                                 makeViewportInput(region, zRingPt + zRingTangent * 60.0f, false, false, true));
-                     const auto rotAfterDrag = session.scene().find(tea)->transform.rotation();
+                     const auto rotAfterDrag = session.scene().lookup(tea)->transform.rotation();
                      if (std::abs(rotAfterDrag.w) >= 0.999f || !editor.controller().undo(session) ||
-                         std::abs(session.scene().find(tea)->transform.rotation().w) < 0.999f ||
+                         std::abs(session.scene().lookup(tea)->transform.rotation().w) < 0.999f ||
                          !editor.controller().redo(session) ||
-                         std::abs(glm::dot(session.scene().find(tea)->transform.rotation(), rotAfterDrag)) < 0.9999f)
+                         std::abs(glm::dot(session.scene().lookup(tea)->transform.rotation(), rotAfterDrag)) < 0.9999f)
                      {
                          std::cerr << "Gizmo rotate undo/redo roundtrip failed\n";
                          result = 1;
@@ -659,7 +660,7 @@ int main(int argc, char** argv)
                                 makeViewportInput(region, scaleXMid + scaleXDir * 70.0f, true, false, false));
                      editor.input(session, extent,
                                 makeViewportInput(region, scaleXMid + scaleXDir * 70.0f, false, false, true));
-                     const auto finalTeaTransform = session.scene().find(tea)->transform;
+                     const auto finalTeaTransform = session.scene().lookup(tea)->transform;
                      if (std::abs(finalTeaTransform.scale().x - (-0.1f)) <= 0.01f)
                      {
                          std::cerr << "Gizmo scale did not update entity scale\n";
@@ -677,8 +678,8 @@ int main(int argc, char** argv)
                      const auto temp = editor.controller().createEntity(session);
                      editor.controller().select(session, temp);
                      editor.controller().deleteSelected(session);
-                     if (!editor.controller().undo(session) || !session.scene().find(temp) || !editor.controller().redo(session) ||
-                         session.scene().find(temp))
+                     if (!editor.controller().undo(session) || !session.scene().lookup(temp) || !editor.controller().redo(session) ||
+                         session.scene().lookup(temp))
                      {
                          std::cerr << "Delete undo/redo failed\n";
                          result = 1;
@@ -694,8 +695,8 @@ int main(int argc, char** argv)
                          std::cerr << editor.controller().message();
                          result = 1;
                      }
-                     // 将 Avocado（entities[0]）切换为 PBR 着色模式以验证跨进程持久化恢复。
-                     editor.controller().select(session, session.scene().entities()[0].id);
+                     // 将 Avocado（scene.entityAt(0)）切换为 PBR 着色模式以验证跨进程持久化恢复。
+                     editor.controller().select(session, session.scene().entityAt(0).id);
                      if (!editor.controller().setEntityShading(session, Incubator::Render::ShadingMode::Pbr))
                      {
                          std::cerr << "Failed to switch Avocado shading to PBR: " << editor.controller().message() << "\n";

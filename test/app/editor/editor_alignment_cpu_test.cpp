@@ -35,7 +35,7 @@ namespace
         const auto c = scene.createEntity(nullptr, Scene::Transform({-2.0f, 0.5f, 0.0f}), true, "C");
         boxes[c.value()] = Math::Aabb({-0.5f, -0.5f, -0.5f}, {0.5f, 0.5f, 0.5f});
 
-        const LocalBoundsResolver resolver = [&](const Scene::Entity& entity) -> std::optional<Math::Aabb> {
+        const LocalBoundsResolver resolver = [&](const Scene::EntityView& entity) -> std::optional<Math::Aabb> {
             const auto it = boxes.find(entity.id.value());
             return it == boxes.end() ? std::nullopt : std::optional<Math::Aabb>(it->second);
         };
@@ -74,7 +74,7 @@ namespace
         ASSERT_TRUE(scene.setParent(child, parent));
         boxes[child.value()] = Math::Aabb({-0.5f, -0.5f, -0.5f}, {0.5f, 0.5f, 0.5f});
 
-        const LocalBoundsResolver resolver = [&](const Scene::Entity& entity) -> std::optional<Math::Aabb> {
+        const LocalBoundsResolver resolver = [&](const Scene::EntityView& entity) -> std::optional<Math::Aabb> {
             const auto it = boxes.find(entity.id.value());
             return it == boxes.end() ? std::nullopt : std::optional<Math::Aabb>(it->second);
         };
@@ -94,7 +94,7 @@ namespace
         ASSERT_TRUE(worldAabb.has_value());
         EXPECT_NEAR(worldAabb->min.y, 0.0f, 1e-4f);
         // 旋转与缩放应原样保留。
-        EXPECT_EQ(scene.find(child)->transform.scale(), glm::vec3(1.0f));
+        EXPECT_EQ(scene.lookup(child)->transform.scale(), glm::vec3(1.0f));
     }
 
     TEST(EditorAlignmentCpuTest, AlignMinCenterMaxAndDistributeAlongAxes)
@@ -111,7 +111,7 @@ namespace
         boxes[e2.value()] = unit;
         boxes[e3.value()] = unit;
 
-        const LocalBoundsResolver resolver = [&](const Scene::Entity& entity) -> std::optional<Math::Aabb> {
+        const LocalBoundsResolver resolver = [&](const Scene::EntityView& entity) -> std::optional<Math::Aabb> {
             const auto it = boxes.find(entity.id.value());
             return it == boxes.end() ? std::nullopt : std::optional<Math::Aabb>(it->second);
         };
@@ -123,7 +123,7 @@ namespace
         ASSERT_EQ(alignXMin.size(), 2u);
         for (const auto& u : alignXMin)
         {
-            const auto* ent = scene.find(u.id);
+            const auto ent = scene.lookup(u.id);
             const float halfX = 0.5f * ent->transform.scale().x;
             EXPECT_NEAR(u.transform.position().x - halfX, -0.5f, 1e-4f);
         }
@@ -171,19 +171,19 @@ namespace
         ASSERT_TRUE(ops.applyTransforms(scene, clearColor, updates, "Snapped 2 objects to ground"));
         EXPECT_TRUE(ops.canUndo());
         EXPECT_TRUE(ops.isDirty());
-        EXPECT_NEAR(scene.find(a)->transform.position().y, 0.0f, 1e-5f);
-        EXPECT_NEAR(scene.find(b)->transform.position().y, 0.0f, 1e-5f);
+        EXPECT_NEAR(scene.lookup(a)->transform.position().y, 0.0f, 1e-5f);
+        EXPECT_NEAR(scene.lookup(b)->transform.position().y, 0.0f, 1e-5f);
 
         // 单步 Undo 一次性恢复全部对象位置与干净状态。
         ASSERT_TRUE(ops.undo(scene, clearColor));
         EXPECT_FALSE(ops.canUndo());
         EXPECT_FALSE(ops.isDirty());
-        EXPECT_NEAR(scene.find(a)->transform.position().y, 2.0f, 1e-5f);
-        EXPECT_NEAR(scene.find(b)->transform.position().y, 4.0f, 1e-5f);
+        EXPECT_NEAR(scene.lookup(a)->transform.position().y, 2.0f, 1e-5f);
+        EXPECT_NEAR(scene.lookup(b)->transform.position().y, 4.0f, 1e-5f);
 
         // 单步 Redo 恢复贴地结果。
         ASSERT_TRUE(ops.redo(scene, clearColor));
-        EXPECT_NEAR(scene.find(a)->transform.position().y, 0.0f, 1e-5f);
-        EXPECT_NEAR(scene.find(b)->transform.position().y, 0.0f, 1e-5f);
+        EXPECT_NEAR(scene.lookup(a)->transform.position().y, 0.0f, 1e-5f);
+        EXPECT_NEAR(scene.lookup(b)->transform.position().y, 0.0f, 1e-5f);
     }
 }  // namespace

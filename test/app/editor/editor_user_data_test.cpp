@@ -125,7 +125,7 @@ namespace Incubator::Test
                              ++frame;
                              if (frame == 4)
                              {
-                                 EXPECT_EQ(app.scene().entities().size(), 1u);
+                                 EXPECT_EQ(app.scene().entityCount(), 1u);
                                  auto* props = ImGui::FindWindowByName("Properties");
                                  ASSERT_NE(props, nullptr);
                                  ASSERT_NE(props->DockNode, nullptr);

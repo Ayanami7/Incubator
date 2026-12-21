@@ -113,7 +113,4 @@ namespace Incubator::Scene
         EntityId parent;
         std::vector<EntityMaterialOverride> materialOverrides;
     };
-
-    /// @brief 现有只读实体接口的过渡别名。
-    using Entity = EntitySnapshot;
 }  // namespace Incubator::Scene

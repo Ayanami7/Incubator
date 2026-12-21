@@ -35,7 +35,7 @@ namespace Incubator::Editor
             return true;
         }
 
-        bool sameEntity(const Scene::EntitySnapshot& a, const Scene::Entity& b) noexcept
+        bool sameEntity(const Scene::EntitySnapshot& a, const Scene::EntityView& b) noexcept
         {
             return a.id == b.id && a.parent == b.parent && a.name == b.name && a.visible == b.visible &&
                    a.model == b.model && sameTransform(a.transform, b.transform) &&
@@ -55,12 +55,11 @@ namespace Incubator::Editor
                 beforeFxaaEnabled != scene.fxaaEnabled() || beforeEnvironmentPath != scene.environmentPath() ||
                 beforeClearColor != clearColor)
                 return false;
-            const auto entities = scene.entities();
-            if (beforeEntities.size() != entities.size())
+            if (beforeEntities.size() != scene.entityCount())
                 return false;
             for (size_t i = 0; i < beforeEntities.size(); ++i)
             {
-                if (!sameEntity(beforeEntities[i], entities[i]))
+                if (!sameEntity(beforeEntities[i], scene.entityAt(i)))
                     return false;
             }
             return true;
@@ -229,7 +228,7 @@ namespace Incubator::Editor
 
     bool EditorOperations::rename(Scene::Scene& scene, const std::array<float, 4>& clearColor, std::string name)
     {
-        const auto* entity = scene.find(selection_.selected());
+        const auto entity = scene.lookup(selection_.selected());
         if (!entity)
             return false;
         if (entity->name == name)
@@ -255,7 +254,7 @@ namespace Incubator::Editor
         bool changes = false;
         for (const auto id : selected)
         {
-            if (const auto* entity = scene.find(id))
+            if (const auto entity = scene.lookup(id))
             {
                 found = true;
                 changes |= entity->visible != visible;
@@ -276,8 +275,9 @@ namespace Incubator::Editor
     bool EditorOperations::showAll(Scene::Scene& scene, const std::array<float, 4>& clearColor)
     {
         size_t hiddenCount = 0;
-        for (const auto& entity : scene.entities())
+        for (size_t index = 0; index < scene.entityCount(); ++index)
         {
+            const auto entity = scene.entityAt(index);
             if (!entity.visible)
                 ++hiddenCount;
         }
@@ -286,8 +286,9 @@ namespace Incubator::Editor
 
         commitTransaction(scene, clearColor);
         auto before = captureSnapshot(scene, clearColor, currentRevision_);
-        for (const auto& entity : scene.entities())
+        for (size_t index = 0; index < scene.entityCount(); ++index)
         {
+            const auto entity = scene.entityAt(index);
             if (!entity.visible)
                 scene.setVisible(entity.id, true);
         }
@@ -301,7 +302,7 @@ namespace Incubator::Editor
     bool EditorOperations::setVisible(Scene::Scene& scene, const std::array<float, 4>& clearColor, Scene::EntityId id,
                                       bool visible)
     {
-        const auto* entity = scene.find(id);
+        const auto entity = scene.lookup(id);
         if (!entity)
             return false;
         if (entity->visible == visible)
@@ -319,7 +320,7 @@ namespace Incubator::Editor
                                             Render::ShadingMode shading)
     {
         commitTransaction(scene, clearColor);
-        const auto* entity = scene.find(selection_.selected());
+        const auto entity = scene.lookup(selection_.selected());
         if (!entity || !entity->model)
             return false;
         const auto& source = entity->model->source();
@@ -332,14 +333,15 @@ namespace Incubator::Editor
         {
             auto model = cache_->resolve(Model::ModelReference(path, options));
             auto before = captureSnapshot(scene, clearColor, currentRevision_);
-            if (!scene.setModel(entity->id, std::move(model)))
+            const auto id = entity->id;
+            if (!scene.setModel(id, std::move(model)))
                 return false;
             const char* shadingName = shading == Render::ShadingMode::Unlit ? "Unlit"
                                       : shading == Render::ShadingMode::Pbr ? "PBR"
                                                                             : "Lambert";
             pushUndoSnapshot(std::move(before), fmt::format("Set shading ({})", shadingName));
             messageError_ = false;
-            message_ = fmt::format("Updated shading for '{}' to {}", entity->name, shadingName);
+            message_ = fmt::format("Updated shading for '{}' to {}", scene.lookup(id)->name, shadingName);
             Log::Registry::get("editor").info("{}", message_);
             return true;
         }
@@ -366,7 +368,7 @@ namespace Incubator::Editor
         {
             for (const auto id : selection_.selectedEntities())
             {
-                const auto* entity = scene.find(id);
+                const auto entity = scene.lookup(id);
                 if (!entity || !entity->model)
                     continue;
                 const auto& source = entity->model->source();
@@ -406,7 +408,7 @@ namespace Incubator::Editor
         std::vector<TransformUpdate> updates;
         for (const auto id : selection_.selectedEntities())
         {
-            const auto* entity = scene.find(id);
+            const auto entity = scene.lookup(id);
             if (!entity)
                 continue;
             Scene::Transform next = entity->transform;
@@ -432,7 +434,7 @@ namespace Incubator::Editor
     bool EditorOperations::setMaterialOverride(Scene::Scene& scene, const std::array<float, 4>& clearColor,
                                                const Scene::MaterialOverride& overrideValue)
     {
-        const auto* entity = scene.find(selection_.selected());
+        const auto entity = scene.lookup(selection_.selected());
         if (!entity || !entity->model)
             return false;
         const auto* slot = entity->model->findMaterialSlot(overrideValue.materialSlot);
@@ -474,7 +476,7 @@ namespace Incubator::Editor
     bool EditorOperations::resetMaterialOverride(Scene::Scene& scene, const std::array<float, 4>& clearColor,
                                                  uint32_t materialSlot)
     {
-        const auto* entity = scene.find(selection_.selected());
+        const auto entity = scene.lookup(selection_.selected());
         if (!entity)
             return false;
         const bool hasSlot = std::ranges::any_of(entity->materialOverrides, [materialSlot](const auto& entry) {
@@ -494,7 +496,7 @@ namespace Incubator::Editor
 
     bool EditorOperations::resetAllMaterialOverrides(Scene::Scene& scene, const std::array<float, 4>& clearColor)
     {
-        const auto* entity = scene.find(selection_.selected());
+        const auto entity = scene.lookup(selection_.selected());
         if (!entity || entity->materialOverrides.empty())
             return false;
         if (transaction_)
@@ -511,7 +513,7 @@ namespace Incubator::Editor
                                      Scene::EntityId parent)
     {
         commitTransaction(scene, clearColor);
-        const auto* entity = scene.find(id);
+        const auto entity = scene.lookup(id);
         if (!entity)
             return false;
         if (entity->parent == parent)
@@ -533,7 +535,7 @@ namespace Incubator::Editor
     bool EditorOperations::setTransform(Scene::Scene& scene, const std::array<float, 4>& clearColor,
                                         Scene::Transform transform)
     {
-        const auto* entity = scene.find(selection_.selected());
+        const auto entity = scene.lookup(selection_.selected());
         if (!entity)
             return false;
         if (sameTransform(entity->transform, transform))
@@ -557,7 +559,7 @@ namespace Incubator::Editor
         bool anyChange = false;
         for (const auto& update : updates)
         {
-            if (const auto* entity = scene.find(update.id);
+            if (const auto entity = scene.lookup(update.id);
                 entity && !sameTransform(entity->transform, update.transform))
             {
                 anyChange = true;
@@ -570,7 +572,7 @@ namespace Incubator::Editor
         auto before = captureSnapshot(scene, clearColor, currentRevision_);
         for (const auto& update : updates)
         {
-            if (scene.find(update.id))
+            if (scene.lookup(update.id))
                 scene.setTransform(update.id, update.transform);
         }
         pushUndoSnapshot(std::move(before), statusMessage.empty() ? std::string("Transform objects") : statusMessage);
@@ -588,7 +590,7 @@ namespace Incubator::Editor
     {
         commitTransaction(scene, clearColor);
         const auto selected = selection_.selectedEntities();
-        if (std::ranges::none_of(selected, [&](Scene::EntityId id) { return scene.find(id) != nullptr; }))
+        if (std::ranges::none_of(selected, [&](Scene::EntityId id) { return scene.lookup(id).has_value(); }))
             return {};
         auto before = captureSnapshot(scene, clearColor, currentRevision_);
         std::unordered_map<uint64_t, Scene::EntityId> copies;
@@ -609,7 +611,7 @@ namespace Incubator::Editor
             const auto copy = copies.find(id.value());
             if (copy == copies.end())
                 continue;
-            const auto parentCopy = copies.find(scene.find(id)->parent.value());
+            const auto parentCopy = copies.find(scene.lookup(id)->parent.value());
             if (parentCopy != copies.end())
                 scene.setParent(copy->second, parentCopy->second);
         }
@@ -634,8 +636,9 @@ namespace Incubator::Editor
         std::unordered_map<uint64_t, size_t> childCounts;
         for (const auto id : selected)
             childCounts.emplace(id.value(), 0);
-        for (const auto& entity : scene.entities())
+        for (size_t index = 0; index < scene.entityCount(); ++index)
         {
+            const auto entity = scene.entityAt(index);
             if (const auto parent = childCounts.find(entity.parent.value()); parent != childCounts.end())
                 ++parent->second;
         }
@@ -650,7 +653,7 @@ namespace Incubator::Editor
         }
         for (size_t i = 0; i < order.size(); ++i)
         {
-            const auto parentId = scene.find(order[i])->parent;
+            const auto parentId = scene.lookup(order[i])->parent;
             if (const auto parent = childCounts.find(parentId.value()); parent != childCounts.end() &&
                 --parent->second == 0)
                 order.push_back(parentId);
@@ -668,7 +671,7 @@ namespace Incubator::Editor
         }
         if (protectedCount && selectedCount == 1)
         {
-            const auto* entity = scene.find(selection_.selected());
+            const auto entity = scene.lookup(selection_.selected());
             setStatus(fmt::format("Cannot delete '{}' (#{}): unparent or move children first",
                                   entity->name.empty() ? "Unnamed" : entity->name, entity->id.value()), true);
         }
@@ -685,7 +688,7 @@ namespace Incubator::Editor
     bool EditorOperations::clear(Scene::Scene& scene, const std::array<float, 4>& clearColor)
     {
         commitTransaction(scene, clearColor);
-        if (scene.entities().empty())
+        if (scene.entityCount() == 0)
         {
             selection_.clear(scene);
             return false;
@@ -964,7 +967,7 @@ namespace Incubator::Editor
             savedRevision_ = currentRevision_;
             setStatus("Saved: " + currentFile_, NoticeLevel::Success);
             Log::Registry::get("editor").info("Saved scene '{}' ({} entities)", logPath(currentFile_),
-                                              scene.entities().size());
+                                              scene.entityCount());
             return true;
         }
         catch (const Error::Exception& error)
@@ -995,7 +998,7 @@ namespace Incubator::Editor
             message_ = "Loaded: " + currentFile_;
             messageError_ = false;
             Log::Registry::get("editor").info("Loaded scene '{}' ({} entities)", logPath(currentFile_),
-                                              rebuilt.scene->entities().size());
+                                              rebuilt.scene->entityCount());
             return rebuilt;
         }
         catch (const Error::Exception& error)
@@ -1084,8 +1087,8 @@ namespace Incubator::Editor
                         }
                         replacements.push_back(std::move(replacement));
                     };
-                    for (const auto& entity : scene.entities())
-                        prepare(entity, nullptr);
+                    for (size_t i = 0; i < scene.entityCount(); ++i)
+                        prepare(scene.entityAt(i), nullptr);
                     report.updatedEntities = replacements.size();
                     for (auto* stack : {&undoStack_, &redoStack_})
                     {

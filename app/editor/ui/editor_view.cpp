@@ -436,7 +436,7 @@ namespace Incubator::Editor
             return;
 
         const Scene::EntityId hitId = activeViewportContext_ ? activeViewportContext_->hitEntity : Scene::EntityId{};
-        const auto* hitEntity = hitId.valid() ? app.scene().find(hitId) : nullptr;
+        const auto hitEntity = hitId.valid() ? app.scene().lookup(hitId) : std::nullopt;
         if (hitEntity)
         {
             if (ImGui::MenuItem("Focus", "F", false, hitEntity->visible))

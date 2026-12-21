@@ -140,8 +140,9 @@ namespace Incubator::Editor
         const auto matrices = scene.camera().matrices(extent);
         const glm::dmat4 viewProjection = glm::dmat4(matrices.projection) * glm::dmat4(matrices.view);
         std::vector<Scene::EntityId> hits;
-        for (const auto& entity : scene.entities())
+        for (size_t index = 0; index < scene.entityCount(); ++index)
         {
+            const auto entity = scene.entityAt(index);
             if (!entity.visible)
                 continue;
             const auto world = scene.worldMatrix(entity.id);
@@ -188,7 +189,7 @@ namespace Incubator::Editor
     std::vector<OverlaySegment> projectSelectionBox(const Scene::Scene& scene, Scene::EntityId selected,
                                                     Render::FrameExtent extent, const App::ViewportRegion& region)
     {
-        const auto* entity = scene.find(selected);
+        const auto entity = scene.lookup(selected);
         if (!entity || !entity->visible || !entity->model || !entity->model->bounds())
             return {};
         const auto world = scene.worldMatrix(selected);

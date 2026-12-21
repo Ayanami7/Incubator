@@ -8,7 +8,7 @@ namespace Incubator::EditorTest
     inline void setSharedEditorScene(Editor::EditorApp& app, Editor::EditorView& editor, bool useObj)
     {
         editor.controller().selectModel(useObj);
-        const auto model = app.scene().find(editor.controller().createEntity(app))->model;
+        const auto model = app.scene().lookup(editor.controller().createEntity(app))->model;
         auto scene = std::make_unique<Scene::Scene>();
         scene->setCamera(Scene::Camera({0, 0, 6}));
         scene->setLighting({{-0.6f, -0.8f, -1}, {1, 0.95f, 0.9f}, 1, 0.15f});

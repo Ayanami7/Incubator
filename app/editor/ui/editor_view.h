@@ -140,9 +140,9 @@ namespace Incubator::Editor
 
         void objectProperties(Editor::EditorApp& app);
         void sceneProperties(Editor::EditorApp& app);
-        void materialSection(Editor::EditorApp& app, const Scene::Entity& entity, float labelWidth, float controlWidth);
+        void materialSection(Editor::EditorApp& app, const Scene::EntityView& entity, float labelWidth, float controlWidth);
         void clearMaterialPreviews(Editor::EditorApp& app);
-        void drawMaterialPreviews(Editor::EditorApp& app, const Scene::Entity& entity, size_t slot);
+        void drawMaterialPreviews(Editor::EditorApp& app, const Scene::EntityView& entity, size_t slot);
 
         bool selectionSummary(Editor::EditorApp& app);
 

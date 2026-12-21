@@ -52,7 +52,7 @@ namespace Incubator::Editor
                                                                 std::span<const Scene::EntityId> selected);
 
     /// @brief 可选的实体局部包围盒提供器；为空时读取 `entity.model->bounds()`。
-    using LocalBoundsResolver = std::function<std::optional<Math::Aabb>(const Scene::Entity&)>;
+    using LocalBoundsResolver = std::function<std::optional<Math::Aabb>(const Scene::EntityView&)>;
 
     /// @brief 计算选中顶层实体沿 Y 轴一键贴合参考地面（默认 `y = 0`）的局部变换更新。
     /// @note 仅返回世界位移超过容差的实体；无有效变更时返回空列表。

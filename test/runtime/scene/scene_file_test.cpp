@@ -449,12 +449,12 @@ namespace
             return std::shared_ptr<const Model::PreparedModel>{};
         });
         EXPECT_EQ(resolveCalls, 0);
-        ASSERT_EQ(rebuilt.scene->entities().size(), 2u);
-        EXPECT_EQ(rebuilt.scene->entities()[0].name, "Node");
-        EXPECT_EQ(rebuilt.scene->entities()[1].name, "Node");
-        EXPECT_EQ(rebuilt.scene->entities()[0].parent, rebuilt.scene->entities()[1].id);
-        EXPECT_FALSE(rebuilt.scene->entities()[1].parent.valid());
-        const auto rebuiltWorld = *rebuilt.scene->worldMatrix(rebuilt.scene->entities()[0].id);
+        ASSERT_EQ(rebuilt.scene->entityCount(), 2u);
+        EXPECT_EQ(rebuilt.scene->entityAt(0).name, "Node");
+        EXPECT_EQ(rebuilt.scene->entityAt(1).name, "Node");
+        EXPECT_EQ(rebuilt.scene->entityAt(0).parent, rebuilt.scene->entityAt(1).id);
+        EXPECT_FALSE(rebuilt.scene->entityAt(1).parent.valid());
+        const auto rebuiltWorld = *rebuilt.scene->worldMatrix(rebuilt.scene->entityAt(0).id);
         for (int c = 0; c < 4; ++c)
             for (int r = 0; r < 4; ++r)
                 EXPECT_NEAR(rebuiltWorld[c][r], expectedWorld[c][r], 1e-5f);

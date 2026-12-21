@@ -90,11 +90,11 @@ namespace
         };
         callbacks.ui = [&](auto& session) {
             ++uiFrames;
-            const auto entities = session.scene().entities();
-            ASSERT_EQ(entities.size(), 3u);
+            const auto& scene = session.scene();
+            ASSERT_EQ(scene.entityCount(), 3u);
             if (models.empty())
-                for (const auto& entity : entities)
-                    models.push_back(entity.model);
+                for (size_t index = 0; index < scene.entityCount(); ++index)
+                    models.push_back(scene.entityAt(index).model);
             const auto camera = session.scene().camera();
             App::UiInput input;
             input.scroll.y = 1;
@@ -120,7 +120,7 @@ namespace
             EXPECT_EQ(ImGui::FindWindowByName("Properties"), nullptr);
             EXPECT_FLOAT_EQ(session.scene().lighting().intensity, 0.75f);
             for (size_t i = 0; i < models.size(); ++i)
-                EXPECT_EQ(entities[i].model, models[i]);
+                EXPECT_EQ(scene.entityAt(i).model, models[i]);
         };
         app.run(std::move(callbacks));
         EXPECT_FALSE(Resource::ResourceRegistry::instance()
@@ -230,7 +230,7 @@ namespace
         callbacks.update = [&](auto& session, const auto&) {
             if (++frames >= 5)
             {
-                EXPECT_EQ(session.scene().entities().size(), 3u);
+                EXPECT_EQ(session.scene().entityCount(), 3u);
                 EXPECT_TRUE(session.scene().iblEnabled());
                 EXPECT_TRUE(session.scene().fxaaEnabled());
                 EXPECT_TRUE(session.shadowSettings().enabled);

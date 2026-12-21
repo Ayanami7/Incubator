@@ -186,15 +186,7 @@ namespace Incubator::Scene
         return entityAt(found->second);
     }
 
-    const Entity* Scene::find(EntityId id) const
-    {
-        if (!id.valid())
-            return nullptr;
-        const auto found = entityIndices_.find(id.value());
-        return found == entityIndices_.end() ? nullptr : &entities_[found->second];
-    }
-
-    Entity* Scene::findMutable(EntityId id)
+    EntitySnapshot* Scene::findMutable(EntityId id)
     {
         if (!id.valid())
             return nullptr;
@@ -378,11 +370,6 @@ namespace Incubator::Scene
     {
         entities_.clear();
         entityIndices_.clear();
-    }
-
-    std::span<const Entity> Scene::entities() const
-    {
-        return entities_;
     }
 
     std::optional<PickHit> Scene::pick(const Math::LineSegment& segment) const

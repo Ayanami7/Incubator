@@ -25,7 +25,7 @@ namespace Incubator::Editor
         previewModel_.reset();
     }
 
-    void EditorView::drawMaterialPreviews(EditorApp& app, const Scene::Entity& entity, size_t slot)
+    void EditorView::drawMaterialPreviews(EditorApp& app, const Scene::EntityView& entity, size_t slot)
     {
         const auto& desc = entity.model->materialSlots()[slot].sourceDesc;
         if (desc.shading != Render::ShadingMode::Pbr)
@@ -62,7 +62,7 @@ namespace Incubator::Editor
         }
     }
 
-    void EditorView::materialSection(Editor::EditorApp& app, const Scene::Entity& entity,
+    void EditorView::materialSection(Editor::EditorApp& app, const Scene::EntityView& entity,
                                       float labelWidth, float controlWidth)
     {
         const auto finishMaterialEdit = [&]() {
@@ -236,6 +236,8 @@ namespace Incubator::Editor
                 bool doubleSided = edited.doubleSided.value_or(slot.sourceDesc.doubleSided);
                 const bool doubleSidedChanged = ImGui::Checkbox("##mat-double-sided", &doubleSided);
 
+                const bool hasSlotOverride = currentOverride != nullptr;
+                const bool hasAnyOverrides = !entity.materialOverrides.empty();
                 const bool matWidgetActive = colorActive || roughnessActive || metallicActive;
                 if (matWidgetActive && controller_.activePanelTransaction() != PanelTransactionKind::Material)
                     controller_.beginPanelTransaction(app, PanelTransactionKind::Material);
@@ -259,12 +261,12 @@ namespace Incubator::Editor
 
                 ImGui::Spacing();
                 const float halfWidth = std::max(60.0f, (ImGui::GetContentRegionAvail().x - ImGui::GetStyle().ItemSpacing.x) * 0.5f);
-                ImGui::BeginDisabled(currentOverride == nullptr);
+                ImGui::BeginDisabled(!hasSlotOverride);
                 if (ImGui::Button("Reset slot##mat-reset-slot", {halfWidth, 0.0f}))
                     controller_.resetMaterialOverride(app, slot.sourceMaterialIndex);
                 ImGui::EndDisabled();
                 ImGui::SameLine();
-                ImGui::BeginDisabled(entity.materialOverrides.empty());
+                ImGui::BeginDisabled(!hasAnyOverrides);
                 if (ImGui::Button("Reset all##mat-reset-all", {halfWidth, 0.0f}))
                     controller_.resetAllMaterialOverrides(app);
                 ImGui::EndDisabled();

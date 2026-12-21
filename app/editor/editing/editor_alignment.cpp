@@ -36,14 +36,13 @@ namespace Incubator::Editor
         struct EntityBoundInfo
         {
             Scene::EntityId id;
-            const Scene::Entity* entity = nullptr;
             Math::Aabb worldAabb{};
         };
 
         std::optional<EntityBoundInfo> computeEntityWorldAabb(const Scene::Scene& scene, Scene::EntityId id,
                                                               const LocalBoundsResolver& boundsResolver)
         {
-            const auto* entity = scene.find(id);
+            const auto entity = scene.lookup(id);
             if (!entity)
                 return std::nullopt;
             const auto worldMat = scene.worldMatrix(id);
@@ -64,17 +63,17 @@ namespace Incubator::Editor
                     return std::nullopt;
                 aabb = *transformed;
             }
-            return EntityBoundInfo{id, entity, aabb};
+            return EntityBoundInfo{id, aabb};
         }
 
-        std::optional<Scene::Transform> applyWorldDelta(const Scene::Scene& scene, const Scene::Entity& entity,
+        std::optional<Scene::Transform> applyWorldDelta(const Scene::Scene& scene, const Scene::EntityView& entity,
                                                         const glm::vec3& deltaWorld)
         {
             if (!isFiniteVec3(deltaWorld) || glm::length(deltaWorld) <= kEpsilon)
                 return std::nullopt;
 
             glm::vec3 localDelta = deltaWorld;
-            if (entity.parent.valid() && scene.find(entity.parent) != nullptr)
+            if (entity.parent.valid() && scene.lookup(entity.parent).has_value())
             {
                 const auto parentWorld = scene.worldMatrix(entity.parent);
                 if (!parentWorld)
@@ -130,20 +129,20 @@ namespace Incubator::Editor
         selectedSet.reserve(selected.size());
         for (const auto id : selected)
         {
-            if (id.valid() && scene.find(id) != nullptr)
+            if (id.valid() && scene.lookup(id).has_value())
                 selectedSet.insert(id.value());
         }
 
         std::vector<Scene::EntityId> result;
         result.reserve(selectedSet.size());
         std::unordered_set<uint64_t> emitted;
-        const size_t maxDepth = scene.entities().size() + 1;
+        const size_t maxDepth = scene.entityCount() + 1;
 
         for (const auto id : selected)
         {
             if (!id.valid() || !selectedSet.contains(id.value()) || emitted.contains(id.value()))
                 continue;
-            const auto* entity = scene.find(id);
+            const auto entity = scene.lookup(id);
             if (!entity)
                 continue;
 
@@ -156,7 +155,7 @@ namespace Incubator::Editor
                     hasSelectedAncestor = true;
                     break;
                 }
-                const auto* parentNode = scene.find(cursor);
+                const auto parentNode = scene.lookup(cursor);
                 cursor = parentNode ? parentNode->parent : Scene::EntityId{};
             }
             if (!hasSelectedAncestor)
@@ -184,7 +183,7 @@ namespace Incubator::Editor
             const float deltaY = groundY - info.worldAabb.min.y;
             if (!std::isfinite(deltaY) || std::abs(deltaY) <= kEpsilon)
                 continue;
-            if (auto updated = applyWorldDelta(scene, *info.entity, glm::vec3(0.0f, deltaY, 0.0f)))
+            if (auto updated = applyWorldDelta(scene, *scene.lookup(info.id), glm::vec3(0.0f, deltaY, 0.0f)))
                 updates.push_back({info.id, *updated});
         }
         return updates;
@@ -245,7 +244,7 @@ namespace Incubator::Editor
                 continue;
             glm::vec3 deltaWorld(0.0f);
             deltaWorld[c] = delta;
-            if (auto updated = applyWorldDelta(scene, *info.entity, deltaWorld))
+            if (auto updated = applyWorldDelta(scene, *scene.lookup(info.id), deltaWorld))
                 updates.push_back({info.id, *updated});
         }
         return updates;
@@ -286,7 +285,7 @@ namespace Incubator::Editor
                 continue;
             glm::vec3 deltaWorld(0.0f);
             deltaWorld[c] = delta;
-            if (auto updated = applyWorldDelta(scene, *infos[i].entity, deltaWorld))
+            if (auto updated = applyWorldDelta(scene, *scene.lookup(infos[i].id), deltaWorld))
                 updates.push_back({infos[i].id, *updated});
         }
         return updates;

@@ -100,10 +100,10 @@ namespace Incubator::Editor
         {
             glm::dquat rotation(1.0, 0.0, 0.0, 0.0);
             Scene::EntityId cursor = parentId;
-            const size_t limit = scene.entities().size();
+            const size_t limit = scene.entityCount();
             for (size_t step = 0; cursor.valid() && step < limit; ++step)
             {
-                const auto* node = scene.find(cursor);
+                const auto node = scene.lookup(cursor);
                 if (!node)
                     break;
                 rotation = glm::normalize(glm::dquat(node->transform.rotation()) * rotation);
@@ -269,7 +269,7 @@ namespace Incubator::Editor
             // 旋转矩阵累乘的舍入误差可能让零缩放父链得到非零行列式。
             for (auto ancestor = parent; ancestor.valid();)
             {
-                const auto* node = scene.find(ancestor);
+                const auto node = scene.lookup(ancestor);
                 const auto scale = node->transform.scale();
                 if (scale.x == 0.0f || scale.y == 0.0f || scale.z == 0.0f)
                     return std::nullopt;
@@ -283,7 +283,7 @@ namespace Incubator::Editor
 
         std::optional<GizmoDragTarget> gizmoTarget(const Scene::Scene& scene, Scene::EntityId id)
         {
-            const auto* entity = scene.find(id);
+            const auto entity = scene.lookup(id);
             if (!entity || !entity->visible)
                 return std::nullopt;
             const auto parent = gizmoParentMatrix(scene, entity->parent);
@@ -298,7 +298,7 @@ namespace Incubator::Editor
 
         glm::dquat groupOrientation(const Scene::Scene& scene, Scene::EntityId primary, GizmoSpace space)
         {
-            const auto* entity = scene.find(primary);
+            const auto entity = scene.lookup(primary);
             if (space == GizmoSpace::Local && entity)
                 return glm::normalize(computeParentWorldRotation(scene, entity->parent) *
                                       glm::dquat(entity->transform.rotation()));
@@ -312,12 +312,12 @@ namespace Incubator::Editor
         std::vector<Scene::EntityId> roots;
         for (const auto id : selection)
         {
-            const auto* entity = scene.find(id);
+            const auto entity = scene.lookup(id);
             if (!entity || !entity->visible || !gizmoParentMatrix(scene, entity->parent))
                 continue;
             auto ancestor = entity->parent;
             while (ancestor.valid() && std::ranges::find(selection, ancestor) == selection.end())
-                ancestor = scene.find(ancestor)->parent;
+                ancestor = scene.lookup(ancestor)->parent;
             if (!ancestor.valid())
                 roots.push_back(id);
         }

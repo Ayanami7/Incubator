@@ -42,22 +42,25 @@ namespace
 
     void checkQueries(const Scene& scene)
     {
-        ASSERT_EQ(scene.entityCount(), scene.entities().size());
+        const auto snapshot = scene.captureEntities();
+        ASSERT_EQ(scene.entityCount(), snapshot.size());
         for (size_t i = 0; i < scene.entityCount(); ++i)
         {
-            const auto& expected = scene.entities()[i];
-            ASSERT_EQ(scene.find(expected.id), &expected);
+            const auto& expected = snapshot[i];
             const auto found = scene.lookup(expected.id);
             ASSERT_TRUE(found);
-            for (const auto& view : {scene.entityAt(i), *found})
+            const auto indexed = scene.entityAt(i);
+            EXPECT_EQ(&indexed.transform, &found->transform);
+            EXPECT_EQ(&indexed.model, &found->model);
+            EXPECT_EQ(&indexed.name, &found->name);
+            for (const auto& view : {indexed, *found})
             {
                 EXPECT_EQ(view.id, expected.id);
                 EXPECT_EQ(view.parent, expected.parent);
                 EXPECT_EQ(view.visible, expected.visible);
-                EXPECT_EQ(&view.transform, &expected.transform);
-                EXPECT_EQ(&view.model, &expected.model);
-                EXPECT_EQ(&view.name, &expected.name);
-                EXPECT_EQ(view.materialOverrides.data(), expected.materialOverrides.data());
+                EXPECT_EQ(view.transform.matrix(), expected.transform.matrix());
+                EXPECT_EQ(view.model, expected.model);
+                EXPECT_EQ(view.name, expected.name);
                 EXPECT_EQ(view.materialOverrides.size(), expected.materialOverrides.size());
             }
         }

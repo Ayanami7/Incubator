@@ -124,7 +124,7 @@ namespace Incubator::Editor
         {
             for (const auto selected : selectedEntities)
             {
-                const auto* entity = scene.find(selected);
+                const auto entity = scene.lookup(selected);
                 if (!entity || !entity->visible || !entity->model || !entity->model->bounds())
                     continue;
                 if (const auto world = scene.worldMatrix(selected))

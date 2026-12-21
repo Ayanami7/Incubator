@@ -166,7 +166,7 @@ namespace Incubator::App
             throw Error::Exception(Error::Code::IO,
                                    name_ + " project asset root does not exist: '" + rootUtf8 + "'");
         }
-        if (scene_ && !scene_->entities().empty())
+        if (scene_ && scene_->entityCount() != 0)
         {
             throw Error::Exception(Error::Code::CONFIG,
                                    name_ + " requires an empty Scene before rebinding project asset root");

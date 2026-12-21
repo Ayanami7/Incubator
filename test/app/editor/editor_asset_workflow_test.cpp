@@ -131,24 +131,24 @@ namespace Incubator::Test
                                  }
                                  break;
                              case 4:
-                                 if (app.scene().entities().empty())
+                                 if (app.scene().entityCount() == 0)
                                      break;
                                  {
-                                     ASSERT_EQ(app.scene().entities().size(), 1u);
+                                     ASSERT_EQ(app.scene().entityCount(), 1u);
                                      const auto id = editor.controller().selected();
-                                     const auto* model = app.scene().find(id);
-                                     ASSERT_NE(model, nullptr);
+                                     const auto model = app.scene().lookup(id);
+                                     ASSERT_TRUE(model);
                                      EXPECT_EQ(model->model->source().path(), path);
                                      EXPECT_NEAR(glm::length(model->transform.position()), 0.0f, 0.15f);
                                      ASSERT_TRUE(editor.controller().undo(app));
-                                     EXPECT_TRUE(app.scene().entities().empty());
+                                     EXPECT_TRUE(app.scene().entityCount() == 0);
                                      ASSERT_TRUE(editor.controller().redo(app));
                                      EXPECT_EQ(editor.controller().selected(), id);
                                      ASSERT_TRUE(editor.controller().save(app, "model-drop.json"));
                                      ASSERT_TRUE(editor.controller().load(app, "model-drop.json"));
-                                     ASSERT_EQ(app.scene().entities().size(), 1u);
-                                     EXPECT_EQ(app.scene().entities().front().model->source().path(), path);
-                                     EXPECT_NEAR(glm::length(app.scene().entities().front().transform.position()), 0.0f, 0.15f);
+                                     ASSERT_EQ(app.scene().entityCount(), 1u);
+                                     EXPECT_EQ(app.scene().entityAt(0).model->source().path(), path);
+                                     EXPECT_NEAR(glm::length(app.scene().entityAt(0).transform.position()), 0.0f, 0.15f);
                                      ++step;
                                      app.requestExit();
                                  }

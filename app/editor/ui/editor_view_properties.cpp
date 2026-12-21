@@ -92,8 +92,8 @@ namespace Incubator::Editor
 
     void EditorView::objectProperties(Editor::EditorApp& app)
     {
-        const auto* entity = controller_.selectedEntities().size() == 1
-                                 ? app.scene().find(controller_.selected()) : nullptr;
+        const auto entity = controller_.selectedEntities().size() == 1
+                                 ? app.scene().lookup(controller_.selected()) : std::nullopt;
         const auto entityId = entity ? entity->id : Scene::EntityId{};
         if (entityId != lastObjectEntity_)
         {
@@ -125,6 +125,9 @@ namespace Incubator::Editor
             rotationDraftEntity_ = {};
         else if (entity)
         {
+            auto name = EditorController::pathBuffer(entity->name);
+            auto transform = entity->transform;
+            const auto modelBeforeEdit = entity->model;
             bool visible = entity->visible;
             const auto& eye = visible ? EditorIcons::EYE : EditorIcons::EYE_OFF;
             if (EditorWidgets::iconToggleButton("entity-visible", eye, visible ? "Hide" : "Show", visible,
@@ -132,15 +135,14 @@ namespace Incubator::Editor
                 controller_.setVisible(app, entityId, visible);
             ImGui::SameLine();
             EditorWidgets::badgePill(("#" + std::to_string(entityId.value())).c_str(), EditorTheme::mutedTextColor());
-            const auto& entityIcon = entity->model ? EditorIcons::BOX : EditorIcons::PANEL;
+            const auto& entityIcon = modelBeforeEdit ? EditorIcons::BOX : EditorIcons::PANEL;
             if (const auto* glyph = EditorIcons::iconLabel(entityIcon, nullptr))
             {
                 ImGui::SameLine();
                 ImGui::TextUnformatted(glyph);
             }
-            const auto nameId = std::to_string(entity->id.value());
+            const auto nameId = std::to_string(entityId.value());
             ImGui::PushID(nameId.c_str());
-            auto name = EditorController::pathBuffer(entity->name);
             const auto resize = [](ImGuiInputTextCallbackData* data) {
                 auto* buffer = static_cast<std::vector<char>*>(data->UserData);
                 buffer->resize(static_cast<size_t>(data->BufSize));
@@ -160,20 +162,19 @@ namespace Incubator::Editor
             if (ImGui::IsItemDeactivated())
                 finishEntityTransaction();
             ImGui::PopID();
-            auto transform = entity->transform;
             auto position = transform.position();
             auto scale = transform.scale();
-            if (entity->id != rotationDraftEntity_ ||
+            if (entityId != rotationDraftEntity_ ||
                 std::abs(glm::dot(transform.rotation(), rotationDraftQuat_)) < 1.0f - 1e-5f)
             {
-                rotationDraftEntity_ = entity->id;
+                rotationDraftEntity_ = entityId;
                 rotationDraftQuat_ = transform.rotation();
                 rotationDraftDegrees_ = glm::degrees(glm::eulerAngles(transform.rotation()));
             }
-            if (entity->model)
+            if (modelBeforeEdit)
             {
                 int shadingIndex = 1;
-                switch (entity->model->source().options().shading)
+                switch (modelBeforeEdit->source().options().shading)
                 {
                     case Render::ShadingMode::Unlit:
                         shadingIndex = 0;
@@ -239,14 +240,15 @@ namespace Incubator::Editor
 
             if (EditorWidgets::sectionHeader("Model", &EditorIcons::BOX))
             {
-                const std::string modelPath = entity->model ? entity->model->source().path() : std::string{};
+                const auto& model = app.scene().lookup(entityId)->model;
+                const std::string modelPath = model ? model->source().path() : std::string{};
                 ImGui::TextWrapped("%s", modelPath.empty() ? "No model assigned" : modelPath.c_str());
-                if (entity->model)
+                if (model)
                 {
-                    EditorWidgets::badgePill(fmt::format("{} meshes", entity->model->meshes().size()).c_str(),
+                    EditorWidgets::badgePill(fmt::format("{} meshes", model->meshes().size()).c_str(),
                                              EditorTheme::badgeModelColor());
                     ImGui::SameLine();
-                    EditorWidgets::badgePill(fmt::format("{} materials", entity->model->materialSlots().size()).c_str(),
+                    EditorWidgets::badgePill(fmt::format("{} materials", model->materialSlots().size()).c_str(),
                                              EditorTheme::infoColor());
                 }
                 const bool canLocate = controller_.canLocateAsset(app.assetSource(), modelPath);
@@ -274,7 +276,7 @@ namespace Incubator::Editor
         if (controller_.activePanelTransaction() == PanelTransactionKind::Entity && !entityWidgetActive)
             finishEntityTransaction();
 
-        if (const auto* selectedEntity = app.scene().find(controller_.selected());
+        if (const auto selectedEntity = app.scene().lookup(controller_.selected());
             controller_.selectedEntities().size() == 1 && selectedEntity && selectedEntity->visible &&
             selectedEntity->parent.valid() &&
             filterTopLevelSelected(app.scene(), controller_.selectedEntities()).empty())
@@ -287,8 +289,8 @@ namespace Incubator::Editor
             controller_.reloadAsset(app, reloadPath);
 
         // 上面的对象操作可能删除实体或改变选择，此处读取最新对象。
-        const auto* materialEntity = controller_.selectedEntities().size() == 1
-                                         ? app.scene().find(controller_.selected()) : nullptr;
+        const auto materialEntity = controller_.selectedEntities().size() == 1
+                                         ? app.scene().lookup(controller_.selected()) : std::nullopt;
         if (materialEntity && EditorWidgets::sectionHeader("Material", &EditorIcons::IMAGE))
             materialSection(app, *materialEntity, rows.labelWidth, rows.controlWidth);
         else

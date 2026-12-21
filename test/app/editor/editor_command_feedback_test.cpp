@@ -14,7 +14,7 @@ namespace Incubator::Test
         int step = 0;
         session.run({[&](auto& app) {
                          editor.initialize(app, "assets/scenes/mixed.json");
-                         editor.controller().select(app, app.scene().entities().front().id);
+                         editor.controller().select(app, app.scene().entityAt(0).id);
                          EXPECT_TRUE(editor.controller().operations().rename(app.scene(), app.clearColor(), "Palette saved"));
                      },
                      [&](auto& app, const auto&) {
@@ -124,7 +124,7 @@ namespace Incubator::Test
                              ImGui::GetIO().AddKeyEvent(ImGuiKey_Escape, false);
                              EXPECT_EQ(editor.controller().pendingAction(), Editor::PendingAction::None);
                              EXPECT_TRUE(editor.controller().isDirty());
-                             EXPECT_NE(app.scene().find(entity), nullptr);
+                             EXPECT_TRUE(app.scene().lookup(entity));
                              EXPECT_EQ(ImGui::GetTopMostPopupModal(), nullptr);
                              ++step;
                              app.requestExit();
