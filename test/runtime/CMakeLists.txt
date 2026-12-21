@@ -56,6 +56,7 @@ add_executable(runtime_scene_cpu_test
     scene/frustum_test.cpp
     scene/scene_transform_camera_test.cpp
     scene/scene_test.cpp
+    scene/scene_query_test.cpp
     scene/scene_file_test.cpp
     scene/scene_frame_test.cpp
     render/render_input_test.cpp

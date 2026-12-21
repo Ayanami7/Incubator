@@ -74,15 +74,15 @@ namespace Incubator::Scene
 
     EntityId Scene::duplicateEntity(EntityId id)
     {
-        const auto* entity = find(id);
+        const auto entity = lookup(id);
         if (!entity)
             return {};
-        const auto copy = *entity;
-        const auto created = createEntity(copy.model, copy.transform, copy.visible, copy.name);
-        if (auto* createdEntity = findMutable(created))
-            createdEntity->materialOverrides = copy.materialOverrides;
-        if (copy.parent.valid())
-            setParent(created, copy.parent);
+        const auto parent = entity->parent;
+        std::vector<EntityMaterialOverride> overrides(entity->materialOverrides.begin(), entity->materialOverrides.end());
+        const auto created = createEntity(entity->model, entity->transform, entity->visible, entity->name);
+        findMutable(created)->materialOverrides = std::move(overrides);
+        if (parent.valid())
+            setParent(created, parent);
         return created;
     }
 
@@ -164,6 +164,26 @@ namespace Incubator::Scene
         {
             gNextEntityId = (maxId == std::numeric_limits<uint64_t>::max()) ? 0 : (maxId + 1);
         }
+    }
+
+    size_t Scene::entityCount() const
+    {
+        return entities_.size();
+    }
+
+    EntityView Scene::entityAt(size_t index) const
+    {
+        const auto& entity = entities_.at(index);
+        return {entity.id, entity.transform, entity.visible, entity.model, entity.name, entity.parent,
+                entity.materialOverrides};
+    }
+
+    std::optional<EntityView> Scene::lookup(EntityId id) const
+    {
+        const auto found = entityIndices_.find(id.value());
+        if (found == entityIndices_.end())
+            return std::nullopt;
+        return entityAt(found->second);
     }
 
     const Entity* Scene::find(EntityId id) const
@@ -296,15 +316,15 @@ namespace Incubator::Scene
             return true;
         if (parent.valid())
         {
-            if (parent == id || !find(parent))
-                return false;
             EntityId cursor = parent;
-            for (size_t steps = 0; cursor.valid() && steps < entities_.size(); ++steps)
+            for (size_t steps = 0; cursor.valid() && steps < entityCount(); ++steps)
             {
                 if (cursor == id)
                     return false;
-                const auto* ancestor = find(cursor);
-                cursor = ancestor ? ancestor->parent : EntityId{};
+                const auto ancestor = lookup(cursor);
+                if (!ancestor)
+                    return false;
+                cursor = ancestor->parent;
             }
         }
         entity->parent = parent;
@@ -315,19 +335,22 @@ namespace Incubator::Scene
     {
         if (!id.valid())
             return false;
-        return std::ranges::any_of(entities_, [id](const Entity& entity) { return entity.parent == id; });
+        for (size_t i = 0; i < entityCount(); ++i)
+            if (entityAt(i).parent == id)
+                return true;
+        return false;
     }
 
     std::optional<glm::mat4> Scene::worldMatrix(EntityId id) const
     {
-        const auto* entity = find(id);
+        const auto entity = lookup(id);
         if (!entity)
             return std::nullopt;
         glm::mat4 result = entity->transform.matrix();
         EntityId cursor = entity->parent;
-        for (size_t steps = 0; cursor.valid() && steps < entities_.size(); ++steps)
+        for (size_t steps = 0; cursor.valid() && steps < entityCount(); ++steps)
         {
-            const auto* parent = find(cursor);
+            const auto parent = lookup(cursor);
             if (!parent)
                 break;
             result = parent->transform.matrix() * result;
@@ -365,8 +388,9 @@ namespace Incubator::Scene
     std::optional<PickHit> Scene::pick(const Math::LineSegment& segment) const
     {
         std::optional<PickHit> nearest;
-        for (const auto& entity : entities_)
+        for (size_t index = 0; index < entityCount(); ++index)
         {
+            const auto entity = entityAt(index);
             if (!entity.visible || !entity.model || !entity.model->bounds())
                 continue;
             const auto world = worldMatrix(entity.id);

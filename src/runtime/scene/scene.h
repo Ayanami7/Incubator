@@ -2,6 +2,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <span>
 #include <unordered_map>
 #include <vector>
@@ -32,7 +33,7 @@ namespace Incubator::Scene
         double parameter;
     };
     /// @brief 扁平、单线程的逻辑场景。
-    /// @note 共享 PreparedModel 不会转移 GPU 资源的所有权；ID 操作遇到无效实体时返回 nullptr 或 false，且不影响其他实体。
+    /// @note 共享 PreparedModel 不会转移 GPU 资源的所有权。实体视图仅供当前读取，修改后须重新查询。
     class Scene
     {
     public:
@@ -66,6 +67,14 @@ namespace Incubator::Scene
         /// @note 常规 createEntity/duplicateEntity 不会复用已删除实体 ID；本接口仅用于编辑历史恢复既有实体身份，
         /// 并推进后续 ID 分配器至所有已恢复 ID 之后。结构变化后必须重新获取实体指针和视图。
         void restoreEntities(std::span<const EntitySnapshot> entities);
+
+        /// @brief 返回当前存活的实体数量。
+        size_t entityCount() const;
+        /// @brief 按创建顺序从零开始借用实体。
+        /// @throws std::out_of_range 索引大于或等于 entityCount()。
+        EntityView entityAt(size_t index) const;
+        /// @brief 按 ID 借用实体，无效、外部或已删除的 ID 返回 std::nullopt。有效实体可以没有模型。
+        std::optional<EntityView> lookup(EntityId id) const;
 
         /// @brief 按标识查找实体。
         /// @param id 待查找的实体标识。

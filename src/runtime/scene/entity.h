@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <memory>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -85,6 +86,19 @@ namespace Incubator::Scene
         friend class Scene;
         explicit EntityId(uint64_t value) : value_(value) {}
         uint64_t value_ = 0;
+    };
+
+    /// @brief 实体的只读视图，按值保存身份、父级与可见性，其余字段借用场景数据。
+    /// @note 仅在所属场景存活且数据未修改时使用。写入后重新查询，跨帧保存 ID 或快照。
+    struct EntityView
+    {
+        EntityId id;
+        const Transform& transform;
+        bool visible;
+        const std::shared_ptr<const Model::PreparedModel>& model;
+        const std::string& name;
+        EntityId parent;
+        std::span<const EntityMaterialOverride> materialOverrides;
     };
 
     /// @brief 编辑历史持有的实体快照，保留逻辑身份与局部状态。
