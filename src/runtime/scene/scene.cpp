@@ -86,7 +86,12 @@ namespace Incubator::Scene
         return created;
     }
 
-    void Scene::restoreEntities(std::span<const Entity> entities)
+    std::vector<EntitySnapshot> Scene::captureEntities() const
+    {
+        return entities_;
+    }
+
+    void Scene::restoreEntities(std::span<const EntitySnapshot> entities)
     {
         std::unordered_map<uint64_t, size_t> idToIndex;
         idToIndex.reserve(entities.size());
@@ -152,7 +157,7 @@ namespace Incubator::Scene
                 visitState[idx] = 2;
         }
 
-        std::vector<Entity> restored(entities.begin(), entities.end());
+        std::vector<EntitySnapshot> restored(entities.begin(), entities.end());
         entities_ = std::move(restored);
         entityIndices_ = std::move(idToIndex);
         if (maxId > 0 && (gNextEntityId == 0 || maxId >= gNextEntityId))

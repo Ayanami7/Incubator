@@ -87,9 +87,9 @@ namespace Incubator::Scene
         uint64_t value_ = 0;
     };
 
-    /// @brief Scene 中的实体数据。
-    /// @note Scene 仅公开只读借用的实体；通过基于 ID 的接口修改已存储的值。
-    struct Entity
+    /// @brief 编辑历史持有的实体快照，保留逻辑身份与局部状态。
+    /// @note 名称和覆盖列表按值复制，模型与已准备的覆盖材质共享只读资源。
+    struct EntitySnapshot
     {
         EntityId id;
         Transform transform;
@@ -99,4 +99,7 @@ namespace Incubator::Scene
         EntityId parent;
         std::vector<EntityMaterialOverride> materialOverrides;
     };
+
+    /// @brief 现有只读实体接口的过渡别名。
+    using Entity = EntitySnapshot;
 }  // namespace Incubator::Scene

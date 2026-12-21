@@ -209,7 +209,7 @@ namespace Incubator::Editor
     private:
         struct HistorySnapshot
         {
-            std::vector<Scene::Entity> entities;
+            std::vector<Scene::EntitySnapshot> entities;
             Render::Lighting lighting{};
             Render::DisplaySettings display{};
             Render::ShadowSettings shadows = Scene::defaultSceneShadows();

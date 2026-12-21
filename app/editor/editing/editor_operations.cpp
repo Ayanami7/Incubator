@@ -35,14 +35,15 @@ namespace Incubator::Editor
             return true;
         }
 
-        bool sameEntity(const Scene::Entity& a, const Scene::Entity& b) noexcept
+        bool sameEntity(const Scene::EntitySnapshot& a, const Scene::Entity& b) noexcept
         {
             return a.id == b.id && a.parent == b.parent && a.name == b.name && a.visible == b.visible &&
                    a.model == b.model && sameTransform(a.transform, b.transform) &&
                    sameMaterialOverrides(a.materialOverrides, b.materialOverrides);
         }
 
-        bool sameSnapshotState(const std::vector<Scene::Entity>& beforeEntities, const Render::Lighting& beforeLighting,
+        bool sameSnapshotState(std::span<const Scene::EntitySnapshot> beforeEntities,
+                               const Render::Lighting& beforeLighting,
                                const Render::DisplaySettings& beforeDisplay,
                                const Render::ShadowSettings& beforeShadows, bool beforeIblEnabled,
                                bool beforeFxaaEnabled, std::string_view beforeEnvironmentPath,
@@ -70,8 +71,7 @@ namespace Incubator::Editor
                                                                         const std::array<float, 4>& clearColor,
                                                                         uint64_t revision, std::string label) const
     {
-        const auto entities = scene.entities();
-        return {std::vector<Scene::Entity>(entities.begin(), entities.end()),
+        return {scene.captureEntities(),
                 scene.lighting(),
                 scene.display(),
                 scene.shadows(),
@@ -1035,7 +1035,7 @@ namespace Incubator::Editor
         struct Replacement
         {
             Scene::EntityId id;
-            Scene::Entity* snapshotEntity;
+            Scene::EntitySnapshot* snapshotEntity;
             std::shared_ptr<const Model::PreparedModel> model;
             std::vector<Scene::EntityMaterialOverride> overrides;
         };
@@ -1057,7 +1057,7 @@ namespace Incubator::Editor
                                                                paths.end());
                         }
                     }
-                    const auto prepare = [&](const Scene::Entity& entity, Scene::Entity* snapshotEntity) {
+                    const auto prepare = [&](const auto& entity, Scene::EntitySnapshot* snapshotEntity) {
                         const auto variant = std::ranges::find(variants, entity.model, &Model::ReloadedModel::previous);
                         if (variant == variants.end())
                             return;

@@ -16,6 +16,7 @@ namespace
     using Incubator::Scene::Camera;
     using Incubator::Scene::Entity;
     using Incubator::Scene::EntityId;
+    using Incubator::Scene::EntitySnapshot;
     using Incubator::Scene::Scene;
     using Incubator::Scene::Transform;
 
@@ -73,6 +74,7 @@ namespace
     static_assert(!std::is_move_constructible_v<Scene> && !std::is_move_assignable_v<Scene>);
     static_assert(std::is_same_v<decltype(std::declval<Scene&>().find(EntityId{})), const Entity*>);
     static_assert(std::is_same_v<decltype(std::declval<Scene&>().entities()), std::span<const Entity>>);
+    static_assert(std::is_same_v<decltype(std::declval<const Scene&>().captureEntities()), std::vector<EntitySnapshot>>);
     static_assert(std::is_same_v<decltype(std::declval<Scene&>().camera()), const Camera&>);
     static_assert(std::is_same_v<decltype(std::declval<Scene&>().lighting()), const Incubator::Render::Lighting&>);
 
@@ -458,7 +460,7 @@ namespace
         Scene scene;
         const auto first = scene.createEntity({}, Transform({1, 2, 3}), true, "实体一");
         const auto second = scene.createEntity({}, Transform({4, 5, 6}), false, "实体二");
-        const std::vector<Entity> snapshot(scene.entities().begin(), scene.entities().end());
+        const auto snapshot = scene.captureEntities();
 
         // 破坏性清空后还原：原始 ID、列表顺序和字段完整恢复。
         scene.clear();
@@ -479,17 +481,17 @@ namespace
 
         // 非法还原输入（无效 ID、重复 ID、非法名称）抛出 CONFIG 且不破坏既有实体。
         const auto before = scene.entities().size();
-        std::vector<Entity> invalidId = snapshot;
+        auto invalidId = snapshot;
         invalidId[0].id = EntityId{};
         EXPECT_THROW(scene.restoreEntities(invalidId), Incubator::Error::Exception);
         EXPECT_EQ(scene.entities().size(), before);
 
-        std::vector<Entity> duplicateId = snapshot;
+        auto duplicateId = snapshot;
         duplicateId[1].id = first;
         EXPECT_THROW(scene.restoreEntities(duplicateId), Incubator::Error::Exception);
         EXPECT_EQ(scene.entities().size(), before);
 
-        std::vector<Entity> badName = snapshot;
+        auto badName = snapshot;
         badName[0].name = std::string("\xff", 1);
         EXPECT_THROW(scene.restoreEntities(badName), Incubator::Error::Exception);
         EXPECT_EQ(scene.entities().size(), before);
@@ -581,8 +583,18 @@ namespace
         const auto parent = scene.createEntity({}, Transform({0, 2, 0}), true, "Parent");
         ASSERT_TRUE(scene.setParent(child, parent));
 
-        const std::vector<Entity> snapshot(scene.entities().begin(), scene.entities().end());
-        scene.clear();
+        const auto snapshot = scene.captureEntities();
+        ASSERT_TRUE(scene.setName(child, "Changed"));
+        ASSERT_TRUE(scene.setVisible(child, false));
+        ASSERT_TRUE(scene.setTransform(child, Transform({7, 8, 9})));
+        ASSERT_TRUE(scene.setParent(child, {}));
+        ASSERT_TRUE(scene.destroyEntity(parent));
+        ASSERT_TRUE(scene.destroyEntity(child));
+        ASSERT_EQ(snapshot.size(), 2u);
+        EXPECT_EQ(snapshot[0].name, "Child");
+        EXPECT_TRUE(snapshot[0].visible);
+        EXPECT_EQ(snapshot[0].transform.position(), glm::vec3(1, 0, 0));
+        EXPECT_EQ(snapshot[0].parent, parent);
         scene.restoreEntities(snapshot);
         ASSERT_EQ(scene.entities().size(), 2u);
         EXPECT_EQ(scene.entities()[0].id, child);
@@ -594,6 +606,7 @@ namespace
         {
             auto missingParent = snapshot;
             const auto extra = scene.createEntity();
+            EXPECT_GT(extra.value(), parent.value());
             missingParent[0].parent = extra;
             EXPECT_THROW(scene.restoreEntities(missingParent), Incubator::Error::Exception);
             EXPECT_EQ(scene.entities().size(), 3u);
@@ -648,7 +661,7 @@ namespace
         EXPECT_FLOAT_EQ((*scene.worldMatrix(created[7]))[3][0], 1.0f + 4.0f + 7.0f);
         EXPECT_FLOAT_EQ((*scene.worldMatrix(created[5]))[3][0], 2.0f + 5.0f);
 
-        const std::vector<Entity> snapshot(scene.entities().begin(), scene.entities().end());
+        const auto snapshot = scene.captureEntities();
         auto broken = snapshot;
         broken[0].id = EntityId{};
         EXPECT_THROW(scene.restoreEntities(broken), Incubator::Error::Exception);

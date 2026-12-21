@@ -1,5 +1,7 @@
 #include "model_preparation_fixture.h"
 
+#include <algorithm>
+
 namespace
 {
     using namespace Incubator;
@@ -827,7 +829,8 @@ namespace
 
             const auto duplicate = scene.duplicateEntity(front);
             ASSERT_TRUE(duplicate.valid());
-            std::vector<Scene::Entity> snapshot(scene.entities().rbegin(), scene.entities().rend());
+            auto snapshot = scene.captureEntities();
+            std::ranges::reverse(snapshot);
             scene.restoreEntities(snapshot);
             scene.setCamera(Scene::Camera(surface + glm::vec3(0, 0, 4)));
             const auto viewportHit = scene.pick({320, 240}, {0.5f, 0.5f});

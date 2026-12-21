@@ -56,12 +56,16 @@ namespace Incubator::Scene
         /// @note 结构变化后必须重新获取实体指针和视图；不会加载或准备模型。
         EntityId duplicateEntity(EntityId id);
 
+        /// @brief 按创建顺序捕获所有实体的自有快照，供编辑历史保存。
+        /// @note 快照共享已准备的资源，不依赖场景实体的借用期，不包含相机或环境设置。
+        std::vector<EntitySnapshot> captureEntities() const;
+
         /// @brief 按快照顺序完整替换当前场景实体列表并保留原有 EntityId 与父子关系。
         /// @param entities 待恢复的实体快照列表，不可包含无效/重复 EntityId、非法名称或无效/自指/循环父级。
         /// @throws Error::Exception 校验失败时抛出 CONFIG，且不改变原实体列表。
         /// @note 常规 createEntity/duplicateEntity 不会复用已删除实体 ID；本接口仅用于编辑历史恢复既有实体身份，
         /// 并推进后续 ID 分配器至所有已恢复 ID 之后。结构变化后必须重新获取实体指针和视图。
-        void restoreEntities(std::span<const Entity> entities);
+        void restoreEntities(std::span<const EntitySnapshot> entities);
 
         /// @brief 按标识查找实体。
         /// @param id 待查找的实体标识。

@@ -8,7 +8,7 @@ Scene 模块负责管理场景实体及其父子层级、世界空间相机与�
 
 | 头文件（`src/runtime/scene/`） | 核心类型 / 接口 | 职责 |
 |---|---|---|
-| `entity.h` | `EntityId`、`Entity`、`MaterialOverride`、`EntityMaterialOverride` | 逻辑实体身份、结构定义与材质槽覆盖值 |
+| `entity.h` | `EntityId`、`EntitySnapshot`、`Entity`、`MaterialOverride`、`EntityMaterialOverride` | 逻辑实体身份、实体快照与材质槽覆盖值 |
 | `transform.h` | `Transform` | TRS 局部变换真源与矩阵计算 |
 | `camera.h` | `Camera`、`Perspective` | 刚体相机位姿、透视投影与视口线段反投影 |
 | `frustum.h` | `Frustum` | 从最终 `projection * view` 提取 6 平面视锥执行保守 AABB 裁剪 |
@@ -40,6 +40,12 @@ scene.setParent(childId, rootId);
 - **只读视图与按 ID 修改**：`entities()` 与 `find(id)` 仅提供只读借用，修改统一通过 `Scene` 的 ID 接口完成。在执行 `createEntity`、`duplicateEntity`、`destroyEntity`、`restoreEntities` 或 `clear` 后，调用方应重新获取实体指针或 `span`。
 - **名称与局部真源**：`Entity::name` 允许为空或重复，可通过 `validEntityName(name)`（`entity.h`）校验是否为不含 NUL 的合法 UTF-8；`Transform` 为局部变换真源，`worldMatrix(id)` 按 `parentWorld * localMatrix` 实时计算，不做跨帧脏标记缓存。隐藏父级不连带修改子级的 `visible` 标志。
 
+### 编辑历史与实体快照
+
+`captureEntities()` 按当前实体顺序返回独立的 `std::vector<EntitySnapshot>`。每项保留逻辑 ID、父级、局部变换、名称、可见性和材质覆盖，并共享已准备的模型与覆盖材质。后续编辑或删除实体不会改变快照。编辑器在捕获历史时复制这些值，比较事务前后状态时直接借用当前实体。模型热重载会先准备当前场景、撤销栈和重做栈的替换内容，全部成功后再一并更新。
+
+`restoreEntities()` 只恢复实体。相机和环境设置不在实体快照中。保存场景文件使用 `captureScene()` 生成的 `SceneDescription`，其中通过资产引用和父级索引描述场景，不携带进程内 ID 或 GPU 引用。
+
 ### 核心接口一览
 
 | 接口 | 说明 |
@@ -52,7 +58,8 @@ scene.setParent(childId, rootId);
 | `setReloadedModel(id, model, overrides)` | 模型热重载后原地原子替换实体的模型与已预编译的材质覆盖 |
 | `setParent(id, parent)` / `hasChildren(id)` / `worldMatrix(id)` | 挂接或解除父级（保留局部变换，拦截自指与循环）；查询子级与计算世界矩阵 |
 | `destroyEntity(id)` / `clear()` | 删除叶节点实体（有直接子级时返回 `false`）或清空全部实体（保留 `Camera`、光照、显示设置、`environmentPath`、全局阴影、`iblEnabled` 与 `fxaaEnabled`） |
-| `restoreEntities(span<const Entity>)` | 校验并整批还原实体列表（专供编辑历史恢复） |
+| `captureEntities()` | 按创建顺序捕获实体快照，供编辑历史持有 |
+| `restoreEntities(span<const EntitySnapshot>)` | 按快照顺序整批还原实体，允许父级排在子级之后。校验失败抛出 `CONFIG` 并保留原场景 |
 | `camera()` / `setCamera(Camera)` | 访问或替换场景相机 |
 | `lighting()` / `setLighting(Render::Lighting)` | 访问或替换光照（校验失败抛 `CONFIG` 并保留原值） |
 | `display()` / `setDisplay(Render::DisplaySettings)` | 访问或替换显示管线设置（校验失败抛 `CONFIG` 并保留原值） |
