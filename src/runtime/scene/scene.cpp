@@ -6,7 +6,6 @@
 #include <algorithm>
 #include <cstdint>
 #include <glm/mat3x3.hpp>
-#include <limits>
 #include <unordered_map>
 #include <utility>
 
@@ -20,11 +19,19 @@ namespace Incubator::Scene
     {
         // 所有 Scene 共用一个计数器。Scene 操作遵循 Runtime 的主线程约定。
         uint64_t gNextEntityId = 1;
+        uint64_t gNextSnapshotOwner = 1;
 
         EntitySnapshot snapshotOf(const EntityView& entity)
         {
-            return {entity.id, entity.transform, entity.visible, entity.model, entity.name, entity.parent,
-                    {entity.materialOverrides.begin(), entity.materialOverrides.end()}};
+            EntitySnapshot result;
+            result.id = entity.id;
+            result.transform = entity.transform;
+            result.visible = entity.visible;
+            result.model = entity.model;
+            result.name = entity.name;
+            result.parent = entity.parent;
+            result.materialOverrides.assign(entity.materialOverrides.begin(), entity.materialOverrides.end());
+            return result;
         }
 
         std::optional<double> pickMesh(const Math::LineSegment& segment, const Model::PreparedPickMesh& mesh,
@@ -64,6 +71,8 @@ namespace Incubator::Scene
             return nearest;
         }
     }  // namespace
+
+    Scene::Scene() : snapshotOwner_(gNextSnapshotOwner++) {}
 
     void Scene::EntityStorage::append(EntitySnapshot entity)
     {
@@ -106,7 +115,12 @@ namespace Incubator::Scene
     {
         if (!validEntityName(name))
             throw Error::Exception(Error::Code::CONFIG, "Entity name must be UTF-8 without NUL");
-        return createFromValues({{}, std::move(transform), visible, std::move(model), std::move(name)});
+        EntitySnapshot entity;
+        entity.transform = std::move(transform);
+        entity.visible = visible;
+        entity.model = std::move(model);
+        entity.name = std::move(name);
+        return createFromValues(std::move(entity));
     }
 
     EntityId Scene::createFromValues(EntitySnapshot entity)
@@ -132,7 +146,11 @@ namespace Incubator::Scene
         std::vector<EntitySnapshot> snapshot;
         snapshot.reserve(entityCount());
         for (size_t i = 0; i < entityCount(); ++i)
-            snapshot.push_back(snapshotOf(entityAt(i)));
+        {
+            auto& entry = snapshot.emplace_back(snapshotOf(entityAt(i)));
+            entry.sourceScene_ = snapshotOwner_;
+            entry.capturedId_ = entry.id;
+        }
         return snapshot;
     }
 
@@ -140,12 +158,11 @@ namespace Incubator::Scene
     {
         std::unordered_map<uint64_t, size_t> idToIndex;
         idToIndex.reserve(entities.size());
-        uint64_t maxId = 0;
         for (size_t i = 0; i < entities.size(); ++i)
         {
             const auto& entity = entities[i];
-            if (!entity.id.valid())
-                throw Error::Exception(Error::Code::CONFIG, "Entity restore requires valid EntityId");
+            if (entity.sourceScene_ != snapshotOwner_ || entity.id != entity.capturedId_)
+                throw Error::Exception(Error::Code::CONFIG, "Entity restore requires original IDs from this scene");
             if (!validEntityName(entity.name))
                 throw Error::Exception(Error::Code::CONFIG, "Entity name must be UTF-8 without NUL");
             if (!idToIndex.emplace(entity.id.value(), i).second)
@@ -171,7 +188,6 @@ namespace Incubator::Scene
                     }
                 }
             }
-            maxId = std::max(maxId, entity.id.value());
         }
 
         // 在替换前校验整份快照的父级引用、自指与循环，允许父级位于子级之后。
@@ -208,10 +224,6 @@ namespace Incubator::Scene
         for (const auto& entity : entities)
             restored.append(entity);
         storage_ = std::move(restored);
-        if (gNextEntityId != 0 && maxId >= gNextEntityId)
-        {
-            gNextEntityId = (maxId == std::numeric_limits<uint64_t>::max()) ? 0 : (maxId + 1);
-        }
     }
 
     size_t Scene::entityCount() const

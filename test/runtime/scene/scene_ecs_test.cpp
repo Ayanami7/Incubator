@@ -57,6 +57,28 @@ namespace
         EXPECT_GT(scene.createEntity().value(), e.value());
     }
 
+    TEST(SceneEcsTest, RestoreRejectsForeignAndSubstitutedIdentitiesBeforeReplacingTheScene)
+    {
+        Scene source;
+        Scene target;
+        const auto foreign = source.createEntity();
+        const auto local = target.createEntity();
+        const auto incoming = source.captureEntities();
+        EXPECT_THROW(target.restoreEntities(incoming), Incubator::Error::Exception);
+        auto mixed = target.captureEntities();
+        mixed.push_back(incoming.front());
+        EXPECT_THROW(target.restoreEntities(mixed), Incubator::Error::Exception);
+        mixed.pop_back();
+        mixed.front().id = foreign;
+        EXPECT_THROW(target.restoreEntities(mixed), Incubator::Error::Exception);
+        ASSERT_EQ(target.entityCount(), 1u);
+        EXPECT_EQ(target.entityAt(0).id, local);
+        EXPECT_FALSE(target.lookup(foreign));
+        source.clear();
+        source.restoreEntities(incoming);
+        EXPECT_TRUE(source.lookup(foreign));
+    }
+
     TEST(SceneEcsTest, FailedRestorePreservesComponentsAndClearKeepsSceneSettings)
     {
         Scene scene;

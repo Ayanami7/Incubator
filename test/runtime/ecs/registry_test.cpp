@@ -152,6 +152,55 @@ namespace
         EXPECT_TRUE(remaining.expired());
     }
 
+    TEST(EcsRegistry, LifecycleCallbacksCannotInvalidateTheCurrentMutation)
+    {
+        struct Hook
+        {
+            Hook(Registry& owner, Entity id) : registry(&owner), entity(id)
+            {
+                EXPECT_FALSE(owner.destroy(id));
+                EXPECT_THROW(owner.emplace<int>(id, 7), std::logic_error);
+                owner.clear();
+            }
+            ~Hook() noexcept
+            {
+                EXPECT_FALSE(registry->remove<int>(entity));
+                EXPECT_FALSE(registry->destroy(entity));
+            }
+            Registry* registry;
+            Entity entity;
+        };
+        Registry registry;
+        const auto id = registry.create();
+        registry.emplace<Hook>(id, registry, id);
+        ASSERT_TRUE(registry.valid(id));
+        EXPECT_TRUE(registry.has<Hook>(id));
+        EXPECT_FALSE(registry.has<int>(id));
+        registry.emplace<int>(id, 42);
+        ASSERT_TRUE(registry.remove<Hook>(id));
+        EXPECT_EQ(registry.get<int>(id), 42);
+        ASSERT_TRUE(registry.destroy(id));
+        const auto reused = registry.create();
+        EXPECT_EQ(reused.index, id.index);
+        registry.emplace<Hook>(reused, registry, reused);
+        EXPECT_FALSE(registry.has<Hook>(id));
+        EXPECT_TRUE(registry.destroy(reused));
+    }
+
+    TEST(EcsRegistry, NestedConstructionFailureReleasesMutationGuard)
+    {
+        struct Nested
+        {
+            explicit Nested(Registry& registry) { registry.create(); }
+        };
+        Registry registry;
+        const auto id = registry.create();
+        EXPECT_THROW(registry.emplace<Nested>(id, registry), std::logic_error);
+        EXPECT_EQ(registry.size(), 1u);
+        EXPECT_FALSE(registry.has<Nested>(id));
+        EXPECT_EQ(registry.emplace<int>(id, 42), 42);
+    }
+
     TEST(EcsRegistry, MoveTransfersLiveEntitiesAndFreeSlotsTogether)
     {
         Registry source;

@@ -15,24 +15,31 @@ namespace Incubator::ECS
 {
     /// @brief 单线程实体与组件集合，每种组件类型拥有一个独立的紧密存储池。
     /// @note 句柄仅在所属 Registry 中解释。结构修改后需重新获取组件指针或引用。
+    /// 组件构造、移动、析构期间禁止对所属 Registry 再次修改结构。
     class Registry
     {
     public:
         Registry() = default;
+        ~Registry()
+        {
+            mutating_ = true;
+        }
         Registry(const Registry&) = delete;
         Registry& operator=(const Registry&) = delete;
 
         /// @brief 将实体及其组件一起移交，源 Registry 恢复为空。
         Registry(Registry&& other)
         {
+            Mutation guard(other);
             swap(other);
         }
 
         /// @brief 释放原有组件并接管源 Registry 的实体与存储。
         Registry& operator=(Registry&& other) noexcept
         {
-            if (this != &other)
+            if (this != &other && !mutating_ && !other.mutating_)
             {
+                Mutation guard(other);
                 clear();
                 swap(other);
             }
@@ -42,14 +49,16 @@ namespace Incubator::ECS
         /// @brief 创建尚未挂载任何组件的实体。
         Entity create()
         {
+            Mutation guard(*this);
             return entities_.create();
         }
 
         /// @brief 移除所有关联组件后回收槽位。无效或过期句柄返回 false。
         bool destroy(Entity entity) noexcept
         {
-            if (!valid(entity))
+            if (mutating_ || !valid(entity))
                 return false;
+            Mutation guard(*this);
             for (auto& [type, pool] : storages_)
                 pool->erase(entity);
             return entities_.destroy(entity);
@@ -70,6 +79,9 @@ namespace Incubator::ECS
         /// @brief 清空组件并使已发放的实体句柄失效，保留存储池供后续复用。
         void clear() noexcept
         {
+            if (mutating_)
+                return;
+            Mutation guard(*this);
             for (auto& [type, pool] : storages_)
                 pool->clear();
             entities_.clear();
@@ -77,10 +89,11 @@ namespace Incubator::ECS
 
         /// @brief 在实体上构造组件，首次使用该类型时创建存储池。
         /// @throws std::out_of_range 实体无效。
-        /// @throws std::logic_error 实体已有同类型组件。
+        /// @throws std::logic_error 实体已有同类型组件，或组件生命周期回调尝试嵌套修改。
         template<Detail::Component T, typename... Args>
         T& emplace(Entity entity, Args&&... args)
         {
+            Mutation guard(*this);
             if (!valid(entity))
                 throw std::out_of_range("Invalid ECS entity");
 
@@ -141,6 +154,9 @@ namespace Incubator::ECS
         template<Detail::Component T>
         bool remove(Entity entity) noexcept
         {
+            if (mutating_)
+                return false;
+            Mutation guard(*this);
             auto* pool = findStorage<T>();
             return pool && pool->erase(entity);
         }
@@ -163,6 +179,20 @@ namespace Incubator::ECS
         }
 
     private:
+        // 组件构造可能抛出异常，离开当前修改作用域时必须恢复可写状态。
+        struct Mutation
+        {
+            explicit Mutation(Registry& owner) : registry(owner)
+            {
+                if (registry.mutating_)
+                    throw std::logic_error("Nested ECS registry mutation");
+                registry.mutating_ = true;
+            }
+            ~Mutation() { registry.mutating_ = false; }
+            Registry& registry;
+        };
+
+        bool mutating_ = false;
         void swap(Registry& other) noexcept
         {
             std::swap(entities_, other.entities_);

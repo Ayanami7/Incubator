@@ -112,5 +112,11 @@ namespace Incubator::Scene
         std::string name;
         EntityId parent;
         std::vector<EntityMaterialOverride> materialOverrides;
+
+    private:
+        friend class Scene;
+        // 只给历史快照标记来源，允许编辑内容和重排，但不能替换身份。
+        uint64_t sourceScene_ = 0;
+        EntityId capturedId_;
     };
 }  // namespace Incubator::Scene
