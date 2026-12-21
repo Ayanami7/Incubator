@@ -18,9 +18,18 @@ namespace Incubator::ECS::Detail
                         std::is_nothrow_move_constructible_v<T> && std::is_nothrow_move_assignable_v<T> &&
                         std::is_nothrow_destructible_v<T>;
 
+    /// @brief Registry 销毁实体或清空时使用的跨类型清理接口。
+    class StorageBase
+    {
+    public:
+        virtual ~StorageBase() = default;
+        virtual bool erase(Entity entity) noexcept = 0;
+        virtual void clear() noexcept = 0;
+    };
+
     /// @brief 单一组件类型的紧密存储。实体存活性由 Registry 判断，结构改变后需重新获取借用。
     template<Component T>
-    class Storage
+    class Storage final : public StorageBase
     {
     public:
         /// @brief 为存活实体原位构造组件，成功后返回组件引用。
@@ -60,7 +69,7 @@ namespace Incubator::ECS::Detail
         }
 
         /// @brief 交换删除组件，未命中时返回 false。删除会改变紧密数组的顺序。
-        bool erase(Entity entity) noexcept
+        bool erase(Entity entity) noexcept override
         {
             const auto pos = indices_.indexOf(entity);
             if (pos == SparseSet::NONE)
@@ -73,7 +82,7 @@ namespace Incubator::ECS::Detail
         }
 
         /// @brief 释放所有组件及对应的实体映射。
-        void clear() noexcept
+        void clear() noexcept override
         {
             components_.clear();
             indices_.clear();

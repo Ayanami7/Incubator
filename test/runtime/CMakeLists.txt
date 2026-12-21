@@ -10,6 +10,7 @@ add_executable(runtime_core_cpu_test
     core/path_test.cpp
     core/utf8_test.cpp
     ecs/entity_test.cpp
+    ecs/registry_test.cpp
     ecs/storage_test.cpp
     platform/fileio_test.cpp
     platform/input_test.cpp
