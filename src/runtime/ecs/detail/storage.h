@@ -100,6 +100,12 @@ namespace Incubator::ECS::Detail
             return indices_.entities();
         }
 
+        /// @brief 只读借用紧密组件序列，不保证业务顺序。
+        std::span<const T> components() const noexcept
+        {
+            return components_;
+        }
+
     private:
         SparseSet indices_;
         std::vector<T> components_;

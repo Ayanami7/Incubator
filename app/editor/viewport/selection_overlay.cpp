@@ -145,13 +145,11 @@ namespace Incubator::Editor
             const auto entity = scene.entityAt(index);
             if (!entity.visible)
                 continue;
-            const auto world = scene.worldMatrix(entity.id);
-            if (!world)
-                continue;
-            const glm::vec3 position((*world)[3]);
+            const auto world = scene.worldMatrix(entity);
+            const glm::vec3 position(world[3]);
             std::optional<Math::Aabb> bounds = Math::Aabb{position, position};
             if (entity.model)
-                bounds = entity.model->bounds() ? entity.model->bounds()->transformed(*world) : std::nullopt;
+                bounds = entity.model->bounds() ? entity.model->bounds()->transformed(world) : std::nullopt;
             if (bounds && marqueeIntersectsAabb(*bounds, viewProjection, region, rect))
                 hits.push_back(entity.id);
         }
@@ -192,10 +190,7 @@ namespace Incubator::Editor
         const auto entity = scene.lookup(selected);
         if (!entity || !entity->visible || !entity->model || !entity->model->bounds())
             return {};
-        const auto world = scene.worldMatrix(selected);
-        if (!world)
-            return {};
-        const auto worldBounds = entity->model->bounds()->transformed(*world);
+        const auto worldBounds = entity->model->bounds()->transformed(scene.worldMatrix(*entity));
         if (!worldBounds)
             return {};
         return projectAabbOverlay(*worldBounds, scene.camera(), extent, region);

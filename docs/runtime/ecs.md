@@ -35,6 +35,7 @@ void example()
 | `emplace<T>(e, args...)` | 原位构造并返回引用。无效实体抛 `std::out_of_range`，重复添加抛 `std::logic_error` 并保留原值 |
 | `get<T>(e)`、`tryGet<T>(e)` | 返回引用或指针，const Registry 只允许读取。实体无效或组件缺失时分别抛 `std::out_of_range` 或返回 nullptr |
 | `has<T>(e)`、`remove<T>(e)` | 判断存在或移除组件。无效实体或缺失组件均返回 false |
+| `components<T>()` | 借用单类组件的只读连续序列，缺少组件池时为空。适合只检查组件值且需要提前结束的查询，结构修改后须重新获取 |
 
 组件构造、移动和析构期间禁止再次修改所属 Registry 的结构。嵌套的创建、添加组件和移动构造抛出 `std::logic_error`，销毁实体和移除组件返回 false，清空和移动赋值不执行。独立 Registry 不受影响。
 

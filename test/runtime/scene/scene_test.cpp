@@ -529,11 +529,13 @@ namespace
         const auto expectedLeaf = rootTx.matrix() * midTx.matrix() * leafTx.matrix();
         ASSERT_TRUE(scene.worldMatrix(leaf).has_value());
         expectMatNear(*scene.worldMatrix(leaf), expectedLeaf);
+        expectMatNear(scene.worldMatrix(*scene.lookup(leaf)), expectedLeaf);
 
         // 修改父级影响后代；修改子级局部值不改变父级。
         const Transform movedRoot({-3.0f, 1.0f, 2.0f}, rootTx.rotation(), rootTx.scale());
         ASSERT_TRUE(scene.setTransform(root, movedRoot));
         expectMatNear(*scene.worldMatrix(leaf), movedRoot.matrix() * midTx.matrix() * leafTx.matrix());
+        expectMatNear(scene.worldMatrix(scene.entityAt(2)), *scene.worldMatrix(leaf));
         const Transform movedLeaf({9.0f, 8.0f, 7.0f});
         ASSERT_TRUE(scene.setTransform(leaf, movedLeaf));
         expectMatNear(*scene.worldMatrix(root), movedRoot.matrix());

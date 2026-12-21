@@ -377,27 +377,33 @@ namespace Incubator::Scene
     {
         if (!id.valid())
             return false;
-        bool found = false;
-        storage_.registry.view<Detail::EntityMetadata>().each([&](ECS::Entity, const Detail::EntityMetadata& child) {
-            found |= child.parent == id;
-        });
-        return found;
+        const auto metadata = storage_.registry.components<Detail::EntityMetadata>();
+        return std::ranges::find(metadata, id, &Detail::EntityMetadata::parent) != metadata.end();
     }
 
     std::optional<glm::mat4> Scene::worldMatrix(EntityId id) const
     {
-        const auto entity = lookup(id);
-        if (!entity)
+        const auto handle = storage_.handle(id);
+        if (handle == ECS::Entity{})
             return std::nullopt;
-        glm::mat4 result = entity->transform.matrix();
-        EntityId cursor = entity->parent;
-        for (size_t steps = 0; cursor.valid() && steps < entityCount(); ++steps)
+        return composeWorld(storage_.registry.get<Transform>(handle),
+                            storage_.registry.get<Detail::EntityMetadata>(handle).parent);
+    }
+
+    glm::mat4 Scene::worldMatrix(const EntityView& entity) const
+    {
+        return composeWorld(entity.transform, entity.parent);
+    }
+
+    glm::mat4 Scene::composeWorld(const Transform& local, EntityId parent) const
+    {
+        glm::mat4 result = local.matrix();
+        // 设置父级和恢复快照时已验证父链存在且无环。
+        while (parent.valid())
         {
-            const auto parent = lookup(cursor);
-            if (!parent)
-                break;
-            result = parent->transform.matrix() * result;
-            cursor = parent->parent;
+            const auto handle = storage_.handle(parent);
+            result = storage_.registry.get<Transform>(handle).matrix() * result;
+            parent = storage_.registry.get<Detail::EntityMetadata>(handle).parent;
         }
         return result;
     }
@@ -428,10 +434,8 @@ namespace Incubator::Scene
             const auto entity = entityAt(index);
             if (!entity.visible || !entity.model || !entity.model->bounds())
                 continue;
-            const auto world = worldMatrix(entity.id);
-            if (!world)
-                continue;
-            const auto bounds = entity.model->bounds()->transformed(*world);
+            const auto world = worldMatrix(entity);
+            const auto bounds = entity.model->bounds()->transformed(world);
             if (!bounds)
                 continue;
             const auto entry = Math::intersectSegment(segment, *bounds);
@@ -445,7 +449,7 @@ namespace Incubator::Scene
                 hit = entry;
             for (const auto& mesh : meshes)
             {
-                if (const auto meshHit = pickMesh(segment, mesh, *world, bestParameter))
+                if (const auto meshHit = pickMesh(segment, mesh, world, bestParameter))
                 {
                     bestParameter = *meshHit;
                     hit = meshHit;

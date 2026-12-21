@@ -70,6 +70,7 @@ for (size_t i = 0; i < scene.entityCount(); ++i)
 | `setMaterialOverride` / `clearMaterialOverride` / `clearMaterialOverrides` | 为 PBR 模型的指定源材质槽设置或移除 `MaterialOverride`（非 PBR 或无效槽位抛 `CONFIG`） |
 | `setReloadedModel(id, model, overrides)` | 模型热重载后原地原子替换实体的模型与已预编译的材质覆盖 |
 | `setParent(id, parent)` / `hasChildren(id)` / `worldMatrix(id)` | 挂接或解除父级（保留局部变换，拦截自指与循环）；查询子级与计算世界矩阵 |
+| `worldMatrix(view)` | 传入本场景当前有效的 `EntityView`，复用已读取的局部变换与父级，直接返回世界矩阵。只有 ID 时使用 `worldMatrix(id)`，实体缺失时返回 `std::nullopt` |
 | `destroyEntity(id)` / `clear()` | 删除叶节点实体（有直接子级时返回 `false`）或清空全部实体（保留 `Camera`、光照、显示设置、`environmentPath`、全局阴影、`iblEnabled` 与 `fxaaEnabled`） |
 | `captureEntities()` | 按创建顺序捕获实体快照，供编辑历史持有 |
 | `restoreEntities(span<const EntitySnapshot>)` | 按快照顺序整批还原实体，允许父级排在子级之后。校验失败抛出 `CONFIG` 并保留原场景 |

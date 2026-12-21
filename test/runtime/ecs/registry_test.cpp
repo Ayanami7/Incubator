@@ -49,6 +49,24 @@ namespace
         EXPECT_EQ(registry.get<int>(live), 42);
     }
 
+    TEST(EcsRegistry, ReadOnlyComponentsFollowRemovalAndClear)
+    {
+        Registry registry;
+        const auto& read = registry;
+        static_assert(std::is_same_v<decltype(registry.components<int>()), std::span<const int>>);
+        EXPECT_TRUE(read.components<int>().empty());
+        const auto first = registry.create();
+        const auto second = registry.create();
+        registry.emplace<int>(first, 12);
+        registry.emplace<int>(second, 34);
+        EXPECT_EQ(read.components<int>().size(), 2u);
+        ASSERT_TRUE(registry.destroy(first));
+        ASSERT_EQ(read.components<int>().size(), 1u);
+        EXPECT_EQ(&read.components<int>().front(), &read.get<int>(second));
+        registry.clear();
+        EXPECT_TRUE(read.components<int>().empty());
+    }
+
     TEST(EcsRegistry, ComponentsAreIndependentByTypeAndEntity)
     {
         Registry registry;

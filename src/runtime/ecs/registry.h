@@ -2,6 +2,7 @@
 
 #include <cstddef>
 #include <memory>
+#include <span>
 #include <stdexcept>
 #include <typeindex>
 #include <unordered_map>
@@ -159,6 +160,14 @@ namespace Incubator::ECS
             Mutation guard(*this);
             auto* pool = findStorage<T>();
             return pool && pool->erase(entity);
+        }
+
+        /// @brief 只读遍历单种组件，缺少组件池时返回空序列。结构修改后须重新获取。
+        template<Detail::Component T>
+        std::span<const T> components() const noexcept
+        {
+            const auto* pool = findStorage<T>();
+            return pool ? pool->components() : std::span<const T>{};
         }
 
         /// @brief 借用同时持有全部指定组件的实体及其可写组件，缺少任一池时结果为空。

@@ -45,10 +45,8 @@ namespace Incubator::Editor
             const auto entity = scene.lookup(id);
             if (!entity)
                 return std::nullopt;
-            const auto worldMat = scene.worldMatrix(id);
-            if (!worldMat)
-                return std::nullopt;
-            const glm::vec3 worldPos((*worldMat)[3]);
+            const auto worldMat = scene.worldMatrix(*entity);
+            const glm::vec3 worldPos(worldMat[3]);
             if (!isFiniteVec3(worldPos))
                 return std::nullopt;
 
@@ -58,7 +56,7 @@ namespace Incubator::Editor
                                                               : (entity->model ? entity->model->bounds() : std::nullopt);
             if (localBounds)
             {
-                const auto transformed = localBounds->transformed(*worldMat);
+                const auto transformed = localBounds->transformed(worldMat);
                 if (!transformed || !isFiniteVec3(transformed->min) || !isFiniteVec3(transformed->max))
                     return std::nullopt;
                 aabb = *transformed;
@@ -73,7 +71,7 @@ namespace Incubator::Editor
                 return std::nullopt;
 
             glm::vec3 localDelta = deltaWorld;
-            if (entity.parent.valid() && scene.lookup(entity.parent).has_value())
+            if (entity.parent.valid())
             {
                 const auto parentWorld = scene.worldMatrix(entity.parent);
                 if (!parentWorld)
