@@ -27,6 +27,7 @@ set(CORE_SOURCES
 set(ECS_HEADERS
     ecs/entity.h
     ecs/registry.h
+    ecs/view.h
     ecs/detail/entity_pool.h
     ecs/detail/sparse_set.h
     ecs/detail/storage.h

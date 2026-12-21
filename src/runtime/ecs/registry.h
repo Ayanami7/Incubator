@@ -9,6 +9,7 @@
 
 #include "runtime/ecs/detail/entity_pool.h"
 #include "runtime/ecs/detail/storage.h"
+#include "runtime/ecs/view.h"
 
 namespace Incubator::ECS
 {
@@ -142,6 +143,23 @@ namespace Incubator::ECS
         {
             auto* pool = findStorage<T>();
             return pool && pool->erase(entity);
+        }
+
+        /// @brief 借用同时持有全部指定组件的实体及其可写组件，缺少任一池时结果为空。
+        /// @note 结构修改后须重新查询，遍历期间只允许改写组件值。
+        template<typename... Ts>
+            requires Detail::ViewComponents<Ts...>
+        View<false, Ts...> view() noexcept
+        {
+            return View<false, Ts...>(findStorage<Ts>()...);
+        }
+
+        /// @brief 只读借用指定组件的交集，结构修改后须重新查询。
+        template<typename... Ts>
+            requires Detail::ViewComponents<Ts...>
+        View<true, Ts...> view() const noexcept
+        {
+            return View<true, Ts...>(findStorage<Ts>()...);
         }
 
     private:

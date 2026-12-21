@@ -12,6 +12,7 @@ add_executable(runtime_core_cpu_test
     ecs/entity_test.cpp
     ecs/registry_test.cpp
     ecs/storage_test.cpp
+    ecs/view_test.cpp
     platform/fileio_test.cpp
     platform/input_test.cpp
     platform/input_state_test.cpp

@@ -92,6 +92,13 @@ cmake --build --preset debug --target Incubator demo
 
 ## 测试目标（`test/` 下）
 
+`src/runtime/ecs/` 是 C++20 纯头文件模块，通过 `ECS_HEADERS` 登记到 `IncubatorRuntime`。模块仅依赖标准库。实体、组件、Registry 和 View 测试位于 `test/runtime/ecs/`，共用 `runtime_core_cpu_test`。在配置好的 Debug 环境中运行 ECS 专项测试：
+
+```powershell
+cmake --build --preset debug --target runtime_core_cpu_test
+ctest --preset debug --parallel 1 -R "^Ecs"
+```
+
 `test/` 按被测层级与运行依赖划分测试可执行目标：GoogleTest 目标通过 `gtest_discover_tests()` 逐用例注册到 CTest，另有独立的跨进程重启验证程序。共享截图、GPU 回读与程序化几何辅助代码位于 `test/support/`，精确夹具位于 `test/runtime/fixtures/`。
 
 | 目标 | 所属目录 / IDE 分组 | 链接库 | CTest 工作目录 | CTest 属性与标签 | 覆盖范围 |
