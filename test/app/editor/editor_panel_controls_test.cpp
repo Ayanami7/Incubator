@@ -36,12 +36,12 @@ namespace Incubator::Test
                              queued = true;
                              return;
                          }
-                         EXPECT_EQ(app.scene().find(entity)->transform.position(), glm::vec3(0.0f, 3.0f, 4.0f));
+                         EXPECT_EQ(app.scene().lookup(entity)->transform.position(), glm::vec3(0.0f, 3.0f, 4.0f));
                          EXPECT_TRUE(editor.controller().undo(app));
-                         EXPECT_EQ(app.scene().find(entity)->transform.position(), glm::vec3(2.0f, 3.0f, 4.0f));
+                         EXPECT_EQ(app.scene().lookup(entity)->transform.position(), glm::vec3(2.0f, 3.0f, 4.0f));
                          EXPECT_FALSE(editor.controller().canUndo());
                          EXPECT_TRUE(editor.controller().redo(app));
-                         EXPECT_EQ(app.scene().find(entity)->transform.position(), glm::vec3(0.0f, 3.0f, 4.0f));
+                         EXPECT_EQ(app.scene().lookup(entity)->transform.position(), glm::vec3(0.0f, 3.0f, 4.0f));
                          verified = true;
                          app.requestExit();
                      },
@@ -106,12 +106,12 @@ namespace Incubator::Test
                                  break;
                              case 7:
                                  EXPECT_EQ(editor.controller().selected(), child);
-                                 EXPECT_FALSE(app.scene().find(parent)->visible);
+                                 EXPECT_FALSE(app.scene().lookup(parent)->visible);
                                  EXPECT_TRUE(editor.controller().undo(app));
-                                 EXPECT_TRUE(app.scene().find(parent)->visible);
-                                 EXPECT_EQ(app.scene().find(child)->name, "Needle renamed");
+                                 EXPECT_TRUE(app.scene().lookup(parent)->visible);
+                                 EXPECT_EQ(app.scene().lookup(child)->name, "Needle renamed");
                                  EXPECT_TRUE(editor.controller().undo(app));
-                                 EXPECT_EQ(app.scene().find(child)->name, "Needle");
+                                 EXPECT_EQ(app.scene().lookup(child)->name, "Needle");
                                  app.requestExit();
                                  break;
                          }
@@ -131,7 +131,7 @@ namespace Incubator::Test
         int step = 0;
         session.run({[&](auto& app) {
                          editor.initialize(app, "assets/scenes/mixed.json");
-                         editor.controller().select(app, app.scene().entities().front().id);
+                         editor.controller().select(app, app.scene().entityAt(0).id);
                          EXPECT_TRUE(editor.controller().operations().rename(app.scene(), app.clearColor(), "Modified"));
                      },
                      [&](auto& app, const auto&) {
@@ -160,7 +160,7 @@ namespace Incubator::Test
                          }
                          else
                          {
-                             EXPECT_TRUE(app.scene().entities().empty());
+                             EXPECT_TRUE(app.scene().entityCount() == 0);
                              EXPECT_TRUE(editor.controller().scenePath().empty());
                              EXPECT_FALSE(editor.controller().isDirty());
                              EXPECT_FALSE(editor.controller().canUndo());
@@ -185,9 +185,9 @@ namespace Incubator::Test
         bool verified = false;
         session.run({[&](auto& app) {
                          editor.initialize(app, "assets/scenes/mixed.json");
-                         ASSERT_GE(app.scene().entities().size(), 2u);
-                         a = app.scene().entities()[0].id;
-                         b = app.scene().entities()[1].id;
+                         ASSERT_GE(app.scene().entityCount(), 2u);
+                         a = app.scene().entityAt(0).id;
+                         b = app.scene().entityAt(1).id;
                      },
                      [&](auto& app, const auto&) {
                          if (++frame > 20)
@@ -203,15 +203,15 @@ namespace Incubator::Test
                              const std::array sel{a, b};
                              editor.controller().operations().selectMany(sel, a);
                              ASSERT_TRUE(editor.controller().resetSelectedTransform(app, true, false, false));
-                             EXPECT_EQ(app.scene().find(a)->transform.position(), glm::vec3(0.0f));
-                             EXPECT_EQ(app.scene().find(b)->transform.position(), glm::vec3(0.0f));
+                             EXPECT_EQ(app.scene().lookup(a)->transform.position(), glm::vec3(0.0f));
+                             EXPECT_EQ(app.scene().lookup(b)->transform.position(), glm::vec3(0.0f));
                              EXPECT_EQ(editor.controller().undoLabel(), "Reset position");
 
                              // 2. 多选批量切换 Shading 为 PBR 并验证单步 Undo。
                              ASSERT_TRUE(editor.controller().setSelectedShading(app, Render::ShadingMode::Pbr));
-                             EXPECT_EQ(app.scene().find(a)->model->source().options().shading,
+                             EXPECT_EQ(app.scene().lookup(a)->model->source().options().shading,
                                        Render::ShadingMode::Pbr);
-                             EXPECT_EQ(app.scene().find(b)->model->source().options().shading,
+                             EXPECT_EQ(app.scene().lookup(b)->model->source().options().shading,
                                        Render::ShadingMode::Pbr);
                              EXPECT_EQ(editor.controller().undoLabel(), "Set shading (PBR)");
 
@@ -234,8 +234,8 @@ namespace Incubator::Test
                              EXPECT_TRUE(entries[3].isCurrent);
 
                              ASSERT_TRUE(editor.controller().jumpToHistory(app, 1u));
-                             EXPECT_EQ(app.scene().find(a)->transform.position(), glm::vec3(0.0f));
-                             EXPECT_NE(app.scene().find(a)->model->source().options().shading,
+                             EXPECT_EQ(app.scene().lookup(a)->transform.position(), glm::vec3(0.0f));
+                             EXPECT_NE(app.scene().lookup(a)->model->source().options().shading,
                                        Render::ShadingMode::Pbr);
                              EXPECT_EQ(editor.controller().redoLabel(), "Set shading (PBR)");
 

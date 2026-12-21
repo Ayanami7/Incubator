@@ -14,8 +14,8 @@
 namespace
 {
     using Incubator::Scene::Camera;
-    using Incubator::Scene::Entity;
     using Incubator::Scene::EntityId;
+    using Incubator::Scene::EntitySnapshot;
     using Incubator::Scene::Scene;
     using Incubator::Scene::Transform;
 
@@ -58,29 +58,28 @@ namespace
         EXPECT_TRUE(scene.setName(second, "### 空格"));
         EXPECT_THROW(scene.setName(first, std::string("bad\0name", 8)), Incubator::Error::Exception);
         EXPECT_THROW(scene.setName(first, std::string("\xff", 1)), Incubator::Error::Exception);
-        EXPECT_EQ(scene.find(first)->name, "兔子 ##名称");
+        EXPECT_EQ(scene.lookup(first)->name, "兔子 ##名称");
         EXPECT_FALSE(scene.setName(EntityId{}, "ignored"));
         const auto captured = Incubator::Scene::captureScene(scene, {0, 0, 0, 1});
         auto restored = Incubator::Scene::rebuildScene(captured, {});
-        ASSERT_EQ(restored.scene->entities().size(), 2u);
-        EXPECT_EQ(restored.scene->entities()[0].name, "兔子 ##名称");
-        EXPECT_FALSE(restored.scene->entities()[0].visible);
-        EXPECT_EQ(restored.scene->entities()[1].name, "### 空格");
-        EXPECT_NE(restored.scene->entities()[0].id, first);
+        ASSERT_EQ(restored.scene->entityCount(), 2u);
+        EXPECT_EQ(restored.scene->entityAt(0).name, "兔子 ##名称");
+        EXPECT_FALSE(restored.scene->entityAt(0).visible);
+        EXPECT_EQ(restored.scene->entityAt(1).name, "### 空格");
+        EXPECT_NE(restored.scene->entityAt(0).id, first);
     }
 
     static_assert(!std::is_copy_constructible_v<Scene> && !std::is_copy_assignable_v<Scene>);
     static_assert(!std::is_move_constructible_v<Scene> && !std::is_move_assignable_v<Scene>);
-    static_assert(std::is_same_v<decltype(std::declval<Scene&>().find(EntityId{})), const Entity*>);
-    static_assert(std::is_same_v<decltype(std::declval<Scene&>().entities()), std::span<const Entity>>);
+    static_assert(std::is_same_v<decltype(std::declval<const Scene&>().captureEntities()), std::vector<EntitySnapshot>>);
     static_assert(std::is_same_v<decltype(std::declval<Scene&>().camera()), const Camera&>);
     static_assert(std::is_same_v<decltype(std::declval<Scene&>().lighting()), const Incubator::Render::Lighting&>);
 
     std::vector<EntityId> ids(const Scene& scene)
     {
         std::vector<EntityId> result;
-        for (const auto& entity : scene.entities())
-            result.push_back(entity.id);
+        for (size_t index = 0; index < scene.entityCount(); ++index)
+            result.push_back(scene.entityAt(index).id);
         return result;
     }
 
@@ -166,10 +165,10 @@ namespace
         old.setDisplay({Render::ToneMappingMode::Off, -2.5f});
         auto input = Incubator::Scene::captureScene(old, {0.2f, 0.3f, 0.4f, 0.5f});
         const auto rebuilt = Incubator::Scene::rebuildScene(input, {});
-        ASSERT_EQ(rebuilt.scene->entities().size(), 2u);
-        EXPECT_NE(rebuilt.scene->entities()[0].id, oldId);
-        EXPECT_FALSE(rebuilt.scene->entities()[0].visible);
-        EXPECT_EQ(rebuilt.scene->entities()[0].transform.matrix(), input.entities[0].transform.matrix());
+        ASSERT_EQ(rebuilt.scene->entityCount(), 2u);
+        EXPECT_NE(rebuilt.scene->entityAt(0).id, oldId);
+        EXPECT_FALSE(rebuilt.scene->entityAt(0).visible);
+        EXPECT_EQ(rebuilt.scene->entityAt(0).transform.matrix(), input.entities[0].transform.matrix());
         EXPECT_EQ(rebuilt.scene->camera().position(), input.camera.position());
         EXPECT_EQ(rebuilt.scene->camera().rotation(), input.camera.rotation());
         EXPECT_FLOAT_EQ(rebuilt.scene->camera().perspective().farPlane, 20);
@@ -192,19 +191,19 @@ namespace
         input.clearColor[0] = 0.2f;
         EXPECT_THROW(Incubator::Scene::rebuildScene(input, nullResolver), Error::Exception);
         EXPECT_EQ(calls, 1);
-        EXPECT_EQ(old.find(oldId)->transform.position(), glm::vec3(3, 4, 5));
-        EXPECT_FALSE(old.find(oldId)->visible);
+        EXPECT_EQ(old.lookup(oldId)->transform.position(), glm::vec3(3, 4, 5));
+        EXPECT_FALSE(old.lookup(oldId)->visible);
         EXPECT_THROW(Incubator::Scene::rebuildScene(input, {}), Error::Exception);
         const Incubator::Scene::SceneDescription empty;
-        EXPECT_TRUE(Incubator::Scene::rebuildScene(empty, {}).scene->entities().empty());
+        EXPECT_TRUE(Incubator::Scene::rebuildScene(empty, {}).scene->entityCount() == 0);
     }
 
     TEST(SceneEntityCpuTest, DefaultsAndLogicalEntitiesOwnIndependentValues)
     {
         Scene scene;
-        EXPECT_TRUE(scene.entities().empty());
+        EXPECT_TRUE(scene.entityCount() == 0);
         EXPECT_FALSE(EntityId{}.valid());
-        EXPECT_EQ(scene.find({}), nullptr);
+        EXPECT_FALSE(scene.lookup({}));
         EXPECT_EQ(scene.camera().matrices({800, 600}).view, glm::mat4(1));
         const auto first = scene.createEntity();
         Transform input({1, 2, 3}, {1, 0, 0, 1}, {2, -3, 0});
@@ -212,17 +211,17 @@ namespace
         ASSERT_TRUE(first.valid());
         ASSERT_TRUE(second.valid());
         EXPECT_NE(first, second);
-        ASSERT_NE(scene.find(first), nullptr);
-        ASSERT_NE(scene.find(second), nullptr);
-        EXPECT_EQ(scene.find(first)->id, first);
-        EXPECT_EQ(scene.find(first)->transform.matrix(), glm::mat4(1));
-        EXPECT_TRUE(scene.find(first)->visible);
-        EXPECT_EQ(scene.find(first)->model, nullptr);
-        EXPECT_EQ(scene.find(second)->transform.matrix(), input.matrix());
-        EXPECT_FALSE(scene.find(second)->visible);
-        EXPECT_EQ(scene.find(second)->model, nullptr);
+        ASSERT_TRUE(scene.lookup(first));
+        ASSERT_TRUE(scene.lookup(second));
+        EXPECT_EQ(scene.lookup(first)->id, first);
+        EXPECT_EQ(scene.lookup(first)->transform.matrix(), glm::mat4(1));
+        EXPECT_TRUE(scene.lookup(first)->visible);
+        EXPECT_EQ(scene.lookup(first)->model, nullptr);
+        EXPECT_EQ(scene.lookup(second)->transform.matrix(), input.matrix());
+        EXPECT_FALSE(scene.lookup(second)->visible);
+        EXPECT_EQ(scene.lookup(second)->model, nullptr);
         input.setPosition({9, 9, 9});
-        EXPECT_EQ(scene.find(second)->transform.position(), glm::vec3(1, 2, 3));
+        EXPECT_EQ(scene.lookup(second)->transform.position(), glm::vec3(1, 2, 3));
     }
 
     TEST(SceneEntityCpuTest, DuplicateCopiesValuesWithNewIdentityAndRejectsMissingSource)
@@ -235,18 +234,18 @@ namespace
         const auto duplicate = scene.duplicateEntity(source);
         ASSERT_TRUE(duplicate.valid());
         EXPECT_NE(duplicate, source);
-        ASSERT_NE(scene.find(source), nullptr);
-        ASSERT_NE(scene.find(duplicate), nullptr);
-        EXPECT_EQ(scene.find(source)->name, "同名 ##");
-        EXPECT_EQ(scene.find(duplicate)->name, scene.find(source)->name);
-        EXPECT_EQ(scene.find(duplicate)->transform.matrix(), transform.matrix());
-        EXPECT_FALSE(scene.find(duplicate)->visible);
-        EXPECT_FALSE(scene.find(duplicate)->model);
-        EXPECT_EQ(scene.find(other)->name, "同名 ##");
+        ASSERT_TRUE(scene.lookup(source));
+        ASSERT_TRUE(scene.lookup(duplicate));
+        EXPECT_EQ(scene.lookup(source)->name, "同名 ##");
+        EXPECT_EQ(scene.lookup(duplicate)->name, scene.lookup(source)->name);
+        EXPECT_EQ(scene.lookup(duplicate)->transform.matrix(), transform.matrix());
+        EXPECT_FALSE(scene.lookup(duplicate)->visible);
+        EXPECT_FALSE(scene.lookup(duplicate)->model);
+        EXPECT_EQ(scene.lookup(other)->name, "同名 ##");
         ASSERT_TRUE(scene.destroyEntity(source));
         EXPECT_FALSE(scene.duplicateEntity(source).valid());
-        EXPECT_EQ(scene.entities().size(), 2u);
-        EXPECT_NE(scene.find(duplicate), nullptr);
+        EXPECT_EQ(scene.entityCount(), 2u);
+        EXPECT_TRUE(scene.lookup(duplicate));
     }
 
     TEST(SceneEntityCpuTest, MutationsPreserveCreationOrderAndOtherEntityState)
@@ -260,16 +259,16 @@ namespace
         ASSERT_TRUE(scene.setVisible(second, false));
         ASSERT_TRUE(scene.setModel(second, {}));
         EXPECT_EQ(ids(scene), (std::vector{first, second, third}));
-        EXPECT_EQ(scene.find(second)->transform.matrix(), moved.matrix());
-        EXPECT_FALSE(scene.find(second)->visible);
+        EXPECT_EQ(scene.lookup(second)->transform.matrix(), moved.matrix());
+        EXPECT_FALSE(scene.lookup(second)->visible);
         for (const auto id : {first, third})
         {
-            EXPECT_EQ(scene.find(id)->transform.matrix(), glm::mat4(1));
-            EXPECT_TRUE(scene.find(id)->visible);
-            EXPECT_EQ(scene.find(id)->model, nullptr);
+            EXPECT_EQ(scene.lookup(id)->transform.matrix(), glm::mat4(1));
+            EXPECT_TRUE(scene.lookup(id)->visible);
+            EXPECT_EQ(scene.lookup(id)->model, nullptr);
         }
         ASSERT_TRUE(scene.setVisible(second, true));
-        EXPECT_TRUE(scene.find(second)->visible);
+        EXPECT_TRUE(scene.lookup(second)->visible);
     }
 
     TEST(SceneEntityCpuTest, DeletionClearAndContainerGrowthPreserveIdsWithoutReuse)
@@ -279,7 +278,7 @@ namespace
         const auto middle = scene.createEntity();
         const auto last = scene.createEntity();
         ASSERT_TRUE(scene.destroyEntity(middle));
-        EXPECT_EQ(scene.find(middle), nullptr);
+        EXPECT_FALSE(scene.lookup(middle));
         EXPECT_FALSE(scene.destroyEntity(middle));
         const auto added = scene.createEntity();
         EXPECT_NE(added, middle);
@@ -287,22 +286,22 @@ namespace
         // vector 扩容后按 ID 重新获取实体，不要保留先前借用的指针或视图。
         for (int count = 0; count < 32; ++count)
             scene.createEntity();
-        EXPECT_EQ(scene.find(first)->id, first);
-        EXPECT_EQ(scene.find(last)->id, last);
-        EXPECT_EQ(scene.find(added)->id, added);
+        EXPECT_EQ(scene.lookup(first)->id, first);
+        EXPECT_EQ(scene.lookup(last)->id, last);
+        EXPECT_EQ(scene.lookup(added)->id, added);
         const auto old = ids(scene);
         scene.clear();
-        EXPECT_TRUE(scene.entities().empty());
+        EXPECT_TRUE(scene.entityCount() == 0);
         const auto fresh = scene.createEntity();
         for (const auto id : old)
         {
-            EXPECT_EQ(scene.find(id), nullptr);
+            EXPECT_FALSE(scene.lookup(id));
             EXPECT_NE(fresh, id);
         }
         EXPECT_NE(fresh, middle);
         EXPECT_EQ(ids(scene), (std::vector{fresh}));
         ASSERT_TRUE(scene.destroyEntity(fresh));
-        EXPECT_TRUE(scene.entities().empty());
+        EXPECT_TRUE(scene.entityCount() == 0);
         scene.clear();
     }
 
@@ -318,22 +317,22 @@ namespace
         other.clear();
         const auto otherLive = other.createEntity();
         EXPECT_NE(live, otherLive);
-        EXPECT_EQ(other.find(live), nullptr);
+        EXPECT_FALSE(other.lookup(live));
         for (const auto id : {EntityId{}, foreign, deleted, cleared, otherLive})
         {
-            EXPECT_EQ(scene.find(id), nullptr);
+            EXPECT_FALSE(scene.lookup(id));
             EXPECT_FALSE(scene.setTransform(id, Transform({9, 9, 9})));
             EXPECT_FALSE(scene.setVisible(id, false));
             EXPECT_FALSE(scene.setModel(id, {}));
             EXPECT_FALSE(scene.destroyEntity(id));
             EXPECT_EQ(ids(scene), (std::vector{live}));
-            EXPECT_EQ(scene.find(live)->transform.matrix(), glm::mat4(1));
-            EXPECT_TRUE(scene.find(live)->visible);
-            EXPECT_EQ(scene.find(live)->model, nullptr);
+            EXPECT_EQ(scene.lookup(live)->transform.matrix(), glm::mat4(1));
+            EXPECT_TRUE(scene.lookup(live)->visible);
+            EXPECT_EQ(scene.lookup(live)->model, nullptr);
         }
         EXPECT_FALSE(other.setVisible(live, false));
         EXPECT_FALSE(other.destroyEntity(live));
-        EXPECT_TRUE(other.find(otherLive)->visible);
+        EXPECT_TRUE(other.lookup(otherLive)->visible);
     }
 
     TEST(SceneEntityCpuTest, SceneDestructionAndInterleavedCreationDoNotReuseIdentities)
@@ -351,7 +350,7 @@ namespace
         EXPECT_GT(id.value(), old.back().value());
         for (const auto previous : old)
         {
-            EXPECT_EQ(fresh.find(previous), nullptr);
+            EXPECT_FALSE(fresh.lookup(previous));
             EXPECT_FALSE(fresh.destroyEntity(previous));
         }
         EXPECT_EQ(ids(fresh), (std::vector{id}));
@@ -426,7 +425,7 @@ namespace
         }
         scene.createEntity();
         scene.clear();
-        EXPECT_TRUE(scene.entities().empty());
+        EXPECT_TRUE(scene.entityCount() == 0);
         EXPECT_EQ(scene.lighting(), expected);
         Scene fresh;
         EXPECT_EQ(fresh.lighting(), Lighting{});
@@ -442,8 +441,8 @@ namespace
         camera.setPosition({9, 9, 9});
         const auto old = scene.createEntity();
         scene.clear();
-        EXPECT_EQ(scene.find(old), nullptr);
-        EXPECT_TRUE(scene.entities().empty());
+        EXPECT_FALSE(scene.lookup(old));
+        EXPECT_TRUE(scene.entityCount() == 0);
         EXPECT_EQ(scene.camera().position(), glm::vec3(1, 2, 3));
         EXPECT_EQ(scene.camera().matrices({800, 600}).view, expected.view);
         EXPECT_EQ(scene.camera().matrices({800, 600}).projection, expected.projection);
@@ -458,18 +457,18 @@ namespace
         Scene scene;
         const auto first = scene.createEntity({}, Transform({1, 2, 3}), true, "实体一");
         const auto second = scene.createEntity({}, Transform({4, 5, 6}), false, "实体二");
-        const std::vector<Entity> snapshot(scene.entities().begin(), scene.entities().end());
+        const auto snapshot = scene.captureEntities();
 
         // 破坏性清空后还原：原始 ID、列表顺序和字段完整恢复。
         scene.clear();
-        EXPECT_TRUE(scene.entities().empty());
+        EXPECT_TRUE(scene.entityCount() == 0);
         scene.restoreEntities(snapshot);
-        ASSERT_EQ(scene.entities().size(), 2u);
-        EXPECT_EQ(scene.entities()[0].id, first);
-        EXPECT_EQ(scene.entities()[0].name, "实体一");
-        EXPECT_EQ(scene.entities()[0].transform.position(), glm::vec3(1, 2, 3));
-        EXPECT_EQ(scene.entities()[1].id, second);
-        EXPECT_FALSE(scene.entities()[1].visible);
+        ASSERT_EQ(scene.entityCount(), 2u);
+        EXPECT_EQ(scene.entityAt(0).id, first);
+        EXPECT_EQ(scene.entityAt(0).name, "实体一");
+        EXPECT_EQ(scene.entityAt(0).transform.position(), glm::vec3(1, 2, 3));
+        EXPECT_EQ(scene.entityAt(1).id, second);
+        EXPECT_FALSE(scene.entityAt(1).visible);
 
         // 还原后新建与复制实体 ID 严格大于已还原的最大 ID，绝不冲突。
         const auto created = scene.createEntity();
@@ -478,25 +477,25 @@ namespace
         EXPECT_GT(duplicated.value(), created.value());
 
         // 非法还原输入（无效 ID、重复 ID、非法名称）抛出 CONFIG 且不破坏既有实体。
-        const auto before = scene.entities().size();
-        std::vector<Entity> invalidId = snapshot;
+        const auto before = scene.entityCount();
+        auto invalidId = snapshot;
         invalidId[0].id = EntityId{};
         EXPECT_THROW(scene.restoreEntities(invalidId), Incubator::Error::Exception);
-        EXPECT_EQ(scene.entities().size(), before);
+        EXPECT_EQ(scene.entityCount(), before);
 
-        std::vector<Entity> duplicateId = snapshot;
+        auto duplicateId = snapshot;
         duplicateId[1].id = first;
         EXPECT_THROW(scene.restoreEntities(duplicateId), Incubator::Error::Exception);
-        EXPECT_EQ(scene.entities().size(), before);
+        EXPECT_EQ(scene.entityCount(), before);
 
-        std::vector<Entity> badName = snapshot;
+        auto badName = snapshot;
         badName[0].name = std::string("\xff", 1);
         EXPECT_THROW(scene.restoreEntities(badName), Incubator::Error::Exception);
-        EXPECT_EQ(scene.entities().size(), before);
+        EXPECT_EQ(scene.entityCount(), before);
 
         // 空列表还原等同于清空实体集合。
         scene.restoreEntities({});
-        EXPECT_TRUE(scene.entities().empty());
+        EXPECT_TRUE(scene.entityCount() == 0);
     }
 
     TEST(SceneEntityCpuTest, HierarchyWorldMatrixReparentDuplicateDeleteAndCycleGuards)
@@ -519,8 +518,8 @@ namespace
         EXPECT_TRUE(scene.hasChildren(root));
         EXPECT_TRUE(scene.hasChildren(mid));
         EXPECT_FALSE(scene.hasChildren(leaf));
-        EXPECT_EQ(scene.find(mid)->transform.matrix(), midTx.matrix());
-        EXPECT_EQ(scene.find(leaf)->transform.matrix(), leafTx.matrix());
+        EXPECT_EQ(scene.lookup(mid)->transform.matrix(), midTx.matrix());
+        EXPECT_EQ(scene.lookup(leaf)->transform.matrix(), leafTx.matrix());
 
         const auto expectMatNear = [](const glm::mat4& a, const glm::mat4& b) {
             for (int c = 0; c < 4; ++c)
@@ -530,11 +529,13 @@ namespace
         const auto expectedLeaf = rootTx.matrix() * midTx.matrix() * leafTx.matrix();
         ASSERT_TRUE(scene.worldMatrix(leaf).has_value());
         expectMatNear(*scene.worldMatrix(leaf), expectedLeaf);
+        expectMatNear(scene.worldMatrix(*scene.lookup(leaf)), expectedLeaf);
 
         // 修改父级影响后代；修改子级局部值不改变父级。
         const Transform movedRoot({-3.0f, 1.0f, 2.0f}, rootTx.rotation(), rootTx.scale());
         ASSERT_TRUE(scene.setTransform(root, movedRoot));
         expectMatNear(*scene.worldMatrix(leaf), movedRoot.matrix() * midTx.matrix() * leafTx.matrix());
+        expectMatNear(scene.worldMatrix(scene.entityAt(2)), *scene.worldMatrix(leaf));
         const Transform movedLeaf({9.0f, 8.0f, 7.0f});
         ASSERT_TRUE(scene.setTransform(leaf, movedLeaf));
         expectMatNear(*scene.worldMatrix(root), movedRoot.matrix());
@@ -547,14 +548,14 @@ namespace
         EXPECT_FALSE(scene.setParent(root, mid));
         EXPECT_FALSE(scene.setParent(root, leaf));
         EXPECT_FALSE(scene.setParent(EntityId{}, root));
-        EXPECT_EQ(scene.find(root)->parent, EntityId{});
-        EXPECT_EQ(scene.find(mid)->parent, root);
-        EXPECT_EQ(scene.find(leaf)->parent, mid);
+        EXPECT_EQ(scene.lookup(root)->parent, EntityId{});
+        EXPECT_EQ(scene.lookup(mid)->parent, root);
+        EXPECT_EQ(scene.lookup(leaf)->parent, mid);
 
         // 复制保留同一父级但不连带子树；有子级不可单独删除。
         const auto midCopy = scene.duplicateEntity(mid);
         ASSERT_TRUE(midCopy.valid());
-        EXPECT_EQ(scene.find(midCopy)->parent, root);
+        EXPECT_EQ(scene.lookup(midCopy)->parent, root);
         EXPECT_FALSE(scene.hasChildren(midCopy));
         EXPECT_FALSE(scene.destroyEntity(root));
         EXPECT_FALSE(scene.destroyEntity(mid));
@@ -562,15 +563,15 @@ namespace
 
         // 解除挂接保留局部值。
         ASSERT_TRUE(scene.setParent(leaf, EntityId{}));
-        EXPECT_EQ(scene.find(leaf)->parent, EntityId{});
-        EXPECT_EQ(scene.find(leaf)->transform.matrix(), movedLeaf.matrix());
+        EXPECT_EQ(scene.lookup(leaf)->parent, EntityId{});
+        EXPECT_EQ(scene.lookup(leaf)->transform.matrix(), movedLeaf.matrix());
         expectMatNear(*scene.worldMatrix(leaf), movedLeaf.matrix());
         EXPECT_FALSE(scene.hasChildren(mid));
         EXPECT_TRUE(scene.destroyEntity(mid));
         EXPECT_TRUE(scene.destroyEntity(root));
 
         scene.clear();
-        EXPECT_TRUE(scene.entities().empty());
+        EXPECT_TRUE(scene.entityCount() == 0);
         EXPECT_FALSE(scene.worldMatrix(leaf).has_value());
     }
 
@@ -581,34 +582,45 @@ namespace
         const auto parent = scene.createEntity({}, Transform({0, 2, 0}), true, "Parent");
         ASSERT_TRUE(scene.setParent(child, parent));
 
-        const std::vector<Entity> snapshot(scene.entities().begin(), scene.entities().end());
-        scene.clear();
+        const auto snapshot = scene.captureEntities();
+        ASSERT_TRUE(scene.setName(child, "Changed"));
+        ASSERT_TRUE(scene.setVisible(child, false));
+        ASSERT_TRUE(scene.setTransform(child, Transform({7, 8, 9})));
+        ASSERT_TRUE(scene.setParent(child, {}));
+        ASSERT_TRUE(scene.destroyEntity(parent));
+        ASSERT_TRUE(scene.destroyEntity(child));
+        ASSERT_EQ(snapshot.size(), 2u);
+        EXPECT_EQ(snapshot[0].name, "Child");
+        EXPECT_TRUE(snapshot[0].visible);
+        EXPECT_EQ(snapshot[0].transform.position(), glm::vec3(1, 0, 0));
+        EXPECT_EQ(snapshot[0].parent, parent);
         scene.restoreEntities(snapshot);
-        ASSERT_EQ(scene.entities().size(), 2u);
-        EXPECT_EQ(scene.entities()[0].id, child);
-        EXPECT_EQ(scene.entities()[0].parent, parent);
-        EXPECT_EQ(scene.entities()[1].id, parent);
-        EXPECT_EQ(scene.entities()[1].parent, EntityId{});
+        ASSERT_EQ(scene.entityCount(), 2u);
+        EXPECT_EQ(scene.entityAt(0).id, child);
+        EXPECT_EQ(scene.entityAt(0).parent, parent);
+        EXPECT_EQ(scene.entityAt(1).id, parent);
+        EXPECT_EQ(scene.entityAt(1).parent, EntityId{});
 
         // 缺失父级、自指、循环均抛出异常且保持原有实体列表。
         {
             auto missingParent = snapshot;
             const auto extra = scene.createEntity();
+            EXPECT_GT(extra.value(), parent.value());
             missingParent[0].parent = extra;
             EXPECT_THROW(scene.restoreEntities(missingParent), Incubator::Error::Exception);
-            EXPECT_EQ(scene.entities().size(), 3u);
+            EXPECT_EQ(scene.entityCount(), 3u);
         }
         {
             auto selfParent = snapshot;
             selfParent[1].parent = parent;
             EXPECT_THROW(scene.restoreEntities(selfParent), Incubator::Error::Exception);
-            EXPECT_EQ(scene.entities().size(), 3u);
+            EXPECT_EQ(scene.entityCount(), 3u);
         }
         {
             auto cycle = snapshot;
             cycle[1].parent = child;
             EXPECT_THROW(scene.restoreEntities(cycle), Incubator::Error::Exception);
-            EXPECT_EQ(scene.entities().size(), 3u);
+            EXPECT_EQ(scene.entityCount(), 3u);
         }
     }
 
@@ -630,45 +642,45 @@ namespace
         EXPECT_TRUE(scene.destroyEntity(created[3]));
         EXPECT_TRUE(scene.destroyEntity(created[6]));
         EXPECT_EQ(ids(scene), (std::vector{created[1], created[2], created[4], created[5], created[7]}));
-        EXPECT_EQ(scene.find(created[0]), nullptr);
-        EXPECT_EQ(scene.find(created[3]), nullptr);
-        EXPECT_EQ(scene.find(created[6]), nullptr);
+        EXPECT_FALSE(scene.lookup(created[0]));
+        EXPECT_FALSE(scene.lookup(created[3]));
+        EXPECT_FALSE(scene.lookup(created[6]));
         for (const auto id : {created[1], created[2], created[4], created[5], created[7]})
         {
-            const auto* entity = scene.find(id);
-            ASSERT_NE(entity, nullptr);
+            const auto entity = scene.lookup(id);
+            ASSERT_TRUE(entity);
             EXPECT_EQ(entity->id, id);
         }
 
         // 在被删除移位后重新挂接并验证世界矩阵及失败回滚后的索引稳定性。
         ASSERT_TRUE(scene.setParent(created[5], created[2]));
         ASSERT_TRUE(scene.setName(created[7], "UpdatedLeaf"));
-        EXPECT_EQ(scene.find(created[7])->name, "UpdatedLeaf");
+        EXPECT_EQ(scene.lookup(created[7])->name, "UpdatedLeaf");
         ASSERT_TRUE(scene.worldMatrix(created[7]).has_value());
         EXPECT_FLOAT_EQ((*scene.worldMatrix(created[7]))[3][0], 1.0f + 4.0f + 7.0f);
         EXPECT_FLOAT_EQ((*scene.worldMatrix(created[5]))[3][0], 2.0f + 5.0f);
 
-        const std::vector<Entity> snapshot(scene.entities().begin(), scene.entities().end());
+        const auto snapshot = scene.captureEntities();
         auto broken = snapshot;
         broken[0].id = EntityId{};
         EXPECT_THROW(scene.restoreEntities(broken), Incubator::Error::Exception);
         // 失败恢复后原索引和查找仍完整有效，删除后继新增也持续对齐。
-        EXPECT_EQ(scene.find(created[7])->name, "UpdatedLeaf");
+        EXPECT_EQ(scene.lookup(created[7])->name, "UpdatedLeaf");
         EXPECT_TRUE(scene.destroyEntity(created[5]));
         EXPECT_FALSE(scene.destroyEntity(created[4]));
         const auto tail = scene.createEntity({}, Transform({10.0f, 0.0f, 0.0f}), true, "Tail");
-        ASSERT_NE(scene.find(tail), nullptr);
-        EXPECT_EQ(scene.entities().back().id, tail);
+        ASSERT_TRUE(scene.lookup(tail));
+        EXPECT_EQ(scene.entityAt(scene.entityCount() - 1).id, tail);
 
         scene.restoreEntities(snapshot);
-        EXPECT_EQ(scene.find(tail), nullptr);
+        EXPECT_FALSE(scene.lookup(tail));
         EXPECT_EQ(ids(scene), (std::vector{created[1], created[2], created[4], created[5], created[7]}));
         EXPECT_FLOAT_EQ((*scene.worldMatrix(created[5]))[3][0], 2.0f + 5.0f);
 
         scene.clear();
-        EXPECT_TRUE(scene.entities().empty());
+        EXPECT_TRUE(scene.entityCount() == 0);
         for (const auto id : created)
-            EXPECT_EQ(scene.find(id), nullptr);
+            EXPECT_FALSE(scene.lookup(id));
     }
 
     TEST(SceneTest, RenderSettingsValidationPreservesPreviousValuesAndSurvivesClear)

@@ -1085,7 +1085,7 @@ namespace Incubator::Editor
     bool EditorController::renameEntity(Scene::Scene& scene, const std::array<float, 4>& clearColor, Scene::EntityId id,
                                         std::string name)
     {
-        const auto* entity = scene.find(id);
+        const auto entity = scene.lookup(id);
         if (!entity || entity->name == name)
             return false;
         auto mutableColor = clearColor;
@@ -1094,7 +1094,7 @@ namespace Incubator::Editor
         const auto previousSelection = operations_.selected();
         operations_.select(id);
         const bool renamed = operations_.rename(scene, clearColor, std::move(name));
-        if (!renamed && previousSelection.valid() && scene.find(previousSelection))
+        if (!renamed && previousSelection.valid() && scene.lookup(previousSelection))
             operations_.select(previousSelection);
         return renamed;
     }
@@ -1134,23 +1134,23 @@ namespace Incubator::Editor
     {
         if (!childId.valid())
             return false;
-        const auto* child = scene.find(childId);
+        const auto child = scene.lookup(childId);
         if (!child)
             return false;
         if (!newParentId.valid())
             return child->parent.valid();
         if (childId == newParentId || child->parent == newParentId)
             return false;
-        if (!scene.find(newParentId))
+        if (!scene.lookup(newParentId))
             return false;
 
         Scene::EntityId cursor = newParentId;
-        const size_t maxDepth = scene.entities().size() + 1;
+        const size_t maxDepth = scene.entityCount() + 1;
         for (size_t step = 0; cursor.valid() && step < maxDepth; ++step)
         {
             if (cursor == childId)
                 return false;
-            const auto* node = scene.find(cursor);
+            const auto node = scene.lookup(cursor);
             cursor = node ? node->parent : Scene::EntityId{};
         }
         return true;

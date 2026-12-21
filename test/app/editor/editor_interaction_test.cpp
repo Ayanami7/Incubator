@@ -43,9 +43,9 @@ f 1 4 5 6
                 app.scene().setCamera(Scene::Camera({0, 0, 6}));
                 ASSERT_TRUE(controller.save(app, "picking-session.json"));
                 ASSERT_TRUE(controller.load(app, "picking-session.json"));
-                ASSERT_EQ(app.scene().entities().size(), entities.size());
+                ASSERT_EQ(app.scene().entityCount(), entities.size());
                 for (size_t i = 0; i < entities.size(); ++i)
-                    entities[i] = app.scene().entities()[i].id;
+                    entities[i] = app.scene().entityAt(i).id;
                 controller.select(app, {});
                 controller.setSnapSettings({true, 0.25f});
                 ASSERT_TRUE(controller.browseDirectory("models/picking"));
@@ -160,8 +160,8 @@ f 1 4 5 6
                         send(dragEnd, false, true, false);
                         for (size_t i = 0; i < entities.size(); ++i)
                         {
-                            const auto* entity = app.scene().find(entities[i]);
-                            ASSERT_NE(entity, nullptr);
+                            const auto entity = app.scene().lookup(entities[i]);
+                            ASSERT_TRUE(entity);
                             moved[i] = entity->transform.position();
                             EXPECT_EQ(moved[i], origins[i] + glm::vec3(0.5f, 0, 0));
                         }
@@ -172,19 +172,19 @@ f 1 4 5 6
                         EXPECT_FALSE(controller.canUndo());
                         checkSelection();
                         for (size_t i = 0; i < entities.size(); ++i)
-                            EXPECT_EQ(app.scene().find(entities[i])->transform.position(), origins[i]);
+                            EXPECT_EQ(app.scene().lookup(entities[i])->transform.position(), origins[i]);
                         ASSERT_TRUE(controller.redo(app));
                         checkSelection();
                         for (size_t i = 0; i < entities.size(); ++i)
-                            EXPECT_EQ(app.scene().find(entities[i])->transform.position(), moved[i]);
+                            EXPECT_EQ(app.scene().lookup(entities[i])->transform.position(), moved[i]);
                         break;
                     case 7:
                         controller.deleteSelected(app);
-                        EXPECT_TRUE(app.scene().entities().empty());
+                        EXPECT_TRUE(app.scene().entityCount() == 0);
                         ASSERT_TRUE(controller.undo(app));
                         checkSelection();
                         ASSERT_TRUE(controller.redo(app));
-                        EXPECT_TRUE(app.scene().entities().empty());
+                        EXPECT_TRUE(app.scene().entityCount() == 0);
                         break;
                 }
                 ++step;
@@ -209,8 +209,8 @@ f 1 4 5 6
         session.run({[&](auto& app) {
                          editor.initialize(app, "assets/scenes/mixed.json");
                          EditorTest::setSharedEditorScene(app, editor, false);
-                         first = app.scene().entities()[0].id;
-                         second = app.scene().entities()[1].id;
+                         first = app.scene().entityAt(0).id;
+                         second = app.scene().entityAt(1).id;
                          editor.controller().select({});
                          enableGlfwCallbacks(static_cast<GLFWwindow*>(app.window().getNativeHandle()));
                      },
@@ -405,8 +405,8 @@ f 1 4 5 6
                  editor->debugOptions().showSelectionBounds = false;
                  editor->debugOptions().showSelectionOutline = false;
                  EXPECT_TRUE(app.shadowSettings().enabled);
-                 ASSERT_GE(app.scene().entities().size(), 2u);
-                 target = app.scene().entities()[0].id;
+                 ASSERT_GE(app.scene().entityCount(), 2u);
+                 target = app.scene().entityAt(0).id;
                  baseline = Render::Detail::RendererReviewAccess::resourceCounts(app.renderer());
              },
              [&](auto& app, const auto&) {
@@ -421,7 +421,7 @@ f 1 4 5 6
                  if (frame == 4) editor->controller().select(target);
                  else if (frame == 5)
                  {
-                     auto pose = app.scene().find(target)->transform;
+                     auto pose = app.scene().lookup(target)->transform;
                      pose.setPosition(pose.position() + glm::vec3(0.45f, 0.25f, 0.15f));
                      pose.setRotation(glm::angleAxis(glm::radians(35.0f), glm::vec3(0, 1, 0)) * pose.rotation());
                      pose.setScale(pose.scale() * glm::vec3(1.25f, 0.9f, 1.15f));
@@ -484,10 +484,10 @@ f 1 4 5 6
                  editor.initialize(app, "assets/scenes/mixed.json");
                  EXPECT_FALSE(editor.controller().selected().valid());
                  EditorTest::setSharedEditorScene(app, editor, false);
-                 first = app.scene().entities()[0].id;
-                 second = app.scene().entities()[1].id;
-                 sharedModel = app.scene().find(first)->model;
-                 EXPECT_EQ(app.scene().find(second)->model, sharedModel);
+                 first = app.scene().entityAt(0).id;
+                 second = app.scene().entityAt(1).id;
+                 sharedModel = app.scene().lookup(first)->model;
+                 EXPECT_EQ(app.scene().lookup(second)->model, sharedModel);
                  editor.controller().select({});
                  enableGlfwCallbacks(static_cast<GLFWwindow*>(app.window().getNativeHandle()));
              },
@@ -545,7 +545,7 @@ f 1 4 5 6
                      // 独家边界 #2：通过 Properties Duplicate 按钮与 duplicateSelected 共享底层 PreparedModel 且 0 GPU 上传。
                      uiCopy = editor.controller().selected();
                      ASSERT_NE(uiCopy, first);
-                     EXPECT_EQ(app.scene().find(uiCopy)->model, sharedModel);
+                     EXPECT_EQ(app.scene().lookup(uiCopy)->model, sharedModel);
                      stage = 3;
                  }
                  else if (stage == 3)
@@ -558,9 +558,9 @@ f 1 4 5 6
                      copy = editor.controller().duplicateSelected(app);
                      ASSERT_TRUE(copy.valid() && copy != first);
                      EXPECT_EQ(editor.controller().selected(), copy);
-                     EXPECT_EQ(app.scene().find(copy)->name, "主实例 ## 副本");
-                     EXPECT_EQ(app.scene().find(copy)->model, sharedModel);
-                     EXPECT_FALSE(app.scene().find(copy)->visible);
+                     EXPECT_EQ(app.scene().lookup(copy)->name, "主实例 ## 副本");
+                     EXPECT_EQ(app.scene().lookup(copy)->model, sharedModel);
+                     EXPECT_FALSE(app.scene().lookup(copy)->visible);
                      EXPECT_EQ(state->opens, opensBeforeDuplicate);
                      EXPECT_EQ(count("Uploaded mesh:"), uploadsBeforeDuplicate);
                      ASSERT_TRUE(app.scene().setTransform(
@@ -571,16 +571,16 @@ f 1 4 5 6
                  {
                      ASSERT_EQ(editor.controller().selected(), second);
                      editor.controller().deleteSelected(app);
-                     EXPECT_TRUE(!editor.controller().selected().valid() && app.scene().find(second) == nullptr);
+                     EXPECT_TRUE(!editor.controller().selected().valid() && !app.scene().lookup(second));
                      ASSERT_TRUE(editor.controller().save(app, "multi-instance-saved.json"));
                      ASSERT_TRUE(editor.controller().load(app, "multi-instance-saved.json"));
                      EXPECT_FALSE(editor.controller().selected().valid());
-                     ASSERT_EQ(app.scene().entities().size(), 3u);
-                     const auto& es = app.scene().entities();
-                     EXPECT_TRUE(es[1].model == sharedModel && es[2].model == sharedModel &&
+                     ASSERT_EQ(app.scene().entityCount(), 3u);
+                     const auto& scene = app.scene();
+                     EXPECT_TRUE(scene.entityAt(1).model == sharedModel && scene.entityAt(2).model == sharedModel &&
                                  count("Uploaded mesh:") == uploadsBeforeDuplicate);
                      ASSERT_TRUE(editor.controller().load(app, "assets/scenes/mixed.json"));
-                     EXPECT_TRUE(!editor.controller().selected().valid() && app.scene().entities().size() == 2u);
+                     EXPECT_TRUE(!editor.controller().selected().valid() && app.scene().entityCount() == 2u);
                      app.requestExit();
                  }
              },
@@ -750,7 +750,7 @@ f 1 4 5 6
                              if (frame == 2) EXPECT_NE(app.sceneExtent(), first);
                              if (frame == 3 || frame == 4) EXPECT_EQ(app.sceneExtent(), Render::FrameExtent{});
                              if (frame >= 5) EXPECT_GT(app.sceneExtent().width, 0u);
-                             app.scene().setTransform(app.scene().entities()[0].id,
+                             app.scene().setTransform(app.scene().entityAt(0).id,
                                                       Scene::Transform({float(frame) * 0.01f, 0, 0}));
                          },
                          {}, {},

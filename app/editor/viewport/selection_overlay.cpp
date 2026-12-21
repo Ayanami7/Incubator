@@ -140,17 +140,16 @@ namespace Incubator::Editor
         const auto matrices = scene.camera().matrices(extent);
         const glm::dmat4 viewProjection = glm::dmat4(matrices.projection) * glm::dmat4(matrices.view);
         std::vector<Scene::EntityId> hits;
-        for (const auto& entity : scene.entities())
+        for (size_t index = 0; index < scene.entityCount(); ++index)
         {
+            const auto entity = scene.entityAt(index);
             if (!entity.visible)
                 continue;
-            const auto world = scene.worldMatrix(entity.id);
-            if (!world)
-                continue;
-            const glm::vec3 position((*world)[3]);
+            const auto world = scene.worldMatrix(entity);
+            const glm::vec3 position(world[3]);
             std::optional<Math::Aabb> bounds = Math::Aabb{position, position};
             if (entity.model)
-                bounds = entity.model->bounds() ? entity.model->bounds()->transformed(*world) : std::nullopt;
+                bounds = entity.model->bounds() ? entity.model->bounds()->transformed(world) : std::nullopt;
             if (bounds && marqueeIntersectsAabb(*bounds, viewProjection, region, rect))
                 hits.push_back(entity.id);
         }
@@ -188,13 +187,10 @@ namespace Incubator::Editor
     std::vector<OverlaySegment> projectSelectionBox(const Scene::Scene& scene, Scene::EntityId selected,
                                                     Render::FrameExtent extent, const App::ViewportRegion& region)
     {
-        const auto* entity = scene.find(selected);
+        const auto entity = scene.lookup(selected);
         if (!entity || !entity->visible || !entity->model || !entity->model->bounds())
             return {};
-        const auto world = scene.worldMatrix(selected);
-        if (!world)
-            return {};
-        const auto worldBounds = entity->model->bounds()->transformed(*world);
+        const auto worldBounds = entity->model->bounds()->transformed(scene.worldMatrix(*entity));
         if (!worldBounds)
             return {};
         return projectAabbOverlay(*worldBounds, scene.camera(), extent, region);

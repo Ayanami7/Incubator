@@ -486,8 +486,8 @@ namespace
             const auto id = scene.createEntity(
                 nullptr, Scene::Transform({0.0f, 0.0f, 0.0f}, glm::quat(1.0f, 0.0f, 0.0f, 0.0f), {1.0f, 2.0f, 3.0f}),
                 true, "GizmoTarget");
-            const auto* entity = scene.find(id);
-            ASSERT_NE(entity, nullptr);
+            const auto entity = scene.lookup(id);
+            ASSERT_TRUE(entity);
             const auto gizmo = Editor::projectGizmo(scene, id, Editor::GizmoMode::Translate, extent, region);
             ASSERT_TRUE(gizmo.visible);
 
@@ -535,8 +535,8 @@ namespace
             Scene::Scene scene;
             scene.setCamera(Scene::Camera({0.0f, 0.0f, 6.0f}));
             const auto id = scene.createEntity(nullptr, Scene::Transform{}, true, "RotateTarget");
-            const auto* entity = scene.find(id);
-            ASSERT_NE(entity, nullptr);
+            const auto entity = scene.lookup(id);
+            ASSERT_TRUE(entity);
             const auto gizmo = Editor::projectGizmo(scene, id, Editor::GizmoMode::Rotate, extent, region);
             ASSERT_TRUE(gizmo.visible);
 
@@ -584,8 +584,8 @@ namespace
                 Scene::Transform({0.0f, 0.0f, 0.0f}, glm::angleAxis(glm::half_pi<float>(), glm::vec3(0.0f, 1.0f, 0.0f)),
                                  {0.0f, 2.0f, 1.0f}),
                 true, "ScaleTarget");
-            const auto* entity = scene.find(id);
-            ASSERT_NE(entity, nullptr);
+            const auto entity = scene.lookup(id);
+            ASSERT_TRUE(entity);
             const auto gizmo = Editor::projectGizmo(scene, id, Editor::GizmoMode::Scale, extent, region);
             ASSERT_TRUE(gizmo.visible);
 
@@ -877,8 +877,8 @@ namespace
         const auto parentWorld = scene.worldMatrix(parentId);
         const auto childWorld = scene.worldMatrix(childId);
         ASSERT_TRUE(parentWorld && childWorld);
-        const auto* child = scene.find(childId);
-        ASSERT_NE(child, nullptr);
+        const auto child = scene.lookup(childId);
+        ASSERT_TRUE(child);
 
         const Render::FrameExtent extent{1280, 800};
         const App::ViewportRegion region{{100.0, 50.0}, {800.0, 600.0}};
@@ -973,17 +973,17 @@ namespace
         // Trackball 拖拽产生有效旋转，拖回起点则无漂移还原。
         const auto childWorld = scene.worldMatrix(childId);
         ASSERT_TRUE(childWorld.has_value());
-        const glm::dquat parentRot = glm::normalize(glm::dquat(scene.find(parentId)->transform.rotation()));
+        const glm::dquat parentRot = glm::normalize(glm::dquat(scene.lookup(parentId)->transform.rotation()));
         auto trackballDrag = Editor::beginGizmoDrag(childId, Editor::GizmoMode::Rotate, Editor::GizmoAxis::Trackball,
-                                                    scene.find(childId)->transform, scene.camera(), extent, region,
+                                                    scene.lookup(childId)->transform, scene.camera(), extent, region,
                                                     insideSphere, 90.0f, glm::vec3((*childWorld)[3]), glm::dmat4(1.0),
                                                     Editor::GizmoSpace::World, parentRot);
         ASSERT_TRUE(trackballDrag.active);
         const auto rotated =
             Editor::updateGizmoDrag(trackballDrag, scene.camera(), extent, region, insideSphere + glm::vec2(45.0f, 20.0f));
-        EXPECT_LT(std::abs(glm::dot(rotated.rotation(), scene.find(childId)->transform.rotation())), 0.99f);
+        EXPECT_LT(std::abs(glm::dot(rotated.rotation(), scene.lookup(childId)->transform.rotation())), 0.99f);
         const auto returned = Editor::updateGizmoDrag(trackballDrag, scene.camera(), extent, region, insideSphere);
-        EXPECT_NEAR(std::abs(glm::dot(returned.rotation(), scene.find(childId)->transform.rotation())), 1.0f, 1e-5f);
+        EXPECT_NEAR(std::abs(glm::dot(returned.rotation(), scene.lookup(childId)->transform.rotation())), 1.0f, 1e-5f);
 
         // World 与 Local 空间下对旋转子实体的 Translate 轴向不同。
         const auto worldTranslate = Editor::projectGizmo(scene, childId, Editor::GizmoMode::Translate, extent, region,

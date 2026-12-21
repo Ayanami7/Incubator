@@ -1,5 +1,7 @@
 #include "model_preparation_fixture.h"
 
+#include <algorithm>
+
 namespace
 {
     using namespace Incubator;
@@ -827,7 +829,16 @@ namespace
 
             const auto duplicate = scene.duplicateEntity(front);
             ASSERT_TRUE(duplicate.valid());
-            std::vector<Scene::Entity> snapshot(scene.entities().rbegin(), scene.entities().rend());
+            ASSERT_TRUE(scene.destroyEntity(singular));
+            const auto replacement = scene.createEntity();
+            EXPECT_NE(replacement, singular);
+            EXPECT_EQ(scene.lookup(duplicate)->model, original);
+            EXPECT_EQ(scene.lookup(duplicate)->parent, parent);
+            const auto tiedHit = scene.pick(surfaceRay);
+            ASSERT_TRUE(tiedHit);
+            EXPECT_EQ(tiedHit->id, front);
+            auto snapshot = scene.captureEntities();
+            std::ranges::reverse(snapshot);
             scene.restoreEntities(snapshot);
             scene.setCamera(Scene::Camera(surface + glm::vec3(0, 0, 4)));
             const auto viewportHit = scene.pick({320, 240}, {0.5f, 0.5f});

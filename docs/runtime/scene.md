@@ -8,7 +8,7 @@ Scene 模块负责管理场景实体及其父子层级、世界空间相机与�
 
 | 头文件（`src/runtime/scene/`） | 核心类型 / 接口 | 职责 |
 |---|---|---|
-| `entity.h` | `EntityId`、`Entity`、`MaterialOverride`、`EntityMaterialOverride` | 逻辑实体身份、结构定义与材质槽覆盖值 |
+| `entity.h` | `EntityId`、`EntityView`、`EntitySnapshot`、`MaterialOverride`、`EntityMaterialOverride` | 逻辑实体身份、只读视图、实体快照与材质槽覆盖值 |
 | `transform.h` | `Transform` | TRS 局部变换真源与矩阵计算 |
 | `camera.h` | `Camera`、`Perspective` | 刚体相机位姿、透视投影与视口线段反投影 |
 | `frustum.h` | `Frustum` | 从最终 `projection * view` 提取 6 平面视锥执行保守 AABB 裁剪 |
@@ -32,13 +32,33 @@ auto model = Incubator::Model::prepareModel(renderer, "models/avocado/glTF/Avoca
 const auto rootId  = scene.createEntity(model, Incubator::Scene::Transform({-1, 0, 0}), true, "Avocado");
 const auto childId = scene.createEntity(model, Incubator::Scene::Transform({2, 0, 0}));
 scene.setParent(childId, rootId);
+
+if (const auto child = scene.lookup(childId))
+    scene.setVisible(childId, !child->visible);
+
+for (size_t i = 0; i < scene.entityCount(); ++i)
+{
+    const auto entity = scene.entityAt(i);
+    if (entity.visible && entity.model)
+        processModel(entity.id, *entity.model);  // 调用方提供的只读处理函数。
+}
 ```
 
 ### 实体身份与结构约定
 
-- **`EntityId`**：进程内单调递增的 64 位非零包装（`0` 为无效值）。常规 `createEntity` / `duplicateEntity` 在删除实体、清空或销毁场景后不复用旧 ID。`restoreEntities` 专用于编辑历史 Undo/Redo 时按快照还原既有 ID 与父子层级，并自动将分配器推进到已恢复的最大 ID 之后。
-- **只读视图与按 ID 修改**：`entities()` 与 `find(id)` 仅提供只读借用，修改统一通过 `Scene` 的 ID 接口完成。在执行 `createEntity`、`duplicateEntity`、`destroyEntity`、`restoreEntities` 或 `clear` 后，调用方应重新获取实体指针或 `span`。
-- **名称与局部真源**：`Entity::name` 允许为空或重复，可通过 `validEntityName(name)`（`entity.h`）校验是否为不含 NUL 的合法 UTF-8；`Transform` 为局部变换真源，`worldMatrix(id)` 按 `parentWorld * localMatrix` 实时计算，不做跨帧脏标记缓存。隐藏父级不连带修改子级的 `visible` 标志。
+每个 Scene 的私有 [Registry](./ecs.md) 存放三种组件。`EntityMetadata` 记录逻辑 ID、名称、父级与可见性，`Transform` 保存局部变换，`ModelBinding` 持有共享模型和独立材质覆盖。无模型实体保留空绑定。逻辑 ID 映射到当前场景的内部句柄，单独的 ID 列表维护公开顺序。删除实体时组件池可以移动末项，其他实体的公开顺序保持不变。
+
+- **`EntityId`**：进程内单调递增的 64 位非零包装（`0` 为无效值）。常规 `createEntity` / `duplicateEntity` 在删除实体、清空或销毁场景后不复用旧 ID。`restoreEntities` 专用于编辑历史 Undo/Redo 时按快照还原既有 ID 与父子层级，不回退 ID 分配进度。
+- **只读视图与按 ID 修改**。用 `entityAt(index)` 或 `lookup(id)` 获取 `EntityView`。视图按值保存 ID、父级与可见性，借用变换、名称、模型引用和材质覆盖列表。修改统一通过 `Scene` 的 ID 接口完成，写后重新查询。视图依赖所属场景的生命周期，跨帧只保留 ID 或自有快照。
+- **名称与局部真源**：`EntityView::name` 允许为空或重复，可通过 `validEntityName(name)`（`entity.h`）校验是否为不含 NUL 的合法 UTF-8；`Transform` 为局部变换真源，`worldMatrix(id)` 按 `parentWorld * localMatrix` 实时计算，不做跨帧脏标记缓存。隐藏父级不连带修改子级的 `visible` 标志。
+
+### 编辑历史与实体快照
+
+编辑器在每条历史记录中保存 `snapshotOwner()` 返回的场景归属编号，空场景也能区分。该编号只用于进程内比较，不写入场景文件。撤销、重做和取消事务遇到其他场景的记录时返回 `false`，保留记录供原场景重试。多步跳转会先检查整个区间的归属。
+
+`captureEntities()` 按当前实体顺序返回独立的 `std::vector<EntitySnapshot>`。每项保留逻辑 ID、父级、局部变换、名称、可见性和材质覆盖，并共享已准备的模型与覆盖材质。后续编辑或删除实体不会改变快照。编辑器在捕获历史时复制这些值，比较事务前后状态时直接借用当前实体。模型热重载会先准备当前场景、撤销栈和重做栈的替换内容，全部成功后再一并更新。
+
+`restoreEntities()` 仅接受本场景捕获的记录。可以重排记录和编辑内容，混入其他场景的记录或替换原 ID 会抛出 `CONFIG`，原场景不变。空列表仍可清空实体。验证通过后在临时存储中重建全部实体，成功后整体替换。恢复后的顺序与快照一致，原先借用的视图全部失效。历史快照和当前场景各自持有共享资源，清空场景只释放场景自身的持有。相机和环境设置不在实体快照中。保存场景文件使用 `captureScene()` 生成的 `SceneDescription`，其中通过资产引用和父级索引描述场景，不携带进程内 ID 或 GPU 引用。
 
 ### 核心接口一览
 
@@ -46,13 +66,16 @@ scene.setParent(childId, rootId);
 |---|---|
 | `createEntity(model, transform, visible, name)` | 创建实体并返回新 `EntityId`（`model` 可为空，创建纯逻辑节点） |
 | `duplicateEntity(id)` | 复制实体的名称、局部变换、可见性、父级、材质覆盖与共享模型（不连带子树） |
-| `find(id)` / `entities()` | 按 ID 查找只读指针或按创建顺序遍历全部存活实体 |
+| `entityCount()` / `entityAt(index)` | 从零开始按创建顺序读取存活实体，恢复后按快照顺序读取，索引越界抛出 `std::out_of_range` |
+| `lookup(id)` | 无效、外部或已删除的 ID 返回 `std::nullopt`。有效实体即使没有模型也返回视图 |
 | `setTransform` / `setVisible` / `setName` / `setModel` | 更新实体属性；`setModel` 切换至不同模型或空模型时自动清除材质覆盖；`setName` 遇到无效 `EntityId` 返回 `false`，实体存在且名称非法时抛出 `CONFIG` |
 | `setMaterialOverride` / `clearMaterialOverride` / `clearMaterialOverrides` | 为 PBR 模型的指定源材质槽设置或移除 `MaterialOverride`（非 PBR 或无效槽位抛 `CONFIG`） |
 | `setReloadedModel(id, model, overrides)` | 模型热重载后原地原子替换实体的模型与已预编译的材质覆盖 |
 | `setParent(id, parent)` / `hasChildren(id)` / `worldMatrix(id)` | 挂接或解除父级（保留局部变换，拦截自指与循环）；查询子级与计算世界矩阵 |
+| `worldMatrix(view)` | 传入本场景当前有效的 `EntityView`，复用已读取的局部变换与父级，直接返回世界矩阵。只有 ID 时使用 `worldMatrix(id)`，实体缺失时返回 `std::nullopt` |
 | `destroyEntity(id)` / `clear()` | 删除叶节点实体（有直接子级时返回 `false`）或清空全部实体（保留 `Camera`、光照、显示设置、`environmentPath`、全局阴影、`iblEnabled` 与 `fxaaEnabled`） |
-| `restoreEntities(span<const Entity>)` | 校验并整批还原实体列表（专供编辑历史恢复） |
+| `captureEntities()` | 按创建顺序捕获实体快照，供编辑历史持有 |
+| `restoreEntities(span<const EntitySnapshot>)` | 按快照顺序整批还原实体，允许父级排在子级之后。校验失败抛出 `CONFIG` 并保留原场景 |
 | `camera()` / `setCamera(Camera)` | 访问或替换场景相机 |
 | `lighting()` / `setLighting(Render::Lighting)` | 访问或替换光照（校验失败抛 `CONFIG` 并保留原值） |
 | `display()` / `setDisplay(Render::DisplaySettings)` | 访问或替换显示管线设置（校验失败抛 `CONFIG` 并保留原值） |

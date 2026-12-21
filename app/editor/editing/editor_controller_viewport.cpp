@@ -201,18 +201,16 @@ namespace Incubator::Editor
         std::optional<Math::Aabb> merged;
         for (const auto id : ids)
         {
-            const auto* entity = scene.find(id);
+            const auto entity = scene.lookup(id);
             if (!entity || (multiple && !entity->visible))
                 continue;
-            const auto world = scene.worldMatrix(id);
-            if (!world)
-                continue;
+            const auto world = scene.worldMatrix(*entity);
             std::optional<Math::Aabb> bounds;
             if (entity->model && entity->model->bounds())
-                bounds = entity->model->bounds()->transformed(*world);
+                bounds = entity->model->bounds()->transformed(world);
             else if (multiple && !entity->model)
             {
-                const glm::vec3 position((*world)[3]);
+                const glm::vec3 position(world[3]);
                 if (std::isfinite(position.x) && std::isfinite(position.y) && std::isfinite(position.z))
                     bounds = Math::Aabb{position, position};
             }
@@ -445,9 +443,9 @@ namespace Incubator::Editor
         {
             const bool group = !gizmoDrag_.groupTargets.empty();
             const bool matching = group ? std::ranges::equal(selectedEntities(), gizmoDrag_.groupSelection) &&
-                std::ranges::all_of(gizmoDrag_.groupTargets, [&](const auto& target) { return scene.find(target.id); })
+                std::ranges::all_of(gizmoDrag_.groupTargets, [&](const auto& target) { return scene.lookup(target.id).has_value(); })
                 : selectedEntities().size() == 1;
-            if (!matching || gizmoDrag_.entity != selected() || !scene.find(gizmoDrag_.entity))
+            if (!matching || gizmoDrag_.entity != selected() || !scene.lookup(gizmoDrag_.entity))
             {
                 cancelGizmoDrag(scene, clearColor);
                 return;

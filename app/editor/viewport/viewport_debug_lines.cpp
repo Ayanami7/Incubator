@@ -124,14 +124,11 @@ namespace Incubator::Editor
         {
             for (const auto selected : selectedEntities)
             {
-                const auto* entity = scene.find(selected);
+                const auto entity = scene.lookup(selected);
                 if (!entity || !entity->visible || !entity->model || !entity->model->bounds())
                     continue;
-                if (const auto world = scene.worldMatrix(selected))
-                {
-                    if (const auto bounds = entity->model->bounds()->transformed(*world))
-                        appendAabbWireframe(lines, *bounds, {0.92f, 0.70f, 0.18f}, 0.90f);
-                }
+                if (const auto bounds = entity->model->bounds()->transformed(scene.worldMatrix(*entity)))
+                    appendAabbWireframe(lines, *bounds, {0.92f, 0.70f, 0.18f}, 0.90f);
             }
         }
 

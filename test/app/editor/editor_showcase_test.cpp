@@ -89,18 +89,19 @@ namespace
                              ASSERT_TRUE(editor.controller().confirmFileAction(app));
                              // 验证原有 mixed.json 与 shadows.json 仍可正常打开，再切回 pbr-showcase.json 检查存储值。
                              ASSERT_TRUE(editor.controller().load(app, "assets/scenes/mixed.json"));
-                             EXPECT_EQ(app.scene().entities().size(), 2u);
+                             EXPECT_EQ(app.scene().entityCount(), 2u);
                              ASSERT_TRUE(editor.controller().load(app, "assets/scenes/shadows.json"));
-                             EXPECT_EQ(app.scene().entities().size(), 3u);
+                             EXPECT_EQ(app.scene().entityCount(), 3u);
                              ASSERT_TRUE(editor.controller().load(app, "assets/scenes/pbr-showcase.json"));
 
-                             ASSERT_EQ(app.scene().entities().size(), 3u);
-                             EXPECT_EQ(app.scene().entities()[0].name, "Avocado Cut");
-                             EXPECT_EQ(app.scene().entities()[1].name, "Avocado Peel");
-                             EXPECT_EQ(app.scene().entities()[2].name, "Ground");
-                             EXPECT_EQ(app.scene().entities()[0].model, app.scene().entities()[1].model);
-                             for (const auto& entity : app.scene().entities())
+                             ASSERT_EQ(app.scene().entityCount(), 3u);
+                             EXPECT_EQ(app.scene().entityAt(0).name, "Avocado Cut");
+                             EXPECT_EQ(app.scene().entityAt(1).name, "Avocado Peel");
+                             EXPECT_EQ(app.scene().entityAt(2).name, "Ground");
+                             EXPECT_EQ(app.scene().entityAt(0).model, app.scene().entityAt(1).model);
+                             for (size_t index = 0; index < app.scene().entityCount(); ++index)
                              {
+                                 const auto entity = app.scene().entityAt(index);
                                  EXPECT_FALSE(entity.parent.valid());
                                  ASSERT_NE(entity.model, nullptr);
                                  EXPECT_EQ(entity.model->source().options().shading, Render::ShadingMode::Pbr);
@@ -147,8 +148,8 @@ namespace
                                  reviewDir / "pbr-showcase-final.ppm");
 
                              // 保持同一相机、灯光、曝光、阴影与视口尺寸，仅切换主体与地面为 Lambert 记录对照。
-                             for (const auto id : std::array{app.scene().entities()[0].id, app.scene().entities()[1].id,
-                                                            app.scene().entities()[2].id})
+                             for (const auto id : std::array{app.scene().entityAt(0).id, app.scene().entityAt(1).id,
+                                                            app.scene().entityAt(2).id})
                              {
                                  editor.controller().select(app, id);
                                  ASSERT_TRUE(editor.controller().setEntityShading(app, Render::ShadingMode::Lambert));
@@ -208,12 +209,12 @@ namespace
                      cascadeShadows.normalBias = 0.02f;
                      app.scene().setShadows(cascadeShadows);
                      app.scene().setIblEnabled(true);
-                     ASSERT_EQ(app.scene().entities().size(), 4u);
+                     ASSERT_EQ(app.scene().entityCount(), 4u);
                      EXPECT_EQ(app.scene().lighting().localLights.size(), 2u);
                      EXPECT_EQ(app.scene().display().toneMapping, Render::ToneMappingMode::AcesFilmic);
                      EXPECT_TRUE(app.scene().display().skyboxEnabled);
                      EXPECT_TRUE(app.scene().display().bloomEnabled);
-                     editor.controller().select(app.scene().entities()[1].id);
+                     editor.controller().select(app.scene().entityAt(1).id);
                  },
                  [&](auto& app, const auto&) {
                      if (app.sceneExtent().width == 0u || app.sceneExtent().height == 0u)

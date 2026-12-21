@@ -55,7 +55,7 @@ namespace
                              EXPECT_EQ(app.thumbnails().find(base).state, Ready);
                              EXPECT_EQ(app.thumbnails().find(wide).state, Missing);
                              EXPECT_EQ(editor.controller().cachedModels(), 0u);
-                             EXPECT_TRUE(app.scene().entities().empty());
+                             EXPECT_TRUE(app.scene().entityCount() == 0);
                          }
                          if (frame == 10)
                          {
@@ -184,7 +184,7 @@ namespace
                              }
                              break;
                          case 2:
-                             ASSERT_EQ(app.scene().find(avocadoId)->model->source().options().shading,
+                             ASSERT_EQ(app.scene().lookup(avocadoId)->model->source().options().shading,
                                        Render::ShadingMode::Pbr);
                              // 将 Teapot 也通过 ##entity-shading 切换为 PBR。
                              editor.controller().select(app, teapotId);
@@ -206,17 +206,17 @@ namespace
                              }
                              break;
                          case 5: {
-                             ASSERT_EQ(app.scene().find(teapotId)->model->source().options().shading,
+                             ASSERT_EQ(app.scene().lookup(teapotId)->model->source().options().shading,
                                        Render::ShadingMode::Pbr);
                              afterPbrCached = editor.controller().cachedModels();
                              EXPECT_GT(afterPbrCached, initialCached);
 
                              // Undo -> 回到 Lambert，Redo -> 回到 PBR，缓存条目不增长（零重复上传）。
                              EXPECT_TRUE(editor.controller().undo(app));
-                             EXPECT_EQ(app.scene().find(teapotId)->model->source().options().shading,
+                             EXPECT_EQ(app.scene().lookup(teapotId)->model->source().options().shading,
                                        Render::ShadingMode::Lambert);
                              EXPECT_TRUE(editor.controller().redo(app));
-                             EXPECT_EQ(app.scene().find(teapotId)->model->source().options().shading,
+                             EXPECT_EQ(app.scene().lookup(teapotId)->model->source().options().shading,
                                        Render::ShadingMode::Pbr);
                              EXPECT_EQ(editor.controller().cachedModels(), afterPbrCached);
 
@@ -244,11 +244,11 @@ namespace
                              EXPECT_FALSE(editor.controller().operations().inTransaction());
                              EXPECT_TRUE(editor.controller().isDirty());
                              EXPECT_TRUE(editor.controller().canUndo());
-                             EXPECT_EQ(app.scene().find(failId)->name, "RenamedBeforeFail");
-                             EXPECT_EQ(app.scene().find(failId)->model->source().options().shading,
+                             EXPECT_EQ(app.scene().lookup(failId)->name, "RenamedBeforeFail");
+                             EXPECT_EQ(app.scene().lookup(failId)->model->source().options().shading,
                                        Render::ShadingMode::Lambert);
                              EXPECT_TRUE(editor.controller().undo(app));
-                             EXPECT_NE(app.scene().find(failId)->name, "RenamedBeforeFail");
+                             EXPECT_NE(app.scene().lookup(failId)->name, "RenamedBeforeFail");
                              done = true;
                              app.requestExit();
                              break;
@@ -438,7 +438,7 @@ namespace
             session.run(
                 {[&](auto& app) {
                      editor.initialize(app, "assets/scenes/shadows.json");
-                     ASSERT_FALSE(app.scene().entities().empty());
+                     ASSERT_FALSE(app.scene().entityCount() == 0);
                      editor.debugOptions() = {false, false, false, false, false};
                      ASSERT_TRUE(editor.controller().setEnvironmentPath(app, "combined.hdr"));
 
@@ -652,9 +652,9 @@ namespace
                 {[&](auto& app) {
                      editor.initialize(app, "assets/scenes/pbr-showcase.json");
                      EXPECT_TRUE(app.shadowSettings().enabled);
-                     ASSERT_GE(app.scene().entities().size(), 2u);
-                     cutId = app.scene().entities()[0].id;
-                     peelId = app.scene().entities()[1].id;
+                     ASSERT_GE(app.scene().entityCount(), 2u);
+                     cutId = app.scene().entityAt(0).id;
+                     peelId = app.scene().entityAt(1).id;
                      editor.controller().select(app, cutId);
                  },
                  [&](auto& app, const auto&) {
@@ -700,14 +700,14 @@ namespace
                              break;
                          case 2:
                              // 验证模式切换记 1 步撤销，随后在 PanelTransactionKind::Material 内连续拖动三步折叠为 1 步。
-                             ASSERT_EQ(app.scene().find(cutId)->materialOverrides.size(), 1u);
-                             EXPECT_EQ(app.scene().find(cutId)->materialOverrides[0].value.metallicMode,
+                             ASSERT_EQ(app.scene().lookup(cutId)->materialOverrides.size(), 1u);
+                             EXPECT_EQ(app.scene().lookup(cutId)->materialOverrides[0].value.metallicMode,
                                        Render::MaterialParameterMode::FixedValue);
                              EXPECT_TRUE(editor.controller().canUndo());
                              EXPECT_TRUE(editor.controller().undo(app));
-                             EXPECT_TRUE(app.scene().find(cutId)->materialOverrides.empty());
+                             EXPECT_TRUE(app.scene().lookup(cutId)->materialOverrides.empty());
                              EXPECT_TRUE(editor.controller().redo(app));
-                             ASSERT_EQ(app.scene().find(cutId)->materialOverrides.size(), 1u);
+                             ASSERT_EQ(app.scene().lookup(cutId)->materialOverrides.size(), 1u);
 
                              // 开始连续拖动事务，模拟颜色+粗糙度+金属度连续调整（最后应仅压入 1 步 Undo）。
                              ASSERT_TRUE(editor.controller().beginPanelTransaction(
@@ -729,10 +729,10 @@ namespace
                              EXPECT_TRUE(editor.controller().isDirty());
                              // 再撤销 1 步即回退整次连续拖动，重做 1 步恢复到最终覆盖。
                              EXPECT_TRUE(editor.controller().undo(app));
-                             EXPECT_FLOAT_EQ(app.scene().find(cutId)->materialOverrides[0].value.roughness, 1.0f);
+                             EXPECT_FLOAT_EQ(app.scene().lookup(cutId)->materialOverrides[0].value.roughness, 1.0f);
                              EXPECT_TRUE(editor.controller().redo(app));
-                             EXPECT_FLOAT_EQ(app.scene().find(cutId)->materialOverrides[0].value.roughness, 0.12f);
-                             EXPECT_TRUE(app.scene().find(peelId)->materialOverrides.empty());
+                             EXPECT_FLOAT_EQ(app.scene().lookup(cutId)->materialOverrides[0].value.roughness, 0.12f);
+                             EXPECT_TRUE(app.scene().lookup(peelId)->materialOverrides.empty());
                              waitFrames = 0;
                              ++step;
                              break;
@@ -758,11 +758,11 @@ namespace
                              savedPixels = overriddenPixels;
                              ASSERT_TRUE(editor.controller().load(app, "assets/scenes/mixed.json"));
                              ASSERT_TRUE(editor.controller().load(app, savePath));
-                             ASSERT_EQ(app.scene().entities().size(), 3u);
-                             cutId = app.scene().entities()[0].id;
-                             peelId = app.scene().entities()[1].id;
-                             ASSERT_EQ(app.scene().find(cutId)->materialOverrides.size(), 1u);
-                             EXPECT_TRUE(app.scene().find(peelId)->materialOverrides.empty());
+                             ASSERT_EQ(app.scene().entityCount(), 3u);
+                             cutId = app.scene().entityAt(0).id;
+                             peelId = app.scene().entityAt(1).id;
+                             ASSERT_EQ(app.scene().lookup(cutId)->materialOverrides.size(), 1u);
+                             EXPECT_TRUE(app.scene().lookup(peelId)->materialOverrides.empty());
                              editor.controller().select(app, cutId);
                              waitFrames = 0;
                              ++step;
@@ -788,7 +788,7 @@ namespace
                              ++step;
                              break;
                          case 5:
-                             EXPECT_TRUE(app.scene().find(cutId)->materialOverrides.empty());
+                             EXPECT_TRUE(app.scene().lookup(cutId)->materialOverrides.empty());
                              if (++waitFrames < 2)
                                  return;
                              Render::Detail::RendererReviewAccess::withSceneOutput(
@@ -798,9 +798,9 @@ namespace
                                  });
                              EXPECT_EQ(resetPixels, initialPixels);
                              EXPECT_TRUE(editor.controller().undo(app));
-                             EXPECT_EQ(app.scene().find(cutId)->materialOverrides.size(), 1u);
+                             EXPECT_EQ(app.scene().lookup(cutId)->materialOverrides.size(), 1u);
                              EXPECT_TRUE(editor.controller().redo(app));
-                             EXPECT_TRUE(app.scene().find(cutId)->materialOverrides.empty());
+                             EXPECT_TRUE(app.scene().lookup(cutId)->materialOverrides.empty());
 
                              // 复制实体与更换模型时正确处理覆盖，且源 Unlit 保留导入行为不被面板覆写。
                              ASSERT_TRUE(editor.controller().setMaterialOverride(
@@ -808,15 +808,15 @@ namespace
                                        Render::MaterialParameterMode::FixedValue, 0.9f}));
                              const auto dupId = editor.controller().duplicateSelected(app);
                              ASSERT_TRUE(dupId.valid());
-                             EXPECT_EQ(app.scene().find(dupId)->materialOverrides.size(), 1u);
+                             EXPECT_EQ(app.scene().lookup(dupId)->materialOverrides.size(), 1u);
                              EXPECT_TRUE(editor.controller().setEntityShading(app, Render::ShadingMode::Lambert));
-                             EXPECT_TRUE(app.scene().find(dupId)->materialOverrides.empty());
+                             EXPECT_TRUE(app.scene().lookup(dupId)->materialOverrides.empty());
                              EXPECT_TRUE(editor.controller().setEntityShading(app, Render::ShadingMode::Unlit));
                              EXPECT_FALSE(editor.controller().setMaterialOverride(
                                  app, {0u, {1.0f, 1.0f, 1.0f}, Render::MaterialParameterMode::FixedValue, 0.5f,
                                        Render::MaterialParameterMode::FixedValue, 0.5f}));
-                             EXPECT_TRUE(app.scene().find(dupId)->materialOverrides.empty());
-                             EXPECT_EQ(app.scene().find(cutId)->materialOverrides.size(), 1u);
+                             EXPECT_TRUE(app.scene().lookup(dupId)->materialOverrides.empty());
+                             EXPECT_EQ(app.scene().lookup(cutId)->materialOverrides.size(), 1u);
                              editor.controller().select(app, cutId);
                              EXPECT_TRUE(editor.controller().resetAllMaterialOverrides(app));
                              ASSERT_TRUE(editor.controller().save(app, savePath));

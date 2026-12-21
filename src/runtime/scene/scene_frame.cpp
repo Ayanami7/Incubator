@@ -106,14 +106,12 @@ namespace Incubator::Scene
             return draw;
         };
 
-        for (const auto& entity : scene.entities())
+        for (size_t entityIndex = 0; entityIndex < scene.entityCount(); ++entityIndex)
         {
+            const auto entity = scene.entityAt(entityIndex);
             if (!entity.visible || !entity.model)
                 continue;
-            const auto world = scene.worldMatrix(entity.id);
-            if (!world)
-                continue;
-            const auto transform = *world;
+            const auto transform = scene.worldMatrix(entity);
             const auto& model = *entity.model;
             const size_t drawCount = model.draws().size();
             if (collectShadowDraws)

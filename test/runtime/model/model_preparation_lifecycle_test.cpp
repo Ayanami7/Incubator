@@ -458,6 +458,15 @@ namespace
                 {slot.sourceMaterialIndex, {0.75f, 0.5f, 0.25f}, MaterialParameterMode::FixedValue, 0.25f,
                  MaterialParameterMode::TextureFactor, 0.75f, false},
                 singleSided));
+            const auto copy = shadowScene.duplicateEntity(entityId);
+            ASSERT_TRUE(shadowScene.lookup(copy));
+            EXPECT_EQ(shadowScene.lookup(copy)->model, model);
+            ASSERT_EQ(shadowScene.lookup(copy)->materialOverrides.size(), 1u);
+            EXPECT_EQ(shadowScene.lookup(copy)->materialOverrides.front().compiled, singleSided);
+            ASSERT_TRUE(shadowScene.clearMaterialOverrides(copy));
+            EXPECT_TRUE(shadowScene.lookup(copy)->materialOverrides.empty());
+            ASSERT_EQ(shadowScene.lookup(entityId)->materialOverrides.size(), 1u);
+            ASSERT_TRUE(shadowScene.destroyEntity(copy));
             Render::ShadowSettings shadows;
             shadows.enabled = true;
             const auto extracted = Scene::extractSceneFrame(shadowScene, {128, 128}, false, shadows);
@@ -594,13 +603,13 @@ namespace
             auto resolver = [&](const Model::ModelReference& ref) { return cache.resolve(ref); };
             const auto uploads = occurrences(messages_.str(), "Uploaded mesh:");
             auto built = Scene::rebuildScene(description, resolver);
-            ASSERT_EQ(built.scene->entities().size(), 4u);
-            EXPECT_EQ(built.scene->entities()[0].model, first);
-            EXPECT_EQ(built.scene->entities()[1].model, second);
-            EXPECT_EQ(built.scene->entities()[2].model, first);
-            EXPECT_EQ(built.scene->entities()[3].model, nullptr);
-            EXPECT_FALSE(built.scene->entities()[0].visible);
-            EXPECT_EQ(built.scene->entities()[0].transform.matrix(), description.entities[0].transform.matrix());
+            ASSERT_EQ(built.scene->entityCount(), 4u);
+            EXPECT_EQ(built.scene->entityAt(0).model, first);
+            EXPECT_EQ(built.scene->entityAt(1).model, second);
+            EXPECT_EQ(built.scene->entityAt(2).model, first);
+            EXPECT_EQ(built.scene->entityAt(3).model, nullptr);
+            EXPECT_FALSE(built.scene->entityAt(0).visible);
+            EXPECT_EQ(built.scene->entityAt(0).transform.matrix(), description.entities[0].transform.matrix());
             const auto captured = Scene::captureScene(*built.scene, built.clearColor);
             EXPECT_EQ(captured.entities[0].model, description.entities[0].model);
             EXPECT_EQ(captured.entities[1].model, description.entities[1].model);
@@ -608,17 +617,17 @@ namespace
             const auto scenePath =
                 Utils::Utf8::toUtf8String(sandbox_ / "outside" / Utils::Utf8::toFsPath("场景😀.json"));
             Scene::writeScene(*fileIO_, scenePath, captured);
-            EXPECT_EQ(Scene::rebuildScene(Scene::readScene(*fileIO_, scenePath), resolver).scene->entities()[0].model,
+            EXPECT_EQ(Scene::rebuildScene(Scene::readScene(*fileIO_, scenePath), resolver).scene->entityAt(0).model,
                       first);
-            EXPECT_EQ(Scene::rebuildScene(captured, resolver).scene->entities()[0].model, first);
+            EXPECT_EQ(Scene::rebuildScene(captured, resolver).scene->entityAt(0).model, first);
             EXPECT_EQ(occurrences(messages_.str(), "Uploaded mesh:"), uploads);
-            const auto oldId = built.scene->entities()[0].id;
+            const auto oldId = built.scene->entityAt(0).id;
             EXPECT_EQ(occurrences(messages_.str(), "Prepared model '"), 2u);
             auto missing = description;
             missing.entities[1].model = Model::ModelReference("models/missing.gltf");
             EXPECT_THROW(Scene::rebuildScene(missing, resolver), Error::Exception);
-            EXPECT_NE(built.scene->find(oldId), nullptr);
-            EXPECT_EQ(Scene::rebuildScene(description, resolver).scene->entities()[0].model, first);
+            EXPECT_TRUE(built.scene->lookup(oldId));
+            EXPECT_EQ(Scene::rebuildScene(description, resolver).scene->entityAt(0).model, first);
 
             const auto sourcePath = fs::path("assets") / gltf.path();
             std::ifstream input(sourcePath, std::ios::binary);
@@ -639,7 +648,7 @@ namespace
             auto missingTexture = description;
             missingTexture.entities[0].model = Model::ModelReference(gltf.path(), missingTextureOptions);
             EXPECT_THROW(Scene::rebuildScene(missingTexture, resolver), Error::Exception);
-            EXPECT_NE(built.scene->find(oldId), nullptr);
+            EXPECT_TRUE(built.scene->lookup(oldId));
             fs::copy_file(Utils::Utf8::toFsPath(RUNTIME_TEST_ASSET_DIR) / PNG, texturePath);
             EXPECT_NE(cache.resolve(*missingTexture.entities[0].model), first);
 

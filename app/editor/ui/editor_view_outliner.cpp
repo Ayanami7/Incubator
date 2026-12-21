@@ -21,8 +21,9 @@ namespace Incubator::Editor
 
         Scene::EntityId findEntityIdByValue(const Scene::Scene& scene, uint64_t rawValue)
         {
-            for (const auto& entity : scene.entities())
+            for (size_t index = 0; index < scene.entityCount(); ++index)
             {
+                const auto entity = scene.entityAt(index);
                 if (entity.id.value() == rawValue)
                     return entity.id;
             }
@@ -43,7 +44,7 @@ namespace Incubator::Editor
         // 若由 F2 快捷键触发，且当前恰好单选一个有效实体，启动该行原地重命名。
         if (controller_.consumeRenameRequested() && controller_.selectedEntities().size() == 1u)
         {
-            if (const auto* selectedEntity = app.scene().find(controller_.selected()))
+            if (const auto selectedEntity = app.scene().lookup(controller_.selected()))
             {
                 inlineRenameEntity_ = selectedEntity->id;
                 inlineRenameBuffer_.fill('\0');
@@ -54,7 +55,7 @@ namespace Incubator::Editor
                 inlineRenameWasActive_ = false;
             }
         }
-        if (inlineRenameEntity_.valid() && !app.scene().find(inlineRenameEntity_))
+        if (inlineRenameEntity_.valid() && !app.scene().lookup(inlineRenameEntity_))
         {
             inlineRenameEntity_ = {};
             inlineRenameFocusPending_ = false;
@@ -97,13 +98,15 @@ namespace Incubator::Editor
         if (ImGui::BeginPopup("Object actions"))
         {
             const auto selectedId = controller_.selected();
-            const auto* selectedEntity = controller_.selectedEntities().size() == 1 ? app.scene().find(selectedId)
-                                                                                   : nullptr;
-            if (ImGui::BeginMenu("Parent selected to... (keep local)", selectedEntity != nullptr))
+            const auto selectedEntity = controller_.selectedEntities().size() == 1 ? app.scene().lookup(selectedId)
+                                                                                   : std::nullopt;
+            const auto currentParent = selectedEntity ? selectedEntity->parent : Scene::EntityId{};
+            if (ImGui::BeginMenu("Parent selected to... (keep local)", selectedEntity.has_value()))
             {
                 bool anyTarget = false;
-                for (const auto& candidate : app.scene().entities())
+                for (size_t index = 0; index < app.scene().entityCount(); ++index)
                 {
+                    const auto candidate = app.scene().entityAt(index);
                     if (!EditorController::canReparentEntity(app.scene(), selectedId, candidate.id))
                         continue;
                     anyTarget = true;
@@ -111,7 +114,7 @@ namespace Incubator::Editor
                         (candidate.name.empty() ? std::string("Unnamed") : candidate.name) + " (#" +
                         std::to_string(candidate.id.value()) + ")";
                     ImGui::PushID(std::to_string(candidate.id.value()).c_str());
-                    if (ImGui::MenuItem(label.c_str(), nullptr, selectedEntity->parent == candidate.id))
+                    if (ImGui::MenuItem(label.c_str(), nullptr, currentParent == candidate.id))
                         controller_.setParent(app, selectedId, candidate.id);
                     ImGui::PopID();
                 }
@@ -120,19 +123,19 @@ namespace Incubator::Editor
                 ImGui::EndMenu();
             }
             if (ImGui::MenuItem("Unparent selected (keep local)", nullptr, false,
-                                selectedEntity != nullptr && selectedEntity->parent.valid()))
+                                currentParent.valid()))
                 controller_.setParent(app, selectedId, {});
             if (ImGui::MenuItem("Show All Hidden", "Alt+H"))
                 controller_.showAll(app);
             ImGui::Separator();
-            if (ImGui::MenuItem("Clear scene", nullptr, false, !app.scene().entities().empty()))
+            if (ImGui::MenuItem("Clear scene", nullptr, false, app.scene().entityCount() != 0))
                 controller_.requestClear(app);
             ImGui::EndPopup();
         }
 
-        const auto entities = app.scene().entities();
-        ImGui::TextDisabled("Objects: %zu  |  Selected: %zu", entities.size(), controller_.selectedEntities().size());
-        if (entities.empty())
+        const size_t count = app.scene().entityCount();
+        ImGui::TextDisabled("Objects: %zu  |  Selected: %zu", count, controller_.selectedEntities().size());
+        if (count == 0)
         {
             EditorWidgets::emptyState(EditorIcons::BOX, "No objects", "Click + to create an object or drag from Assets.");
             ImGui::End();
@@ -147,20 +150,20 @@ namespace Incubator::Editor
         {
             std::unordered_map<uint64_t, std::vector<size_t>> childrenByParent;
             std::vector<size_t> rootIndices;
-            rootIndices.reserve(entities.size());
-            for (size_t i = 0; i < entities.size(); ++i)
+            rootIndices.reserve(count);
+            for (size_t i = 0; i < count; ++i)
             {
-                const auto parent = entities[i].parent;
-                if (parent.valid() && app.scene().find(parent) != nullptr)
+                const auto parent = app.scene().entityAt(i).parent;
+                if (parent.valid() && app.scene().lookup(parent).has_value())
                     childrenByParent[parent.value()].push_back(i);
                 else
                     rootIndices.push_back(i);
             }
 
-            std::vector<bool> nodeVisible(entities.size(), true);
+            std::vector<bool> nodeVisible(count, true);
             if (filterActive)
             {
-                const auto matchesFilter = [&](const Scene::Entity& entity) {
+                const auto matchesFilter = [&](const Scene::EntityView& entity) {
                     const std::string idStr = std::to_string(entity.id.value());
                     if (idStr.find(filterLower) != std::string::npos ||
                         ("#" + idStr).find(filterLower) != std::string::npos)
@@ -172,8 +175,9 @@ namespace Incubator::Editor
                 };
                 std::fill(nodeVisible.begin(), nodeVisible.end(), false);
                 const auto markSubtree = [&](auto& self, size_t index) -> bool {
-                    bool visible = matchesFilter(entities[index]);
-                    const auto childIt = childrenByParent.find(entities[index].id.value());
+                    const auto entity = app.scene().entityAt(index);
+                    bool visible = matchesFilter(entity);
+                    const auto childIt = childrenByParent.find(entity.id.value());
                     if (childIt != childrenByParent.end())
                     {
                         for (const size_t childIdx : childIt->second)
@@ -187,7 +191,7 @@ namespace Incubator::Editor
             }
 
             std::vector<Scene::EntityId> visibleRows;
-            visibleRows.reserve(entities.size());
+            visibleRows.reserve(count);
             Scene::EntityId clicked;
             Scene::EntityId contextEntity;
             Scene::EntityId startRenameEntity;
@@ -202,7 +206,7 @@ namespace Incubator::Editor
             const auto renderNode = [&](auto& self, size_t index, int depth) -> void {
                 if (!nodeVisible[index])
                     return;
-                const auto& entity = entities[index];
+                const auto entity = app.scene().entityAt(index);
                 visibleRows.push_back(entity.id);
                 const auto id = std::to_string(entity.id.value());
                 const std::string displayName = entity.name.empty() ? std::string("Unnamed") : entity.name;
@@ -439,7 +443,7 @@ namespace Incubator::Editor
             }
             if (startRenameEntity.valid())
             {
-                if (const auto* entity = app.scene().find(startRenameEntity))
+                if (const auto entity = app.scene().lookup(startRenameEntity))
                 {
                     controller_.select(app, startRenameEntity);
                     inlineRenameEntity_ = startRenameEntity;
@@ -459,7 +463,7 @@ namespace Incubator::Editor
             {
                 case Action::None: break;
                 case Action::Rename:
-                    if (const auto* entity = app.scene().find(contextEntity))
+                    if (const auto entity = app.scene().lookup(contextEntity))
                     {
                         controller_.select(app, contextEntity);
                         inlineRenameEntity_ = contextEntity;
@@ -485,7 +489,7 @@ namespace Incubator::Editor
                     controller_.snapSelectedToGround(app);
                     break;
                 case Action::ToggleVisibility:
-                    if (const auto* entity = app.scene().find(contextEntity))
+                    if (const auto entity = app.scene().lookup(contextEntity))
                         controller_.setVisible(app, contextEntity, !entity->visible);
                     break;
                 case Action::Unparent:
@@ -508,7 +512,7 @@ namespace Incubator::Editor
         if (count < 2)
             return false;
         EditorWidgets::badgePill((std::to_string(count) + " objects selected").c_str(), EditorTheme::infoColor());
-        if (const auto* primary = app.scene().find(controller_.selected()))
+        if (const auto primary = app.scene().lookup(controller_.selected()))
             ImGui::Text("Primary: %s", primary->name.empty() ? "Unnamed" : primary->name.c_str());
         if (ImGui::Button("Select primary"))
             controller_.select(app, controller_.selected());
@@ -536,7 +540,7 @@ namespace Incubator::Editor
         if (ImGui::SmallButton("Reset Scale##multi-reset-scale"))
             controller_.resetSelectedTransform(app, false, false, true);
         const bool hasModel = std::ranges::any_of(controller_.selectedEntities(), [&](Scene::EntityId id) {
-            const auto* entity = app.scene().find(id);
+            const auto entity = app.scene().lookup(id);
             return entity && entity->model != nullptr;
         });
         if (hasModel)

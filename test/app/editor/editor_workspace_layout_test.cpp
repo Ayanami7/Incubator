@@ -26,10 +26,10 @@ namespace
         auto hooks = hookWindowCallbacks(handle);
         session.run({[&](auto& app) {
                          editor.initialize(app, "assets/scenes/shadows.json");
-                         selected = app.scene().entities().front().id;
-                         other = app.scene().entities()[1].id;
+                         selected = app.scene().entityAt(0).id;
+                         other = app.scene().entityAt(1).id;
                          editor.controller().select(app, selected);
-                         originalTransform = app.scene().find(selected)->transform;
+                         originalTransform = app.scene().lookup(selected)->transform;
                          originalDisplay = app.scene().display();
                      },
                      [&](auto& app, const auto&) {
@@ -81,9 +81,9 @@ namespace
                              EXPECT_FLOAT_EQ(app.scene().display().exposureEv, 1.0f);
                              ASSERT_TRUE(controller.undo(app));
                              EXPECT_EQ(app.scene().display(), originalDisplay);
-                             EXPECT_NE(app.scene().find(selected)->transform.position(), originalTransform.position());
+                             EXPECT_NE(app.scene().lookup(selected)->transform.position(), originalTransform.position());
                              ASSERT_TRUE(controller.undo(app));
-                             EXPECT_EQ(app.scene().find(selected)->transform.position(), originalTransform.position());
+                             EXPECT_EQ(app.scene().lookup(selected)->transform.position(), originalTransform.position());
                              EXPECT_FALSE(controller.isDirty());
                              ASSERT_TRUE(controller.redo(app));
                              ASSERT_TRUE(controller.redo(app));
@@ -99,7 +99,7 @@ namespace
                              EXPECT_EQ(controller.selectedEntities().size(), 2u);
                              EXPECT_EQ(controller.activePanelTransaction(), Editor::PanelTransactionKind::None);
                              ASSERT_TRUE(controller.undo(app));
-                             EXPECT_NE(app.scene().find(selected)->transform.position(), originalTransform.position());
+                             EXPECT_NE(app.scene().lookup(selected)->transform.position(), originalTransform.position());
                              ++step;
                              app.requestExit();
                          }
@@ -121,7 +121,7 @@ namespace
             Editor::EditorApp session(options(false, pass ? 1280 : 1920, pass ? 720 : 1080), userConfigDir());
             auto editor = std::make_shared<Editor::EditorView>();
             int frame = 0;
-            session.run({[editor](auto& app) { editor->initialize(app, "assets/scenes/mixed.json"); editor->controller().select(app.scene().entities()[0].id); },
+            session.run({[editor](auto& app) { editor->initialize(app, "assets/scenes/mixed.json"); editor->controller().select(app.scene().entityAt(0).id); },
                          [&](auto& app, const auto&) { if (++frame >= 8) app.requestExit(); },
                          [&, editor](auto& app) {
                              editor->ui(app);
@@ -156,9 +156,9 @@ namespace
                                  if (pass)
                                      EXPECT_NEAR(ImGui::FindWindowByName("Properties")->DockNode->Size.x,
                                                  savedRightWidth, 2.0f);
-                                 const auto n = app.scene().entities().size();
+                                 const auto n = app.scene().entityCount();
                                  editor->restoreLayout();
-                                 EXPECT_EQ(app.scene().entities().size(), n);
+                                 EXPECT_EQ(app.scene().entityCount(), n);
                              }
                              if (!pass && frame == 6)
                                  ImGui::FindWindowByName("Properties")->DockNode->SizeRef.x += 48.0f;
@@ -193,13 +193,13 @@ namespace
         session.run({[&](auto& app) {
                          Editor::EditorView editor;
                          editor.initialize(app, cfg.startupScene);
-                         EXPECT_TRUE(editor.controller().scenePath() == "custom-scene.json" && app.scene().entities().size() == 2u &&
-                                     !app.scene().entities()[0].visible && app.scene().entities()[1].model == nullptr &&
+                         EXPECT_TRUE(editor.controller().scenePath() == "custom-scene.json" && app.scene().entityCount() == 2u &&
+                                     !app.scene().entityAt(0).visible && app.scene().entityAt(1).model == nullptr &&
                                      app.scene().camera().position() == content.camera.position() &&
                                      app.scene().lighting() == content.lighting && app.clearColor() == content.clearColor);
                          EXPECT_FALSE(ResourceRegistry::instance().lookup(ResourceType::MODEL, DEMO_GLTF).valid() ||
                                       ResourceRegistry::instance().lookup(ResourceType::MODEL, DEMO_OBJ).valid());
-                         editor.controller().select(app.scene().entities()[0].id);
+                         editor.controller().select(app.scene().entityAt(0).id);
                          EXPECT_FALSE(editor.controller().load(app, "missing-scene.json"));
                          EXPECT_TRUE(editor.controller().scenePath() == "custom-scene.json" && editor.controller().selected().valid());
                          ASSERT_TRUE(editor.controller().save(app, "另存场景.json"));
@@ -354,7 +354,7 @@ namespace
         int frame = 0;
         session.run({[&](auto& app) {
                          editor.initialize(app, "assets/scenes/mixed.json");
-                         const auto& target = app.scene().entities().front();
+                         const auto target = app.scene().entityAt(0);
                          sourcePath = target.model->source().path();
                          editor.controller().select(app, target.id);
                          EXPECT_TRUE(editor.controller().browseDirectory("models/utah_teapot"));
@@ -549,7 +549,7 @@ namespace
                              }
                              else if (frame == 5)
                              {
-                                 EXPECT_TRUE(uiUpdates == (std::vector<int>{0}) && app.scene().entities().size() == 7u);
+                                 EXPECT_TRUE(uiUpdates == (std::vector<int>{0}) && app.scene().entityCount() == 7u);
                                  glfwRestoreWindow(handle);
                                  for (int i = 0; i < 100 && app.window().isIconified(); ++i, glfwWaitEventsTimeout(0.005)) app.window().pollEvents();
                                  ASSERT_FALSE(app.window().isIconified());
@@ -587,9 +587,9 @@ namespace
                 {[&](auto& app) {
                      editor.initialize(app, "assets/scenes/mixed.json");
                      EXPECT_TRUE(app.shadowSettings().enabled);
-                     ASSERT_GE(app.scene().entities().size(), 2u);
-                     firstId = app.scene().entities()[0].id;
-                     secondId = app.scene().entities()[1].id;
+                     ASSERT_GE(app.scene().entityCount(), 2u);
+                     firstId = app.scene().entityAt(0).id;
+                     secondId = app.scene().entityAt(1).id;
                      editor.controller().select(app, firstId);
                      editor.controller().operations().setTransform(
                          app.scene(), app.clearColor(),
@@ -631,17 +631,17 @@ namespace
                              ++step;
                              break;
                          case 3:
-                             EXPECT_EQ(app.scene().find(firstId)->transform.position(), glm::vec3(0.0f));
+                             EXPECT_EQ(app.scene().lookup(firstId)->transform.position(), glm::vec3(0.0f));
                              ImGui::ActivateItemByID(inspectorItemId(*propsWin, InspectorTab::Object, "###rotation-reset"));
                              ++step;
                              break;
                          case 4:
-                             EXPECT_NEAR(std::abs(app.scene().find(firstId)->transform.rotation().w), 1.0f, 1e-4f);
+                             EXPECT_NEAR(std::abs(app.scene().lookup(firstId)->transform.rotation().w), 1.0f, 1e-4f);
                              ImGui::ActivateItemByID(inspectorItemId(*propsWin, InspectorTab::Object, "###scale-reset"));
                              ++step;
                              break;
                          case 5:
-                             EXPECT_EQ(app.scene().find(firstId)->transform.scale(), glm::vec3(1.0f));
+                             EXPECT_EQ(app.scene().lookup(firstId)->transform.scale(), glm::vec3(1.0f));
                              // 验证 Objects 列表行内可见性按钮不抢占当前选中实体。
                              if (!objectsWin->DC.ChildWindows.empty())
                              {
@@ -654,7 +654,7 @@ namespace
                              break;
                          case 6:
                              EXPECT_EQ(editor.controller().selected(), firstId);
-                             EXPECT_FALSE(app.scene().find(secondId)->visible);
+                             EXPECT_FALSE(app.scene().lookup(secondId)->visible);
                              // 验证 Assets 进入子目录后切换标签页焦点并通过面包屑导航跳回根 "/"。
                              editor.controller().browseDirectory("models/avocado/glTF");
                              ImGui::SetWindowFocus("Assets");

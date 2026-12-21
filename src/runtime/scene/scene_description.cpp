@@ -96,15 +96,16 @@ namespace Incubator::Scene
         result.clearColor = clearColor;
         if (!result.valid())
             throw Error::Exception(Error::Code::CONFIG, "Scene background must contain finite values in [0, 1]");
-        const auto sceneEntities = scene.entities();
+        const size_t count = scene.entityCount();
         std::unordered_map<uint64_t, size_t> idToIndex;
-        idToIndex.reserve(sceneEntities.size());
-        for (size_t i = 0; i < sceneEntities.size(); ++i)
-            idToIndex.emplace(sceneEntities[i].id.value(), i);
+        idToIndex.reserve(count);
+        for (size_t i = 0; i < count; ++i)
+            idToIndex.emplace(scene.entityAt(i).id.value(), i);
 
-        result.entities.reserve(sceneEntities.size());
-        for (const auto& entity : sceneEntities)
+        result.entities.reserve(count);
+        for (size_t i = 0; i < count; ++i)
         {
+            const auto entity = scene.entityAt(i);
             std::optional<Model::ModelReference> model;
             if (entity.model)
                 model = entity.model->source();

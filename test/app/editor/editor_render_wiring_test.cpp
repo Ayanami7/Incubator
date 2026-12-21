@@ -46,8 +46,8 @@ namespace
         };
         session.run({[&](auto& app) {
                          editor->initialize(app, "assets/scenes/shadows.json");
-                         ASSERT_EQ(app.scene().entities().size(), 3u);
-                         for (size_t i = 0; i < 3; ++i) models[i] = app.scene().entities()[i].model;
+                         ASSERT_EQ(app.scene().entityCount(), 3u);
+                         for (size_t i = 0; i < 3; ++i) models[i] = app.scene().entityAt(i).model;
                          EXPECT_TRUE(app.shadowSettings().enabled);
                          previewBias = app.shadowSettings().depthBias;
                      },
@@ -100,7 +100,7 @@ namespace
                              app.scene().setShadows(s);
                          }
                          else if (frame == 7) { auto l = app.scene().lighting(); l.direction = {-1, -0.9f, -0.2f}; app.scene().setLighting(l); }
-                         else if (frame == 8) { auto pose = app.scene().entities()[0].transform; pose.setPosition(pose.position() + glm::vec3(0.4f, 0, 0.3f)); app.scene().setTransform(app.scene().entities()[0].id, pose); }
+                         else if (frame == 8) { auto pose = app.scene().entityAt(0).transform; pose.setPosition(pose.position() + glm::vec3(0.4f, 0, 0.3f)); app.scene().setTransform(app.scene().entityAt(0).id, pose); }
                          else if (frame == 9)
                          {
                              auto savedShadows = app.scene().shadows();
@@ -117,16 +117,16 @@ namespace
                          else if (frame == 10)
                          {
                              ASSERT_TRUE(editor->controller().load(app, "assets/scenes/mixed.json"));
-                             ASSERT_EQ(app.scene().entities().size(), 2u);
-                             EXPECT_TRUE(app.scene().entities()[0].model == models[0] && app.scene().entities()[1].model == models[1]);
+                             ASSERT_EQ(app.scene().entityCount(), 2u);
+                             EXPECT_TRUE(app.scene().entityAt(0).model == models[0] && app.scene().entityAt(1).model == models[1]);
                              ASSERT_TRUE(editor->controller().save(app, "mixed-copy.json") && editor->controller().load(app, "mixed-copy.json"));
                              EXPECT_TRUE(app.shadowSettings().enabled);
                          }
                          else if (frame == 11)
                          {
                              ASSERT_TRUE(editor->controller().load(app, "assets/scenes/shadows.json"));
-                             ASSERT_EQ(app.scene().entities().size(), 3u);
-                             for (size_t i = 0; i < 3; ++i) EXPECT_EQ(app.scene().entities()[i].model, models[i]);
+                             ASSERT_EQ(app.scene().entityCount(), 3u);
+                             for (size_t i = 0; i < 3; ++i) EXPECT_EQ(app.scene().entityAt(i).model, models[i]);
                              EXPECT_TRUE(app.shadowSettings().enabled);
                              EXPECT_FLOAT_EQ(app.shadowSettings().depthBias, previewBias);
                          }
@@ -193,7 +193,7 @@ namespace
 
                      // 切回 mixed.json（默认 Reinhard / 0 EV，且清空历史），再搭建 Avocado + Teapot + 地面 + 高强方向光场景。
                      ASSERT_TRUE(editor.controller().load(app, "assets/scenes/mixed.json"));
-                     const Scene::EntityId avocadoId = app.scene().entities()[0].id;
+                     const Scene::EntityId avocadoId = app.scene().entityAt(0).id;
                      editor.controller().select(app, avocadoId);
                      ASSERT_TRUE(editor.controller().setEntityShading(app, Render::ShadingMode::Pbr));
                      editor.controller().selectModel(true);
@@ -368,8 +368,8 @@ namespace
             session.run(
                 {[&](auto& app) {
                      editor.initialize(app, "assets/scenes/mixed.json");
-                     ASSERT_FALSE(app.scene().entities().empty());
-                     targetId = app.scene().entities()[0].id;
+                     ASSERT_FALSE(app.scene().entityCount() == 0);
+                     targetId = app.scene().entityAt(0).id;
                      editor.controller().select(app, targetId);
                      EXPECT_FALSE(app.fxaaEnabled());
                      EXPECT_FALSE(Resource::ResourceRegistry::instance()
@@ -740,8 +740,8 @@ namespace
             session.run(
                 {[&](auto& app) {
                      editor.initialize(app, "assets/scenes/shadows.json");
-                     ASSERT_FALSE(app.scene().entities().empty());
-                     editor.controller().select(app.scene().entities().front().id);
+                     ASSERT_FALSE(app.scene().entityCount() == 0);
+                     editor.controller().select(app.scene().entityAt(0).id);
                  },
                  [&](auto& app, const auto&) {
                      auto* propsWin = ImGui::FindWindowByName("Properties");

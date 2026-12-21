@@ -803,13 +803,13 @@ namespace
                                                           item.roughnessMode, item.roughness, item.metallicMode,
                                                           item.metallic);
                 });
-            ASSERT_EQ(rebuilt12.scene->entities().size(), 2u);
-            EXPECT_EQ(rebuilt12.scene->entities()[0].materialOverrides.size(), 1u);
-            EXPECT_TRUE(rebuilt12.scene->entities()[1].materialOverrides.empty());
-            ASSERT_TRUE(rebuilt12.scene->entities()[0].materialOverrides[0].compiled != nullptr);
-            EXPECT_TRUE(rebuilt12.scene->entities()[0].materialOverrides[0].compiled->material.valid());
-            EXPECT_TRUE(rebuilt12.scene->find(rebuilt12.scene->entities()[1].id)->materialOverrides.empty());
-            EXPECT_EQ(scene.find(rightId)->materialOverrides.size(), 0u);
+            ASSERT_EQ(rebuilt12.scene->entityCount(), 2u);
+            EXPECT_EQ(rebuilt12.scene->entityAt(0).materialOverrides.size(), 1u);
+            EXPECT_TRUE(rebuilt12.scene->entityAt(1).materialOverrides.empty());
+            ASSERT_TRUE(rebuilt12.scene->entityAt(0).materialOverrides[0].compiled != nullptr);
+            EXPECT_TRUE(rebuilt12.scene->entityAt(0).materialOverrides[0].compiled->material.valid());
+            EXPECT_TRUE(rebuilt12.scene->lookup(rebuilt12.scene->entityAt(1).id)->materialOverrides.empty());
+            EXPECT_EQ(scene.lookup(rightId)->materialOverrides.size(), 0u);
         }
         Resource::ResourceManager::instance().reset();
         Resource::ResourceManager::instance().bindAssetSource(nullptr);

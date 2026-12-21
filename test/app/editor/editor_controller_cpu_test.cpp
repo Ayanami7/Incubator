@@ -65,7 +65,7 @@ namespace
         controller.selectInOutliner(scene, clearColor, last, visible, true, false);
         EXPECT_TRUE(std::ranges::equal(controller.selectedEntities(), std::array{first, last}));
         EXPECT_EQ(controller.selected(), last);
-        EXPECT_EQ(scene.entities().size(), 4u);
+        EXPECT_EQ(scene.entityCount(), 4u);
         EXPECT_FALSE(controller.isDirty());
 
         const std::array changedFilter{filteredOut, child};
@@ -139,7 +139,7 @@ namespace
         EXPECT_TRUE(controller.confirmFileAction(scene, clearColor, fileIO.get()));
         EXPECT_EQ(controller.fileAction(), Editor::FileAction::None);
         EXPECT_EQ(controller.pendingAction(), Editor::PendingAction::None);
-        EXPECT_TRUE(scene.entities().empty());
+        EXPECT_TRUE(scene.entityCount() == 0);
         EXPECT_TRUE(controller.isDirty());
 
         // 脏状态下 Discard 立即执行 Exit。
@@ -168,7 +168,7 @@ namespace
         ASSERT_TRUE(controller.beginPanelTransaction(scene, clearColor, Editor::PanelTransactionKind::Lighting));
         EXPECT_EQ(controller.activePanelTransaction(), Editor::PanelTransactionKind::Lighting);
         EXPECT_TRUE(controller.canUndo());
-        EXPECT_EQ(scene.find(id)->name, "RenamedB");
+        EXPECT_EQ(scene.lookup(id)->name, "RenamedB");
 
         auto lighting = scene.lighting();
         lighting.intensity = 2.5f;
@@ -189,7 +189,7 @@ namespace
         EXPECT_TRUE(controller.undo(scene, clearColor));
         EXPECT_NE(scene.lighting().intensity, 2.5f);
         EXPECT_TRUE(controller.undo(scene, clearColor));
-        EXPECT_EQ(scene.find(id)->name, "PanelTarget");
+        EXPECT_EQ(scene.lookup(id)->name, "PanelTarget");
 
         // 外部事务激活期间（例如 Gizmo 拖拽），面板不得劫持或误提交该事务。
         controller.operations().beginTransaction(scene, clearColor);
@@ -252,8 +252,8 @@ namespace
         dragInput.position.x += 60.0;
         dragInput.select = {true, false, false};
         controller.input(scene, clearColor, extent, region, {1280.0, 720.0}, dragInput);
-        EXPECT_GT(scene.find(id)->transform.position().x, 0.2f);
-        const auto movedPosition = scene.find(id)->transform.position();
+        EXPECT_GT(scene.lookup(id)->transform.position().x, 0.2f);
+        const auto movedPosition = scene.lookup(id)->transform.position();
 
         App::UiInput releaseInput = dragInput;
         releaseInput.select = {false, false, true};
@@ -261,16 +261,16 @@ namespace
         EXPECT_FALSE(controller.gizmoDragging());
         EXPECT_TRUE(controller.canUndo());
         EXPECT_TRUE(controller.undo(scene, clearColor));
-        EXPECT_FLOAT_EQ(scene.find(id)->transform.position().x, 0.0f);
+        EXPECT_FLOAT_EQ(scene.lookup(id)->transform.position().x, 0.0f);
 
         // 光标移动与松键合在一个输入批次时，仍提交相同变换和一步撤销。
         controller.input(scene, clearColor, extent, region, {1280.0, 720.0}, pressInput);
         ASSERT_TRUE(controller.gizmoDragging());
         controller.input(scene, clearColor, extent, region, {1280.0, 720.0}, releaseInput);
         EXPECT_FALSE(controller.gizmoDragging());
-        EXPECT_EQ(scene.find(id)->transform.position(), movedPosition);
+        EXPECT_EQ(scene.lookup(id)->transform.position(), movedPosition);
         ASSERT_TRUE(controller.undo(scene, clearColor));
-        EXPECT_FLOAT_EQ(scene.find(id)->transform.position().x, 0.0f);
+        EXPECT_FLOAT_EQ(scene.lookup(id)->transform.position().x, 0.0f);
         EXPECT_FALSE(controller.canUndo());
     }
 
@@ -312,14 +312,14 @@ namespace
                 input.select = button;
                 controller.input(scene, color, extent, region, region.size, input, 6.0f);
             };
-            const auto startChild = scene.find(child)->transform.matrix();
+            const auto startChild = scene.lookup(child)->transform.matrix();
             const auto worldPosition = [&](Scene::EntityId id) { return glm::vec3((*scene.worldMatrix(id))[3]); };
             step(start, {true, true, false});
             ASSERT_TRUE(controller.gizmoDragging());
             step(end, {true, false, false});
             EXPECT_FALSE(controller.canUndo());
-            EXPECT_EQ(scene.find(child)->transform.matrix(), startChild);
-            const auto leftEdited = scene.find(left)->transform;
+            EXPECT_EQ(scene.lookup(child)->transform.matrix(), startChild);
+            const auto leftEdited = scene.lookup(left)->transform;
             const auto rightPos = worldPosition(right);
             const auto childPos = worldPosition(child);
             if (mode == Editor::GizmoMode::Translate)
@@ -351,7 +351,7 @@ namespace
             EXPECT_EQ(worldPosition(right), glm::vec3(1, 0, 0));
             EXPECT_EQ(worldPosition(child), glm::vec3(-1, 1, 0));
             ASSERT_TRUE(controller.redo(scene, color));
-            EXPECT_EQ(scene.find(left)->transform.matrix(), leftEdited.matrix());
+            EXPECT_EQ(scene.lookup(left)->transform.matrix(), leftEdited.matrix());
             ASSERT_TRUE(controller.undo(scene, color));
 
             step(start, {true, true, false});
@@ -403,23 +403,23 @@ namespace
             ASSERT_TRUE(controller.gizmoDragging());
             const auto end = start + glm::vec2(80, 0);
             step(end, {true, false, false}, false);
-            const float continuous = scene.find(left)->transform.position().x;
+            const float continuous = scene.lookup(left)->transform.position().x;
             EXPECT_GT(continuous, -0.4f);
             EXPECT_LT(continuous, -0.25f);
             step(end, {true, false, false}, true);
-            EXPECT_FLOAT_EQ(scene.find(left)->transform.position().x, -0.5f);
-            EXPECT_FLOAT_EQ(scene.find(right)->transform.position().x, group ? 1.5f : 1.0f);
+            EXPECT_FLOAT_EQ(scene.lookup(left)->transform.position().x, -0.5f);
+            EXPECT_FLOAT_EQ(scene.lookup(right)->transform.position().x, group ? 1.5f : 1.0f);
             controller.setSnapSettings({true});
             step(end, {true, false, false}, true);
-            EXPECT_FLOAT_EQ(scene.find(left)->transform.position().x, continuous);
+            EXPECT_FLOAT_EQ(scene.lookup(left)->transform.position().x, continuous);
             step(end, {true, false, false}, false);
-            EXPECT_FLOAT_EQ(scene.find(left)->transform.position().x, -0.5f);
+            EXPECT_FLOAT_EQ(scene.lookup(left)->transform.position().x, -0.5f);
             EXPECT_FALSE(controller.canUndo());
             step(end, {false, false, true}, false);
             ASSERT_TRUE(controller.undo(scene, color));
             EXPECT_FALSE(controller.canUndo());
-            EXPECT_FLOAT_EQ(scene.find(left)->transform.position().x, -1.0f);
-            EXPECT_FLOAT_EQ(scene.find(right)->transform.position().x, 1.0f);
+            EXPECT_FLOAT_EQ(scene.lookup(left)->transform.position().x, -1.0f);
+            EXPECT_FLOAT_EQ(scene.lookup(right)->transform.position().x, 1.0f);
             EXPECT_TRUE(controller.snapSettings().enabled);
         }
     }
@@ -490,15 +490,15 @@ namespace
         shortcut.focused = true;
         shortcut.keyCtrl = shortcut.dPressed = true;
         controller.handleShortcuts(scene, color, shortcut);
-        ASSERT_EQ(scene.entities().size(), 6u);
+        ASSERT_EQ(scene.entityCount(), 6u);
         ASSERT_EQ(controller.selectedEntities().size(), 3u);
         EXPECT_NE(controller.selected(), right);
         shortcut.keyCtrl = shortcut.dPressed = false;
         shortcut.deletePressed = true;
         controller.handleShortcuts(scene, color, shortcut);
-        EXPECT_EQ(scene.entities().size(), 3u);
+        EXPECT_EQ(scene.entityCount(), 3u);
         EXPECT_TRUE(controller.selectedEntities().empty());
-        EXPECT_EQ(scene.find(right)->parent, left);
+        EXPECT_EQ(scene.lookup(right)->parent, left);
     }
 
     TEST(EditorControllerTest, RefreshSceneFilesDiscoversSortedJsonAndFailsSilently)
@@ -572,17 +572,17 @@ namespace
 
         ASSERT_TRUE(controller.setVisible(scene, clearColor, second, false));
         EXPECT_EQ(controller.selected(), first);
-        EXPECT_FALSE(scene.find(second)->visible);
+        EXPECT_FALSE(scene.lookup(second)->visible);
         EXPECT_TRUE(controller.canUndo());
         EXPECT_TRUE(controller.isDirty());
 
         ASSERT_TRUE(controller.undo(scene, clearColor));
         EXPECT_EQ(controller.selected(), first);
-        EXPECT_TRUE(scene.find(second)->visible);
+        EXPECT_TRUE(scene.lookup(second)->visible);
 
         ASSERT_TRUE(controller.redo(scene, clearColor));
         EXPECT_EQ(controller.selected(), first);
-        EXPECT_FALSE(scene.find(second)->visible);
+        EXPECT_FALSE(scene.lookup(second)->visible);
     }
 
     TEST(EditorControllerTest, AssetBrowserTracksDirectoriesParentEmptyAndErrorsWithoutWindow)
@@ -736,12 +736,12 @@ namespace
 
         const auto parent = scene.createEntity({}, Scene::Transform({2.0f, 0.0f, 0.0f}), true, "Parent");
         const auto child = scene.createEntity({}, Scene::Transform({0.0f, 1.0f, 0.0f}), true, "Child");
-        const auto beforeLocal = scene.find(child)->transform.position();
+        const auto beforeLocal = scene.lookup(child)->transform.position();
 
         // 挂接成功记 1 步历史并保持局部变换。
         ASSERT_TRUE(controller.setParent(scene, clearColor, child, parent));
-        EXPECT_EQ(scene.find(child)->parent, parent);
-        EXPECT_EQ(scene.find(child)->transform.position(), beforeLocal);
+        EXPECT_EQ(scene.lookup(child)->parent, parent);
+        EXPECT_EQ(scene.lookup(child)->transform.position(), beforeLocal);
         EXPECT_TRUE(controller.canUndo());
         EXPECT_TRUE(controller.isDirty());
 
@@ -752,22 +752,22 @@ namespace
         // 删除有子级的实体被拒绝，设置错误提示且不新增历史。
         controller.select(parent);
         controller.deleteSelected(scene, clearColor);
-        EXPECT_NE(scene.find(parent), nullptr);
+        EXPECT_TRUE(scene.lookup(parent));
         EXPECT_TRUE(controller.messageError());
         EXPECT_NE(controller.message().find("children"), std::string::npos);
 
         // Undo 恢复为根，Redo 恢复挂接。
         ASSERT_TRUE(controller.undo(scene, clearColor));
-        EXPECT_FALSE(scene.find(child)->parent.valid());
+        EXPECT_FALSE(scene.lookup(child)->parent.valid());
         EXPECT_FALSE(controller.canUndo());
         ASSERT_TRUE(controller.redo(scene, clearColor));
-        EXPECT_EQ(scene.find(child)->parent, parent);
+        EXPECT_EQ(scene.lookup(child)->parent, parent);
 
         // 解除挂接同样可撤销重做。
         ASSERT_TRUE(controller.setParent(scene, clearColor, child, {}));
-        EXPECT_FALSE(scene.find(child)->parent.valid());
+        EXPECT_FALSE(scene.lookup(child)->parent.valid());
         ASSERT_TRUE(controller.undo(scene, clearColor));
-        EXPECT_EQ(scene.find(child)->parent, parent);
+        EXPECT_EQ(scene.lookup(child)->parent, parent);
     }
 
     TEST(EditorControllerTest, ChildWorldAxisTranslateGizmoSolvesUnderRotatedNonUniformParent)
@@ -839,7 +839,7 @@ namespace
         // 失焦取消应回滚到拖拽前局部位置；正常释放则提交 1 步撤销。
         controller.cancelInteraction(scene, clearColor, true, true);
         EXPECT_FALSE(controller.gizmoDragging());
-        EXPECT_EQ(scene.find(child)->transform.position(), glm::vec3(1.0f, 0.0f, 0.0f));
+        EXPECT_EQ(scene.lookup(child)->transform.position(), glm::vec3(1.0f, 0.0f, 0.0f));
         EXPECT_FALSE(controller.canUndo());
 
         controller.input(scene, clearColor, extent, region, {1280.0, 800.0}, hover);
@@ -852,7 +852,7 @@ namespace
         EXPECT_TRUE(controller.canUndo());
         EXPECT_GT(glm::vec3((*scene.worldMatrix(child))[3]).x, initialWorld.x + 0.1f);
         ASSERT_TRUE(controller.undo(scene, clearColor));
-        EXPECT_EQ(scene.find(child)->transform.position(), glm::vec3(1.0f, 0.0f, 0.0f));
+        EXPECT_EQ(scene.lookup(child)->transform.position(), glm::vec3(1.0f, 0.0f, 0.0f));
     }
 
     TEST(EditorControllerTest, EnvironmentSsaoAndSpotShadowChangesRoundTripThroughHistory)
@@ -1101,7 +1101,7 @@ namespace
         drag.select.pressed = false;
         drag.position = {xMid.x + 80.0, xMid.y};
         controller.input(scene, clearColor, extent, region, {1280.0, 800.0}, drag);
-        EXPECT_NE(scene.find(entityId)->transform.position(), glm::vec3(0.0f));
+        EXPECT_NE(scene.lookup(entityId)->transform.position(), glm::vec3(0.0f));
         EXPECT_FALSE(controller.buildViewportOverlay(scene, extent, region).marqueeRect);
 
         controller.beginSaveAs();
@@ -1109,7 +1109,7 @@ namespace
 
         controller.input(scene, clearColor, extent, region, {1280.0, 800.0}, drag);
         EXPECT_FALSE(controller.gizmoDragging());
-        EXPECT_EQ(scene.find(entityId)->transform.position(), glm::vec3(0.0f));
+        EXPECT_EQ(scene.lookup(entityId)->transform.position(), glm::vec3(0.0f));
         controller.cancelFileAction();
 
         // 3. 脏状态下 requestOpen 返回 true 并进入 PendingAction::Open，期间同样阻断视口输入与快捷键。
@@ -1119,7 +1119,7 @@ namespace
         release.select.down = false;
         release.select.released = true;
         controller.input(scene, clearColor, extent, region, {1280.0, 800.0}, release);
-        const glm::vec3 committedPos = scene.find(entityId)->transform.position();
+        const glm::vec3 committedPos = scene.lookup(entityId)->transform.position();
         EXPECT_NE(committedPos, glm::vec3(0.0f));
         ASSERT_TRUE(controller.requestOpen(scene, clearColor));
         EXPECT_EQ(controller.pendingAction(), Editor::PendingAction::Open);
@@ -1128,7 +1128,7 @@ namespace
         EXPECT_EQ(scene.camera().position(), camPos);
         controller.handleShortcuts(scene, clearColor, shortcuts);
         EXPECT_EQ(controller.gizmoMode(), Editor::GizmoMode::Translate);
-        EXPECT_EQ(scene.find(entityId)->transform.position(), committedPos);
+        EXPECT_EQ(scene.lookup(entityId)->transform.position(), committedPos);
     }
 
     TEST(EditorControllerTest, ShortcutsToggleGizmoSpaceSaveDuplicateAndDeleteWithoutImGui)
@@ -1169,15 +1169,15 @@ namespace
         ctrlD.keyCtrl = true;
         ctrlD.dPressed = true;
         controller.handleShortcuts(scene, clearColor, ctrlD);
-        EXPECT_EQ(scene.entities().size(), 2u);
+        EXPECT_EQ(scene.entityCount(), 2u);
         EXPECT_NE(controller.selected(), id);
 
         Editor::ShortcutInput delKey{};
         delKey.focused = true;
         delKey.deletePressed = true;
         controller.handleShortcuts(scene, clearColor, delKey);
-        EXPECT_EQ(scene.entities().size(), 1u);
-        EXPECT_NE(scene.find(id), nullptr);
+        EXPECT_EQ(scene.entityCount(), 1u);
+        EXPECT_TRUE(scene.lookup(id));
     }
 
     TEST(EditorControllerTest, RecentScenesDeduplicateCapAndPersistThroughFileIO)
@@ -1338,7 +1338,7 @@ namespace
         textState.hPressed = true;
         textState.f2Pressed = true;
         controller.handleShortcuts(scene, clearColor, textState);
-        EXPECT_TRUE(scene.find(child)->visible);
+        EXPECT_TRUE(scene.lookup(child)->visible);
         EXPECT_FALSE(controller.consumeRenameRequested());
 
         Editor::ShortcutInput popupState;
@@ -1347,7 +1347,7 @@ namespace
         popupState.hPressed = true;
         popupState.f2Pressed = true;
         controller.handleShortcuts(scene, clearColor, popupState);
-        EXPECT_TRUE(scene.find(child)->visible);
+        EXPECT_TRUE(scene.lookup(child)->visible);
         EXPECT_FALSE(controller.consumeRenameRequested());
 
         // 正常按下 H 隐藏 child。
@@ -1355,7 +1355,7 @@ namespace
         hideState.focused = true;
         hideState.hPressed = true;
         controller.handleShortcuts(scene, clearColor, hideState);
-        EXPECT_FALSE(scene.find(child)->visible);
+        EXPECT_FALSE(scene.lookup(child)->visible);
 
         // 正常按下 F2 请求行内重命名。
         Editor::ShortcutInput renameState;
@@ -1368,9 +1368,9 @@ namespace
         // 名称未改变时 renameEntity 不入 Undo 栈。
         EXPECT_FALSE(controller.renameEntity(scene, clearColor, child, "Child"));
         EXPECT_TRUE(controller.renameEntity(scene, clearColor, child, "ChildRenamed"));
-        EXPECT_EQ(scene.find(child)->name, "ChildRenamed");
+        EXPECT_EQ(scene.lookup(child)->name, "ChildRenamed");
         ASSERT_TRUE(controller.undo(scene, clearColor));
-        EXPECT_EQ(scene.find(child)->name, "Child");
+        EXPECT_EQ(scene.lookup(child)->name, "Child");
 
         // 隐藏多个实体后 Alt+H 单步恢复全部可见。
         ASSERT_TRUE(controller.setVisible(scene, clearColor, grandChild, false));
@@ -1379,10 +1379,10 @@ namespace
         showAllState.keyAlt = true;
         showAllState.hPressed = true;
         controller.handleShortcuts(scene, clearColor, showAllState);
-        EXPECT_TRUE(scene.find(child)->visible);
-        EXPECT_TRUE(scene.find(grandChild)->visible);
+        EXPECT_TRUE(scene.lookup(child)->visible);
+        EXPECT_TRUE(scene.lookup(grandChild)->visible);
         ASSERT_TRUE(controller.undo(scene, clearColor));
-        EXPECT_FALSE(scene.find(child)->visible);
-        EXPECT_FALSE(scene.find(grandChild)->visible);
+        EXPECT_FALSE(scene.lookup(child)->visible);
+        EXPECT_FALSE(scene.lookup(grandChild)->visible);
     }
 }  // namespace

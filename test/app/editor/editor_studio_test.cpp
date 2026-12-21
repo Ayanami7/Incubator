@@ -52,7 +52,7 @@ namespace Incubator::Test
                          [&](auto& app, const auto&) {
                              if (++frame == 3)
                              {
-                                 ASSERT_EQ(app.scene().entities().size(), 3u);
+                                 ASSERT_EQ(app.scene().entityCount(), 3u);
                                  editor.controller().refreshSceneFiles(app);
                                  const std::vector<std::string> expectedScenes{"scenes/studio.json"};
                                  EXPECT_EQ(editor.controller().sceneFiles(), expectedScenes);
@@ -99,7 +99,7 @@ namespace Incubator::Test
                          [&](auto& app, const auto&) {
                              if (++frame == 3)
                              {
-                                 EXPECT_EQ(app.scene().entities().size(), 4u);
+                                 EXPECT_EQ(app.scene().entityCount(), 4u);
                                  EXPECT_TRUE(app.iblEnabled());
                                  verified = true;
                                  app.requestExit();
@@ -180,7 +180,7 @@ namespace Incubator::Test
                          if (frame == 2)
                          {
                              // 进入空白状态并自动打开恢复弹窗，建议新建 Studio (2)。
-                             EXPECT_TRUE(app.scene().entities().empty());
+                             EXPECT_TRUE(app.scene().entityCount() == 0);
                              EXPECT_TRUE(editor.controller().isCreateStudioCopyOpen());
                              EXPECT_TRUE(editor.controller().messageError());
                              EXPECT_EQ(Utils::Utf8::toFsPath(editor.controller().studioCopyPathBuffer().data())
@@ -274,7 +274,7 @@ namespace Incubator::Test
                          if (frame == 2)
                          {
                              // 模板缺失时进入空白可编辑状态，给出错误提示且不误弹窗或创建空目录。
-                             EXPECT_TRUE(app.scene().entities().empty());
+                             EXPECT_TRUE(app.scene().entityCount() == 0);
                              EXPECT_TRUE(editor.controller().messageError());
                              EXPECT_NE(editor.controller().message().find("template"), std::string::npos);
                              EXPECT_FALSE(editor.controller().isCreateStudioCopyOpen());
@@ -282,7 +282,7 @@ namespace Incubator::Test
 
                              // 空白状态下仍可正常编辑并保存退出。
                              EXPECT_TRUE(editor.controller().addModel(app, GLTF));
-                             EXPECT_EQ(app.scene().entities().size(), 1u);
+                             EXPECT_EQ(app.scene().entityCount(), 1u);
                              app.requestExit();
                          }
                      },
@@ -359,8 +359,8 @@ namespace Incubator::Test
                          if (++settleFrames < 4)
                              return;
 
-                         ASSERT_EQ(app.scene().entities().size(), 3u);
-                         const auto& helmet = app.scene().entities()[0];
+                         ASSERT_EQ(app.scene().entityCount(), 3u);
+                         const auto helmet = app.scene().entityAt(0);
                          ASSERT_TRUE(helmet.model);
                          EXPECT_TRUE(helmet.model->bounds().has_value());
                          EXPECT_GE(helmet.model->meshes().size(), 1u);

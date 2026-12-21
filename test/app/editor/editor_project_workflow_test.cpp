@@ -91,7 +91,7 @@ namespace Incubator::Test
                              else if (frame == 5)
                              {
                                  EXPECT_FALSE(editor.controller().isDirty());
-                                 EXPECT_EQ(app.scene().entities().size(), 1u);
+                                 EXPECT_EQ(app.scene().entityCount(), 1u);
                                  EXPECT_EQ(app.scene().environmentPath(), "env/studio_custom.hdr");
                                  done = true;
                                  app.requestExit();
@@ -145,8 +145,8 @@ namespace Incubator::Test
                              }
                              if (frame == 4)
                              {
-                                 ASSERT_EQ(app.scene().entities().size(), 1u);
-                                 ASSERT_NE(app.scene().entities()[0].model, nullptr);
+                                 ASSERT_EQ(app.scene().entityCount(), 1u);
+                                 ASSERT_NE(app.scene().entityAt(0).model, nullptr);
                                  EXPECT_EQ(app.scene().environmentPath(), "env/studio_custom.hdr");
                                  EXPECT_FALSE(editor.controller().isDirty());
                                  verified = true;
@@ -229,7 +229,7 @@ namespace Incubator::Test
 
                                  // 取消多场景初始选择框后保留当前项目空白场景。
                                  EXPECT_TRUE(editor.controller().scenePath().empty());
-                                 EXPECT_TRUE(app.scene().entities().empty());
+                                 EXPECT_TRUE(app.scene().entityCount() == 0);
                                  ASSERT_TRUE(editor.controller().addModel(app, "models/minimal_gltf/model.gltf"));
                                  EXPECT_TRUE(editor.controller().isDirty());
 
@@ -246,7 +246,7 @@ namespace Incubator::Test
                              {
                                  // 确认加载后可保存新场景到 <project>/scenes/ 下。
                                  ASSERT_FALSE(editor.controller().isDirty());
-                                 ASSERT_EQ(app.scene().entities().size(), 1u);
+                                 ASSERT_EQ(app.scene().entityCount(), 1u);
                                  ASSERT_TRUE(editor.controller().save(app, "created_in_project.json"));
                                  EXPECT_TRUE(fs::is_regular_file(project / "scenes/created_in_project.json"));
                                  finished = true;
@@ -370,8 +370,8 @@ namespace Incubator::Test
                              EXPECT_EQ(app.assetSource().root().lexically_normal(), (projB / "assets").lexically_normal());
                              EXPECT_EQ(app.thumbnails().size(), 0u);
                              EXPECT_FALSE(editor.controller().isDirty());
-                             ASSERT_EQ(app.scene().entities().size(), 1u);
-                             EXPECT_EQ(app.scene().entities()[0].name, "BetaMarker");
+                             ASSERT_EQ(app.scene().entityCount(), 1u);
+                             EXPECT_EQ(app.scene().entityAt(0).name, "BetaMarker");
 
                              ASSERT_TRUE(editor.controller().browseDirectory("textures"));
                              bool sawBeta = false;
@@ -386,7 +386,7 @@ namespace Incubator::Test
                              EXPECT_TRUE(sawBeta);
                              EXPECT_FALSE(sawAlpha);
                              ASSERT_TRUE(editor.controller().addModel(app, "models/minimal_obj/model.obj"));
-                             ASSERT_EQ(app.scene().entities().size(), 2u);
+                             ASSERT_EQ(app.scene().entityCount(), 2u);
 
                              // 通过 Open Recent 跨项目切回 projA（脏状态 -> Discard）。
                              editor.controller().requestOpenRecent(app, normalizeForwardSlashes(projA / "scenes/alpha.json"));
@@ -394,8 +394,8 @@ namespace Incubator::Test
                          else if (frame == 18)
                          {
                              EXPECT_EQ(app.assetSource().root().lexically_normal(), (projA / "assets").lexically_normal());
-                             ASSERT_EQ(app.scene().entities().size(), 1u);
-                             EXPECT_EQ(app.scene().entities()[0].name, "AlphaMarker");
+                             ASSERT_EQ(app.scene().entityCount(), 1u);
+                             EXPECT_EQ(app.scene().entityAt(0).name, "AlphaMarker");
                              finished = true;
                              app.requestExit();
                          }

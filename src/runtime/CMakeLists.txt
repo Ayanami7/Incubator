@@ -23,6 +23,16 @@ set(CORE_SOURCES
     core/math/frustum.cpp
 )
 
+# ECS 模块头文件
+set(ECS_HEADERS
+    ecs/entity.h
+    ecs/registry.h
+    ecs/view.h
+    ecs/detail/entity_pool.h
+    ecs/detail/sparse_set.h
+    ecs/detail/storage.h
+)
+
 # platform 模块头文件/源文件
 set(PLATFORM_HEADERS
     platform/fileio/fileio.h
@@ -142,6 +152,7 @@ set(RENDER_SOURCES
 # 合并所有头文件和源文件到一个变量
 set(SCENE_HEADERS
     scene/entity.h
+    scene/detail/entity_components.h
     scene/scene.h
     scene/scene_description.h
     scene/scene_rebuild.h
@@ -177,6 +188,7 @@ set(MODEL_SOURCES
 set(ALL_HEADERS
     ${MODEL_HEADERS}
     ${CORE_HEADERS}
+    ${ECS_HEADERS}
     ${PLATFORM_HEADERS}
     ${RESOURCE_HEADERS}
     ${RENDER_HEADERS}

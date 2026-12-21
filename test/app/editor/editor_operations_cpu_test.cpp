@@ -47,18 +47,18 @@ namespace
         EXPECT_TRUE(selection.rename(scene, "中文 ## 名称"));
         EXPECT_TRUE(selection.setVisible(scene, false));
         EXPECT_TRUE(selection.setTransform(scene, Scene::Transform({1, 2, 3})));
-        EXPECT_EQ(scene.find(first)->name, "中文 ## 名称");
-        EXPECT_FALSE(scene.find(first)->visible);
-        EXPECT_EQ(scene.find(first)->transform.position(), glm::vec3(1, 2, 3));
-        EXPECT_TRUE(scene.find(second)->name.empty());
+        EXPECT_EQ(scene.lookup(first)->name, "中文 ## 名称");
+        EXPECT_FALSE(scene.lookup(first)->visible);
+        EXPECT_EQ(scene.lookup(first)->transform.position(), glm::vec3(1, 2, 3));
+        EXPECT_TRUE(scene.lookup(second)->name.empty());
         selection.remove(scene);
         EXPECT_FALSE(selection.selected().valid());
-        EXPECT_EQ(scene.find(first), nullptr);
-        EXPECT_NE(scene.find(second), nullptr);
+        EXPECT_FALSE(scene.lookup(first));
+        EXPECT_TRUE(scene.lookup(second));
         selection.select(second);
         selection.clear(scene);
         EXPECT_FALSE(selection.selected().valid());
-        EXPECT_TRUE(scene.entities().empty());
+        EXPECT_TRUE(scene.entityCount() == 0);
     }
 
     TEST(EditorSelectionTest, DuplicateNamesAndSelectionFollowEntityIdentity)
@@ -71,20 +71,20 @@ namespace
         const auto copy = selection.duplicate(scene);
         ASSERT_TRUE(copy.valid());
         EXPECT_EQ(selection.selected(), copy);
-        EXPECT_EQ(scene.find(first)->name, "测试 ##");
-        EXPECT_EQ(scene.find(copy)->name, "测试 ## 副本");
-        EXPECT_FALSE(scene.find(copy)->visible);
-        EXPECT_EQ(scene.find(copy)->transform.matrix(), scene.find(first)->transform.matrix());
+        EXPECT_EQ(scene.lookup(first)->name, "测试 ##");
+        EXPECT_EQ(scene.lookup(copy)->name, "测试 ## 副本");
+        EXPECT_FALSE(scene.lookup(copy)->visible);
+        EXPECT_EQ(scene.lookup(copy)->transform.matrix(), scene.lookup(first)->transform.matrix());
         const auto empty = scene.createEntity();
         selection.select(empty);
         const auto unnamed = selection.duplicate(scene);
         ASSERT_TRUE(unnamed.valid());
-        EXPECT_EQ(scene.find(unnamed)->name, "未命名 副本");
+        EXPECT_EQ(scene.lookup(unnamed)->name, "未命名 副本");
         ASSERT_TRUE(scene.destroyEntity(unnamed));
         EXPECT_FALSE(selection.duplicate(scene).valid());
         selection.remove(scene);
         EXPECT_FALSE(selection.selected().valid());
-        EXPECT_EQ(scene.entities().size(), 3u);
+        EXPECT_EQ(scene.entityCount(), 3u);
     }
 
     TEST(EditorSelectionTest, PreservesOrderAndPrimaryAcrossMultipleSelectionChanges)
@@ -134,11 +134,11 @@ namespace
         operations.selectMany(after, third);
 
         ASSERT_TRUE(operations.undo(scene, clearColor));
-        EXPECT_TRUE(scene.find(first)->visible);
+        EXPECT_TRUE(scene.lookup(first)->visible);
         EXPECT_TRUE(std::ranges::equal(operations.selectedEntities(), before));
         EXPECT_EQ(operations.selected(), second);
         ASSERT_TRUE(operations.redo(scene, clearColor));
-        EXPECT_FALSE(scene.find(first)->visible);
+        EXPECT_FALSE(scene.lookup(first)->visible);
         EXPECT_TRUE(std::ranges::equal(operations.selectedEntities(), after));
         EXPECT_EQ(operations.selected(), third);
     }
@@ -162,20 +162,20 @@ namespace
         ASSERT_EQ(selected.size(), 2u);
         EXPECT_EQ(selected.front(), childCopy);
         const auto parentCopy = selected.back();
-        EXPECT_EQ(scene.find(childCopy)->parent, parentCopy);
-        EXPECT_EQ(scene.find(parentCopy)->parent, external);
-        EXPECT_FALSE(scene.find(childCopy)->visible);
-        EXPECT_EQ(scene.find(childCopy)->name, "Child 副本");
-        EXPECT_EQ(scene.find(childCopy)->transform.matrix(), scene.find(child)->transform.matrix());
+        EXPECT_EQ(scene.lookup(childCopy)->parent, parentCopy);
+        EXPECT_EQ(scene.lookup(parentCopy)->parent, external);
+        EXPECT_FALSE(scene.lookup(childCopy)->visible);
+        EXPECT_EQ(scene.lookup(childCopy)->name, "Child 副本");
+        EXPECT_EQ(scene.lookup(childCopy)->transform.matrix(), scene.lookup(child)->transform.matrix());
 
         ASSERT_TRUE(operations.undo(scene, color));
         EXPECT_FALSE(operations.canUndo());
-        EXPECT_EQ(scene.entities().size(), 3u);
+        EXPECT_EQ(scene.entityCount(), 3u);
         EXPECT_TRUE(std::ranges::equal(operations.selectedEntities(), originals));
         ASSERT_TRUE(operations.redo(scene, color));
         EXPECT_TRUE(std::ranges::equal(operations.selectedEntities(), std::array{childCopy, parentCopy}));
         EXPECT_EQ(operations.selected(), childCopy);
-        EXPECT_EQ(scene.find(childCopy)->parent, parentCopy);
+        EXPECT_EQ(scene.lookup(childCopy)->parent, parentCopy);
     }
 
     TEST(EditorOperationsHistoryTest, RemoveSelectedProtectsRemainingBranchesAndDeletesCompleteSubtrees)
@@ -193,27 +193,27 @@ namespace
         const std::array partial{root, leaf, parent};
         operations.selectMany(partial, root);
         ASSERT_TRUE(operations.removeSelected(scene, color));
-        EXPECT_EQ(scene.find(leaf), nullptr);
-        EXPECT_EQ(scene.find(child)->parent, parent);
-        EXPECT_EQ(scene.find(parent)->parent, root);
+        EXPECT_FALSE(scene.lookup(leaf));
+        EXPECT_EQ(scene.lookup(child)->parent, parent);
+        EXPECT_EQ(scene.lookup(parent)->parent, root);
         EXPECT_TRUE(operations.messageError());
         EXPECT_NE(operations.message().find("Kept 2"), std::string::npos);
         EXPECT_TRUE(std::ranges::equal(operations.selectedEntities(), std::array{root, parent}));
         EXPECT_FALSE(operations.removeSelected(scene, color));
         ASSERT_TRUE(operations.undo(scene, color));
         EXPECT_FALSE(operations.canUndo());
-        EXPECT_EQ(scene.find(leaf)->parent, root);
+        EXPECT_EQ(scene.lookup(leaf)->parent, root);
         EXPECT_TRUE(std::ranges::equal(operations.selectedEntities(), partial));
 
         const std::array whole{parent, leaf, root, child};
         operations.selectMany(whole, child);
         ASSERT_TRUE(operations.remove(scene, color));
-        EXPECT_TRUE(scene.entities().empty());
+        EXPECT_TRUE(scene.entityCount() == 0);
         EXPECT_TRUE(operations.selectedEntities().empty());
         ASSERT_TRUE(operations.undo(scene, color));
         EXPECT_FALSE(operations.canUndo());
-        EXPECT_EQ(scene.find(parent)->parent, root);
-        EXPECT_EQ(scene.find(child)->parent, parent);
+        EXPECT_EQ(scene.lookup(parent)->parent, root);
+        EXPECT_EQ(scene.lookup(child)->parent, parent);
         EXPECT_TRUE(std::ranges::equal(operations.selectedEntities(), whole));
         EXPECT_EQ(operations.selected(), child);
     }
@@ -229,13 +229,13 @@ namespace
         operations.selectMany(std::array{first, second}, second);
         EXPECT_TRUE(operations.setSelectedVisible(scene, color, false));
         EXPECT_TRUE(operations.setSelectedVisible(scene, color, false));
-        EXPECT_FALSE(scene.find(first)->visible);
-        EXPECT_FALSE(scene.find(second)->visible);
-        EXPECT_TRUE(scene.find(other)->visible);
+        EXPECT_FALSE(scene.lookup(first)->visible);
+        EXPECT_FALSE(scene.lookup(second)->visible);
+        EXPECT_TRUE(scene.lookup(other)->visible);
         ASSERT_TRUE(operations.undo(scene, color));
         EXPECT_FALSE(operations.canUndo());
-        EXPECT_TRUE(scene.find(first)->visible);
-        EXPECT_FALSE(scene.find(second)->visible);
+        EXPECT_TRUE(scene.lookup(first)->visible);
+        EXPECT_FALSE(scene.lookup(second)->visible);
         EXPECT_TRUE(std::ranges::equal(operations.selectedEntities(), std::array{first, second}));
         EXPECT_EQ(operations.selected(), second);
     }
@@ -324,9 +324,9 @@ namespace
         EXPECT_THROW(operations.setLighting(scene, clearColor, badLighting), Error::Exception);
         operations.select(idA);
         ASSERT_TRUE(operations.remove(scene, clearColor));
-        EXPECT_EQ(scene.find(idA), nullptr);
+        EXPECT_FALSE(scene.lookup(idA));
         ASSERT_TRUE(operations.clear(scene, clearColor));
-        EXPECT_TRUE(scene.entities().empty());
+        EXPECT_TRUE(scene.entityCount() == 0);
         EXPECT_TRUE(operations.isDirty());
 
         operations.select(idCopy);
@@ -334,13 +334,13 @@ namespace
 
         // 逐步撤销全部 8 次离散编辑并检查恢复状态及初始修订脏状态。
         ASSERT_TRUE(operations.undo(scene, clearColor));
-        ASSERT_EQ(scene.entities().size(), 2u);
-        EXPECT_TRUE(scene.entities()[0].id == idB && scene.entities()[1].id == idCopy);
+        ASSERT_EQ(scene.entityCount(), 2u);
+        EXPECT_TRUE(scene.entityAt(0).id == idB && scene.entityAt(1).id == idCopy);
 
         ASSERT_TRUE(operations.undo(scene, clearColor));
-        ASSERT_EQ(scene.entities().size(), 3u);
-        EXPECT_TRUE(scene.entities()[0].id == idA && scene.entities()[0].name == "重命名A" &&
-                    !scene.entities()[0].visible && scene.entities()[0].transform.position() == glm::vec3(9, 8, 7) &&
+        ASSERT_EQ(scene.entityCount(), 3u);
+        EXPECT_TRUE(scene.entityAt(0).id == idA && scene.entityAt(0).name == "重命名A" &&
+                    !scene.entityAt(0).visible && scene.entityAt(0).transform.position() == glm::vec3(9, 8, 7) &&
                     operations.selected() == idA);
 
         ASSERT_TRUE(operations.undo(scene, clearColor));
@@ -348,14 +348,14 @@ namespace
         ASSERT_TRUE(operations.undo(scene, clearColor));
         EXPECT_FLOAT_EQ(scene.lighting().intensity, 1.0f);
         ASSERT_TRUE(operations.undo(scene, clearColor));
-        EXPECT_TRUE(scene.find(idCopy) == nullptr && operations.selected() == idA);
+        EXPECT_TRUE(!scene.lookup(idCopy) && operations.selected() == idA);
 
         ASSERT_TRUE(operations.undo(scene, clearColor));
-        EXPECT_EQ(scene.find(idA)->transform.position(), glm::vec3(1, 0, 0));
+        EXPECT_EQ(scene.lookup(idA)->transform.position(), glm::vec3(1, 0, 0));
         ASSERT_TRUE(operations.undo(scene, clearColor));
-        EXPECT_TRUE(scene.find(idA)->visible && operations.isDirty());
+        EXPECT_TRUE(scene.lookup(idA)->visible && operations.isDirty());
         ASSERT_TRUE(operations.undo(scene, clearColor));
-        EXPECT_TRUE(scene.find(idA)->name == "原始A" && !operations.isDirty() && !operations.canUndo() && operations.canRedo());
+        EXPECT_TRUE(scene.lookup(idA)->name == "原始A" && !operations.isDirty() && !operations.canUndo() && operations.canRedo());
 
         // 之后新建实体 ID 不与历史 Copy 冲突。
         const auto idNew = scene.createEntity();
@@ -364,9 +364,9 @@ namespace
 
         // 连续重做前 2 步后执行新编辑应截断 redo 栈。
         ASSERT_TRUE(operations.redo(scene, clearColor));
-        EXPECT_TRUE(operations.isDirty() && scene.find(idA)->name == "重命名A");
+        EXPECT_TRUE(operations.isDirty() && scene.lookup(idA)->name == "重命名A");
         ASSERT_TRUE(operations.redo(scene, clearColor));
-        EXPECT_TRUE(!scene.find(idA)->visible && operations.canRedo());
+        EXPECT_TRUE(!scene.lookup(idA)->visible && operations.canRedo());
         ASSERT_TRUE(operations.setTransform(scene, clearColor, Scene::Transform({5, 5, 5})));
         EXPECT_FALSE(operations.canRedo());
 
@@ -379,7 +379,7 @@ namespace
         EXPECT_EQ(bounded.historyEntries().front().label, "Oldest available state");
         size_t undos = 0; while (bounded.undo(boundedScene, boundedColor)) ++undos;
         EXPECT_TRUE(undos == Editor::EditorOperations::MAX_HISTORY &&
-                    boundedScene.find(target)->transform.position().x == 1.0f && bounded.isDirty());
+                    boundedScene.lookup(target)->transform.position().x == 1.0f && bounded.isDirty());
 
         // 显示设置：离散切换记 1 步，连续事务合并为 1 步，Undo/Redo 正确恢复，Off 保留 EV。
         Editor::EditorOperations displayOps;
@@ -453,8 +453,8 @@ namespace
         EXPECT_TRUE(operations.commitTransaction(scene, clearColor) && !operations.inTransaction() && operations.canUndo() && operations.isDirty());
         ASSERT_TRUE(operations.undo(scene, clearColor));
         EXPECT_TRUE(!operations.canUndo() && !operations.isDirty() && operations.canRedo() &&
-                    scene.find(entityId)->name == "初始名称" && scene.find(entityId)->visible &&
-                    scene.find(entityId)->transform.position() == glm::vec3(0, 0, 0) &&
+                    scene.lookup(entityId)->name == "初始名称" && scene.lookup(entityId)->visible &&
+                    scene.lookup(entityId)->transform.position() == glm::vec3(0, 0, 0) &&
                     scene.lighting().intensity == 1.0f && clearColor == (std::array<float, 4>{0.12f, 0.16f, 0.22f, 1.0f}));
 
         // 修改后又改回原值的无变化事务静默丢弃，不清空 redo 栈。
@@ -469,21 +469,21 @@ namespace
                     operations.setClearColor(scene, clearColor, {0.9f, 0.1f, 0.1f, 1.0f}));
         EXPECT_TRUE(operations.cancelTransaction(scene, clearColor) && !operations.inTransaction() &&
                     !operations.canUndo() && !operations.isDirty() && operations.canRedo());
-        EXPECT_TRUE(scene.find(entityId)->name == "初始名称" && clearColor == (std::array<float, 4>{0.12f, 0.16f, 0.22f, 1.0f}));
+        EXPECT_TRUE(scene.lookup(entityId)->name == "初始名称" && clearColor == (std::array<float, 4>{0.12f, 0.16f, 0.22f, 1.0f}));
 
         // 离散操作和 undo 在事务挂起时自动先结算再执行。
         ASSERT_TRUE(operations.redo(scene, clearColor));
-        EXPECT_EQ(scene.find(entityId)->name, "最终名称");
+        EXPECT_EQ(scene.lookup(entityId)->name, "最终名称");
         operations.beginTransaction(scene, clearColor);
         ASSERT_TRUE(operations.setTransform(scene, clearColor, Scene::Transform({10, 0, 0})));
         const auto copyId = operations.duplicate(scene, clearColor);
         ASSERT_TRUE(copyId.valid());
         EXPECT_FALSE(operations.inTransaction());
         ASSERT_TRUE(operations.undo(scene, clearColor));
-        EXPECT_EQ(scene.find(copyId), nullptr);
-        EXPECT_EQ(scene.find(entityId)->transform.position(), glm::vec3(10, 0, 0));
+        EXPECT_FALSE(scene.lookup(copyId));
+        EXPECT_EQ(scene.lookup(entityId)->transform.position(), glm::vec3(10, 0, 0));
         ASSERT_TRUE(operations.undo(scene, clearColor));
-        EXPECT_EQ(scene.find(entityId)->transform.position(), glm::vec3(4, 5, 6));
+        EXPECT_EQ(scene.lookup(entityId)->transform.position(), glm::vec3(4, 5, 6));
 
         operations.beginTransaction(scene, clearColor);
         auto modifiedLight = scene.lighting();
@@ -532,7 +532,7 @@ namespace
         ASSERT_TRUE(loaded.has_value());
         EXPECT_TRUE(operations.currentFile() == secondary && !operations.isDirty() && !operations.canUndo() &&
                     !operations.canRedo() && !operations.selected().valid());
-        ASSERT_TRUE(loaded->scene->entities().size() == 1u && loaded->scene->entities()[0].name == "已加载");
+        ASSERT_TRUE(loaded->scene->entityCount() == 1u && loaded->scene->entityAt(0).name == "已加载");
         fs::remove_all(sandbox);
     }
 
@@ -658,20 +658,20 @@ namespace
         EXPECT_FALSE(operations.jumpToHistory(scene, clearColor, 99u));
         ASSERT_TRUE(operations.jumpToHistory(scene, clearColor, 0u));
         EXPECT_FALSE(operations.isDirty());
-        EXPECT_EQ(scene.find(id)->name, "Item");
+        EXPECT_EQ(scene.lookup(id)->name, "Item");
         EXPECT_FLOAT_EQ(scene.lighting().intensity, 1.0f);
         EXPECT_EQ(operations.redoLabel(), "Rename object");
 
         ASSERT_TRUE(operations.jumpToHistory(scene, clearColor, 2u));
         EXPECT_TRUE(operations.isDirty());
-        EXPECT_EQ(scene.find(id)->name, "Step1");
+        EXPECT_EQ(scene.lookup(id)->name, "Step1");
         EXPECT_FLOAT_EQ(scene.lighting().intensity, 2.5f);
-        EXPECT_EQ(scene.find(id)->transform.position(), glm::vec3(0.0f, 0.0f, 0.0f));
+        EXPECT_EQ(scene.lookup(id)->transform.position(), glm::vec3(0.0f, 0.0f, 0.0f));
         EXPECT_EQ(operations.undoLabel(), "Move light");
         EXPECT_EQ(operations.redoLabel(), "Transform object");
 
         ASSERT_TRUE(operations.jumpToHistory(scene, clearColor, 3u));
-        EXPECT_EQ(scene.find(id)->transform.position(), glm::vec3(3.0f, 0.0f, 0.0f));
+        EXPECT_EQ(scene.lookup(id)->transform.position(), glm::vec3(3.0f, 0.0f, 0.0f));
     }
 
     TEST(EditorOperationsHistoryTest, ResetSelectedTransformFoldsIntoSingleUndoAndIgnoresNoOps)
@@ -693,26 +693,26 @@ namespace
         operations.selectMany(sel, a);
 
         ASSERT_TRUE(operations.resetSelectedTransform(scene, clearColor, true, false, false));
-        EXPECT_EQ(scene.find(a)->transform.position(), glm::vec3(0.0f));
-        EXPECT_EQ(scene.find(b)->transform.position(), glm::vec3(0.0f));
+        EXPECT_EQ(scene.lookup(a)->transform.position(), glm::vec3(0.0f));
+        EXPECT_EQ(scene.lookup(b)->transform.position(), glm::vec3(0.0f));
         EXPECT_EQ(operations.undoLabel(), "Reset position");
         EXPECT_FALSE(operations.resetSelectedTransform(scene, clearColor, true, false, false));
 
         ASSERT_TRUE(operations.resetSelectedTransform(scene, clearColor, false, true, false));
-        EXPECT_NEAR(std::abs(glm::dot(scene.find(a)->transform.rotation(), glm::quat(1.0f, 0.0f, 0.0f, 0.0f))), 1.0f,
+        EXPECT_NEAR(std::abs(glm::dot(scene.lookup(a)->transform.rotation(), glm::quat(1.0f, 0.0f, 0.0f, 0.0f))), 1.0f,
                     1e-5f);
         EXPECT_EQ(operations.undoLabel(), "Reset rotation");
 
         ASSERT_TRUE(operations.resetSelectedTransform(scene, clearColor, false, false, true));
-        EXPECT_EQ(scene.find(a)->transform.scale(), glm::vec3(1.0f));
-        EXPECT_EQ(scene.find(b)->transform.scale(), glm::vec3(1.0f));
+        EXPECT_EQ(scene.lookup(a)->transform.scale(), glm::vec3(1.0f));
+        EXPECT_EQ(scene.lookup(b)->transform.scale(), glm::vec3(1.0f));
         EXPECT_EQ(operations.undoLabel(), "Reset scale");
 
         ASSERT_TRUE(operations.undo(scene, clearColor));
-        EXPECT_EQ(scene.find(a)->transform.scale(), glm::vec3(2.0f));
+        EXPECT_EQ(scene.lookup(a)->transform.scale(), glm::vec3(2.0f));
         ASSERT_TRUE(operations.undo(scene, clearColor));
         ASSERT_TRUE(operations.undo(scene, clearColor));
-        EXPECT_EQ(scene.find(a)->transform.position(), glm::vec3(2.0f, 3.0f, 4.0f));
+        EXPECT_EQ(scene.lookup(a)->transform.position(), glm::vec3(2.0f, 3.0f, 4.0f));
         EXPECT_FALSE(operations.isDirty());
     }
 }  // namespace

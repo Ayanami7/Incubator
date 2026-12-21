@@ -34,13 +34,13 @@ namespace
                          ASSERT_TRUE(operations.setParent(scene, clearColor, child, first));
                          ASSERT_TRUE(operations.setVisible(scene, clearColor, child, false));
                          operations.select(first);
-                         const auto oldModel = scene.find(first)->model;
-                         const auto oldCompiled = scene.find(first)->materialOverrides[0].compiled;
+                         const auto oldModel = scene.lookup(first)->model;
+                         const auto oldCompiled = scene.lookup(first)->materialOverrides[0].compiled;
                          ASSERT_TRUE(oldCompiled);
-                         ASSERT_EQ(scene.find(child)->model, oldModel);
-                         const auto childName = scene.find(child)->name;
-                         const auto childTransform = scene.find(child)->transform.matrix();
-                         const auto initialPosition = scene.find(first)->transform.position();
+                         ASSERT_EQ(scene.lookup(child)->model, oldModel);
+                         const auto childName = scene.lookup(child)->name;
+                         const auto childTransform = scene.lookup(child)->transform.matrix();
+                         const auto initialPosition = scene.lookup(first)->transform.position();
                          ASSERT_TRUE(operations.save(app.fileIO(), scene, clearColor, "reload-test.json"));
                          const glm::vec3 moved{2, 3, 4};
                          ASSERT_TRUE(operations.setTransform(scene, clearColor, Scene::Transform(moved)));
@@ -57,7 +57,7 @@ namespace
                          operations.beginTransaction(scene, clearColor);
                          EXPECT_FALSE(operations.reloadModel(scene, GLTF));
                          EXPECT_NE(operations.message().find("active edit"), std::string::npos);
-                         EXPECT_EQ(scene.find(first)->model, oldModel);
+                         EXPECT_EQ(scene.lookup(first)->model, oldModel);
                          EXPECT_FALSE(operations.commitTransaction(scene, clearColor));
 
                          const auto cached = operations.cachedModels();
@@ -70,40 +70,40 @@ namespace
                          EXPECT_EQ(operations.cachedModels(), cached);
                          EXPECT_TRUE(operations.isDirty());
                          EXPECT_EQ(operations.selected(), first);
-                         const auto newModel = scene.find(first)->model;
+                         const auto newModel = scene.lookup(first)->model;
                          EXPECT_NE(newModel, oldModel);
                          EXPECT_NE(newModel->draws().front().model, oldModel->draws().front().model);
-                         EXPECT_EQ(scene.find(first)->id, first);
-                         EXPECT_EQ(scene.find(first)->transform.position(), moved);
-                         EXPECT_EQ(scene.find(child)->id, child);
-                         EXPECT_EQ(scene.find(child)->parent, first);
-                         EXPECT_EQ(scene.find(child)->name, childName);
-                         EXPECT_EQ(scene.find(child)->transform.matrix(), childTransform);
-                         EXPECT_FALSE(scene.find(child)->visible);
-                         EXPECT_EQ(scene.find(child)->model, newModel);
-                         ASSERT_EQ(scene.find(first)->materialOverrides.size(), 1u);
-                         const auto newCompiled = scene.find(first)->materialOverrides[0].compiled;
+                         EXPECT_EQ(scene.lookup(first)->id, first);
+                         EXPECT_EQ(scene.lookup(first)->transform.position(), moved);
+                         EXPECT_EQ(scene.lookup(child)->id, child);
+                         EXPECT_EQ(scene.lookup(child)->parent, first);
+                         EXPECT_EQ(scene.lookup(child)->name, childName);
+                         EXPECT_EQ(scene.lookup(child)->transform.matrix(), childTransform);
+                         EXPECT_FALSE(scene.lookup(child)->visible);
+                         EXPECT_EQ(scene.lookup(child)->model, newModel);
+                         ASSERT_EQ(scene.lookup(first)->materialOverrides.size(), 1u);
+                         const auto newCompiled = scene.lookup(first)->materialOverrides[0].compiled;
                          ASSERT_TRUE(newCompiled);
                          EXPECT_NE(newCompiled, oldCompiled);
-                         EXPECT_EQ(scene.find(first)->materialOverrides[0].value, overrideValue);
+                         EXPECT_EQ(scene.lookup(first)->materialOverrides[0].value, overrideValue);
 
                          ASSERT_TRUE(operations.undo(scene, clearColor));
                          EXPECT_FALSE(operations.isDirty());
-                         EXPECT_EQ(scene.find(first)->transform.position(), initialPosition);
-                         EXPECT_EQ(scene.find(first)->model, newModel);
+                         EXPECT_EQ(scene.lookup(first)->transform.position(), initialPosition);
+                         EXPECT_EQ(scene.lookup(first)->model, newModel);
                          const auto cleanReload = operations.reloadModel(scene, GLTF);
                          ASSERT_TRUE(cleanReload) << operations.message();
                          EXPECT_GT(cleanReload->updatedHistorySnapshots, 1u);
                          EXPECT_FALSE(operations.isDirty());
-                         const auto latestModel = scene.find(first)->model;
+                         const auto latestModel = scene.lookup(first)->model;
                          EXPECT_NE(latestModel, newModel);
                          ASSERT_TRUE(operations.redo(scene, clearColor));
-                         EXPECT_EQ(scene.find(first)->transform.position(), moved);
-                         EXPECT_EQ(scene.find(first)->model, latestModel);
-                         const auto redoCompiled = scene.find(first)->materialOverrides[0].compiled;
+                         EXPECT_EQ(scene.lookup(first)->transform.position(), moved);
+                         EXPECT_EQ(scene.lookup(first)->model, latestModel);
+                         const auto redoCompiled = scene.lookup(first)->materialOverrides[0].compiled;
                          EXPECT_NE(redoCompiled, newCompiled);
                          ASSERT_TRUE(operations.undo(scene, clearColor));
-                         const auto beforeFailure = scene.find(first)->materialOverrides[0].compiled;
+                         const auto beforeFailure = scene.lookup(first)->materialOverrides[0].compiled;
 
                          const std::string materialName = "\"name\": \"Direction\",";
                          const auto material = modelText.find(materialName);
@@ -119,15 +119,15 @@ namespace
                          EXPECT_NE(operations.message().find("not PBR"), std::string::npos) << operations.message();
                          EXPECT_FALSE(operations.isDirty());
                          EXPECT_EQ(operations.cachedModels(), cached);
-                         EXPECT_EQ(scene.find(first)->model, latestModel);
-                         EXPECT_EQ(scene.find(child)->model, latestModel);
-                         EXPECT_EQ(scene.find(first)->materialOverrides[0].compiled, beforeFailure);
+                         EXPECT_EQ(scene.lookup(first)->model, latestModel);
+                         EXPECT_EQ(scene.lookup(child)->model, latestModel);
+                         EXPECT_EQ(scene.lookup(first)->materialOverrides[0].compiled, beforeFailure);
                          ASSERT_TRUE(operations.redo(scene, clearColor));
-                         EXPECT_EQ(scene.find(first)->model, latestModel);
-                         EXPECT_EQ(scene.find(first)->materialOverrides[0].compiled, redoCompiled);
+                         EXPECT_EQ(scene.lookup(first)->model, latestModel);
+                         EXPECT_EQ(scene.lookup(first)->materialOverrides[0].compiled, redoCompiled);
                          ASSERT_TRUE(operations.addModel(scene, clearColor, GLTF));
                          ASSERT_TRUE(operations.setEntityShading(scene, clearColor, Render::ShadingMode::Pbr));
-                         EXPECT_EQ(scene.find(operations.selected())->model, latestModel);
+                         EXPECT_EQ(scene.lookup(operations.selected())->model, latestModel);
                      }, {}, {}});
         cleanValidation();
     }
@@ -143,16 +143,16 @@ namespace
             {[&](auto& app) {
                  Editor::EditorView editor;
                  editor.initialize(app, "assets/scenes/mixed.json");
-                 editor.controller().select(app.scene().entities()[0].id);
+                 editor.controller().select(app.scene().entityAt(0).id);
                  const auto retry = [&](const char* model, const char* dep, const char* reason) {
                      const auto selected = editor.controller().selected();
-                     const auto size = app.scene().entities().size();
+                     const auto size = app.scene().entityCount();
                      const auto cached = editor.controller().cachedModels();
                      const std::string file(editor.controller().scenePath());
                      EXPECT_FALSE(editor.controller().addModel(app, model));
                      EXPECT_EQ(editor.controller().selected(), selected);
                      EXPECT_EQ(editor.controller().scenePath(), file);
-                     EXPECT_EQ(app.scene().entities().size(), size);
+                     EXPECT_EQ(app.scene().entityCount(), size);
                      EXPECT_EQ(editor.controller().cachedModels(), cached);
                      EXPECT_NE(editor.controller().message().find(model), std::string::npos);
                      EXPECT_NE(editor.controller().message().find(reason), std::string::npos) << editor.controller().message();
@@ -160,11 +160,11 @@ namespace
                      fs::rename(std::string(dep) + ".backup", dep);
                      ASSERT_TRUE(editor.controller().addModel(app, model)) << editor.controller().message();
                      const auto first = editor.controller().selected();
-                     EXPECT_EQ(app.scene().find(first)->name, "model");
-                     const auto shared = app.scene().find(first)->model;
+                     EXPECT_EQ(app.scene().lookup(first)->name, "model");
+                     const auto shared = app.scene().lookup(first)->model;
                      ASSERT_TRUE(editor.controller().addModel(app, model));
                      EXPECT_NE(first, editor.controller().selected());
-                     EXPECT_EQ(app.scene().find(editor.controller().selected())->model, shared);
+                     EXPECT_EQ(app.scene().lookup(editor.controller().selected())->model, shared);
                      EXPECT_EQ(editor.controller().cachedModels(), cached + 1);
                  };
                  fs::rename("assets/models/imported_gltf/geometry/mesh.bin",
@@ -184,7 +184,7 @@ namespace
                  const auto desc = Scene::readScene(app.fileIO(), "new-models.json");
                  EXPECT_EQ(desc.entities.back().model->path(), "models/missing_png/model.gltf");
                  EXPECT_EQ(desc.entities.back().model->options(),
-                           app.scene().entities().back().model->source().options());
+                           app.scene().entityAt(app.scene().entityCount() - 1).model->source().options());
              },
              {},
              [&](auto& app) {
@@ -195,22 +195,22 @@ namespace
                  Editor::EditorView editor;
                  editor.initialize(app, "assets/scenes/mixed.json");
                  EditorTest::setSharedEditorScene(app, editor, false);
-                 const auto original = app.scene().entities()[0].id;
+                 const auto original = app.scene().entityAt(0).id;
                  const Scene::Transform edited({2, 1, 0}, {1, 0, 0, 0}, {-2, 0, 3});
                  ASSERT_TRUE(app.scene().setTransform(original, edited));
                  ASSERT_TRUE(editor.controller().save(app, "same-frame.json"));
                  app.scene().setTransform(original, Scene::Transform{});
                  ASSERT_TRUE(editor.controller().load(app, "same-frame.json"));
-                 EXPECT_TRUE(app.scene().find(original) == nullptr && !editor.controller().selected().valid());
+                 EXPECT_TRUE(!app.scene().lookup(original) && !editor.controller().selected().valid());
                  const auto sameFrame = Scene::extractSceneFrame(app.scene(), {640, 480}, false);
                  ASSERT_TRUE(sameFrame);
-                 EXPECT_EQ(sameFrame->draws[0].model, edited.matrix() * app.scene().entities()[0].model->draws()[0].model);
+                 EXPECT_EQ(sameFrame->draws[0].model, edited.matrix() * app.scene().entityAt(0).model->draws()[0].model);
 
                  auto invalidModel = Scene::captureScene(app.scene(), app.clearColor());
                  invalidModel.entities[0].model = Model::ModelReference("models/missing.gltf");
                  Scene::writeScene(app.fileIO(), "missing-model.json", invalidModel);
                  EXPECT_TRUE(!editor.controller().load(app, "missing-model.json") && editor.controller().scenePath() == "same-frame.json" &&
-                             app.scene().entities().size() == 2u);
+                             app.scene().entityCount() == 2u);
 
                  editor.controller().clear(app);
                  const auto cleared = Scene::extractSceneFrame(app.scene(), {640, 480});
@@ -250,7 +250,7 @@ namespace
                              else if (frame == 5) { EXPECT_TRUE(ImGui::FindWindowByName("Open scene") == nullptr && editor.controller().isDirty()); editor.controller().requestClear(app); }
                              else if (frame == 8)
                              {
-                                 EXPECT_TRUE(app.scene().entities().empty());
+                                 EXPECT_TRUE(app.scene().entityCount() == 0);
                                  ASSERT_TRUE(editor.controller().load(app, "assets/scenes/mixed.json"));
                                  EXPECT_TRUE(!editor.controller().isDirty() && editor.controller().statusText().find(" * |") == std::string::npos);
                                  ASSERT_TRUE(editor.controller().save(app, "guarded-work.json"));
@@ -328,8 +328,8 @@ namespace
                          editor.initialize(app, "assets/scenes/mixed.json");
                          auto& controller = editor.controller();
                          ASSERT_TRUE(controller.save(app, source));
-                         ASSERT_FALSE(app.scene().entities().empty());
-                         auto active = app.scene().entities().front().id;
+                         ASSERT_FALSE(app.scene().entityCount() == 0);
+                         auto active = app.scene().entityAt(0).id;
                          const auto chooseTarget = [&]() {
                              controller.operationPath(target);
                              EXPECT_FALSE(controller.confirmFileAction(app));
@@ -351,8 +351,8 @@ namespace
                          EXPECT_FALSE(controller.isDirty());
                          chooseTarget();
                          controller.cancelPendingAction();
-                         ASSERT_NE(app.scene().find(active), nullptr);
-                         EXPECT_EQ(app.scene().find(active)->name, "first edit");
+                         ASSERT_TRUE(app.scene().lookup(active));
+                         EXPECT_EQ(app.scene().lookup(active)->name, "first edit");
                          EXPECT_TRUE(controller.canUndo());
 
                          controller.requestOpen(app);
@@ -369,8 +369,8 @@ namespace
                              EXPECT_EQ(controller.pendingAction(), Editor::PendingAction::Open);
                              EXPECT_EQ(controller.fileAction(), Editor::FileAction::None);
                              EXPECT_EQ(controller.scenePath(), source);
-                             ASSERT_NE(app.scene().find(active), nullptr);
-                             EXPECT_EQ(app.scene().find(active)->name, "edit after discard");
+                             ASSERT_TRUE(app.scene().lookup(active));
+                             EXPECT_EQ(app.scene().lookup(active)->name, "edit after discard");
                              EXPECT_TRUE(controller.isDirty());
                              EXPECT_TRUE(controller.canUndo());
                          }
@@ -385,7 +385,7 @@ namespace
                                    "edit after discard");
 
                          ASSERT_TRUE(controller.load(app, source));
-                         active = app.scene().entities().front().id;
+                         active = app.scene().entityAt(0).id;
                          controller.requestOpen(app);
                          ASSERT_TRUE(rename("discard this edit"));
                          chooseTarget();
@@ -395,7 +395,7 @@ namespace
                                    "edit after discard");
 
                          ASSERT_TRUE(controller.load(app, source));
-                         active = app.scene().entities().front().id;
+                         active = app.scene().entityAt(0).id;
                          ASSERT_TRUE(rename("edit before opening recent"));
                          controller.requestOpen(app);
                          controller.discardPendingAction(app);
@@ -408,7 +408,7 @@ namespace
                          Editor::EditorController untitled;
                          untitled.initialize(app, "");
                          untitled.requestOpen(app);
-                         const auto untitledEntity = app.scene().entities().front().id;
+                         const auto untitledEntity = app.scene().entityAt(0).id;
                          untitled.select(untitledEntity);
                          ASSERT_TRUE(untitled.operations().rename(app.scene(), app.clearColor(), "save as first"));
                          untitled.operationPath(target);
@@ -424,8 +424,8 @@ namespace
                          EXPECT_TRUE(untitled.pendingSaveAs());
                          EXPECT_TRUE(untitled.isDirty());
                          EXPECT_TRUE(untitled.canUndo());
-                         ASSERT_NE(app.scene().find(untitledEntity), nullptr);
-                         EXPECT_EQ(app.scene().find(untitledEntity)->name, "save as first");
+                         ASSERT_TRUE(app.scene().lookup(untitledEntity));
+                         EXPECT_EQ(app.scene().lookup(untitledEntity)->name, "save as first");
 
                          untitled.operationPath("saved-before-opening.json");
                          ASSERT_TRUE(untitled.confirmFileAction(app));
@@ -464,12 +464,12 @@ namespace
                  {
                      ASSERT_TRUE(editor->controller().addModel(app, GLTF));
                      source = editor->controller().selected();
-                     const auto model = app.scene().find(source)->model;
+                     const auto model = app.scene().lookup(source)->model;
                      removed = model;
                      mesh = model->meshes()[0];
                      EXPECT_EQ(editor->controller().cachedModels(), 4u);
                      const auto duplicate = editor->controller().duplicateSelected(app);
-                     EXPECT_EQ(app.scene().find(duplicate)->model, model);
+                     EXPECT_EQ(app.scene().lookup(duplicate)->model, model);
                      EXPECT_EQ(editor->controller().collectUnusedModels(), 0u);
                  }
                  else if (frame == 2)
@@ -486,7 +486,7 @@ namespace
                      ASSERT_TRUE(snap && !snap->shadowDraws.empty());
                      const auto opens = state->opens, uploads = count("Uploaded mesh:");
                      ASSERT_TRUE(editor->controller().undo(app));
-                     ASSERT_NE(app.scene().find(source), nullptr);
+                     ASSERT_TRUE(app.scene().lookup(source));
                      EXPECT_EQ(state->opens, opens);
                      EXPECT_EQ(count("Uploaded mesh:"), uploads);
                  }
@@ -514,7 +514,7 @@ namespace
                      EXPECT_EQ(editor->controller().cachedModels(), 3u);
                      editor->controller().deleteSelected(app);
                      EXPECT_EQ(editor->controller().collectUnusedModels(), 0u);
-                     const auto otherId = app.scene().entities().front().id;
+                     const auto otherId = app.scene().entityAt(0).id;
                      for (size_t s = 0; s < Editor::EditorOperations::MAX_HISTORY; ++s)
                          ASSERT_TRUE(app.scene().setTransform(otherId, Scene::Transform({float(s + 1), 0, 0})));
                      editor->controller().clear(app);
@@ -662,7 +662,7 @@ namespace
                                  EXPECT_EQ(editor.controller().assetDirectory(), "models/model");
                                  EXPECT_EQ(editor.controller().focusedAssetPath(), imported);
                                  EXPECT_EQ(editor.controller().message(), std::string("Imported: ") + imported);
-                                 EXPECT_TRUE(app.scene().entities().empty());
+                                 EXPECT_TRUE(app.scene().entityCount() == 0);
                                  EXPECT_FALSE(editor.controller().isDirty());
                                  EXPECT_EQ(editor.controller().cachedModels(), 0u);
                                  std::ofstream("assets/models/model/note.txt") << "refresh";
@@ -675,9 +675,9 @@ namespace
                                  ImGui::ActivateItemByID(assetRowAction(*panel, imported, "Add"));
                                  break;
                              case 5: {
-                                 ASSERT_EQ(app.scene().entities().size(), 1u) << editor.controller().message();
-                                 addedId = app.scene().entities().front().id;
-                                 oldModel = app.scene().find(addedId)->model;
+                                 ASSERT_EQ(app.scene().entityCount(), 1u) << editor.controller().message();
+                                 addedId = app.scene().entityAt(0).id;
+                                 oldModel = app.scene().lookup(addedId)->model;
                                  EXPECT_EQ(oldModel->source().path(), imported);
                                  EXPECT_TRUE(editor.controller().isDirty());
                                  ASSERT_TRUE(editor.controller().save(app, "imported-scene.json"));
@@ -695,8 +695,8 @@ namespace
                                  break;
                              }
                              case 6: {
-                                 const auto* entity = app.scene().find(addedId);
-                                 ASSERT_NE(entity, nullptr);
+                                 const auto entity = app.scene().lookup(addedId);
+                                 ASSERT_TRUE(entity);
                                  const auto reloaded = entity->model;
                                  ASSERT_NE(reloaded, oldModel) << editor.controller().message();
                                  EXPECT_NE(reloaded->draws().front().model, oldModel->draws().front().model);
@@ -705,15 +705,15 @@ namespace
                                  EXPECT_TRUE(editor.controller().isDirty());
                                  EXPECT_FALSE(editor.controller().messageError());
                                  ASSERT_TRUE(editor.controller().undo(app));
-                                 EXPECT_EQ(app.scene().find(addedId)->transform.position(), glm::vec3(0));
-                                 EXPECT_EQ(app.scene().find(addedId)->model, reloaded);
+                                 EXPECT_EQ(app.scene().lookup(addedId)->transform.position(), glm::vec3(0));
+                                 EXPECT_EQ(app.scene().lookup(addedId)->model, reloaded);
                                  EXPECT_FALSE(editor.controller().isDirty());
                                  ASSERT_TRUE(editor.controller().save(app, "imported-scene.json"));
                                  editor.controller().clear(app);
-                                 ASSERT_TRUE(app.scene().entities().empty());
+                                 ASSERT_TRUE(app.scene().entityCount() == 0);
                                  ASSERT_TRUE(editor.controller().load(app, "imported-scene.json", true));
-                                 ASSERT_EQ(app.scene().entities().size(), 1u);
-                                 EXPECT_EQ(app.scene().entities().front().model->source().path(), imported);
+                                 ASSERT_EQ(app.scene().entityCount(), 1u);
+                                 EXPECT_EQ(app.scene().entityAt(0).model->source().path(), imported);
                                  EXPECT_FALSE(editor.controller().isDirty());
                                  app.requestExit();
                                  break;
@@ -801,7 +801,7 @@ namespace
             auto* handle = static_cast<GLFWwindow*>(session.window().getNativeHandle());
             enableGlfwCallbacks(handle, false);
 
-            const auto checkMaterialExtensions = [&](const Scene::Entity& entity, float expectedCutoff) {
+            const auto checkMaterialExtensions = [&](const Scene::EntityView& entity, float expectedCutoff) {
                 ASSERT_TRUE(entity.model);
                 ASSERT_EQ(entity.model->materialSlots().size(), 2u);
                 const auto& slot0 = entity.model->materialSlots()[0].sourceDesc;
@@ -867,8 +867,8 @@ namespace
                              break;
                          case 2:
                          {
-                             ASSERT_EQ(app.scene().entities().size(), 1u) << editor.controller().message();
-                             const auto id = app.scene().entities()[0].id;
+                             ASSERT_EQ(app.scene().entityCount(), 1u) << editor.controller().message();
+                             const auto id = app.scene().entityAt(0).id;
                              editor.controller().select(app, id);
                              ASSERT_TRUE(editor.controller().setEntityShading(app, Render::ShadingMode::Pbr));
                              EXPECT_TRUE(editor.controller().setMaterialOverride(
@@ -877,7 +877,7 @@ namespace
                              EXPECT_TRUE(editor.controller().setMaterialOverride(
                                  app, {1u, {0.9f, 0.5f, 0.3f}, Render::MaterialParameterMode::FixedValue, 0.3f,
                                        Render::MaterialParameterMode::FixedValue, 0.1f}));
-                             checkMaterialExtensions(*app.scene().find(id), 0.50f);
+                             checkMaterialExtensions(*app.scene().lookup(id), 0.50f);
 
                              // 在对象页展示材质源扩展摘要，不破坏槽位切换与控件 ID。
                              ImGui::SetWindowFocus("Properties");
@@ -894,17 +894,17 @@ namespace
                              const std::string scenePath = "glb-extended-v12.json";
                              ASSERT_TRUE(editor.controller().save(app, scenePath));
                              editor.controller().clear(app);
-                             ASSERT_TRUE(app.scene().entities().empty());
+                             ASSERT_TRUE(app.scene().entityCount() == 0);
                              ASSERT_TRUE(editor.controller().load(app, scenePath, true));
-                             ASSERT_EQ(app.scene().entities().size(), 1u);
-                             const auto reopenedId = app.scene().entities()[0].id;
+                             ASSERT_EQ(app.scene().entityCount(), 1u);
+                             const auto reopenedId = app.scene().entityAt(0).id;
                              editor.controller().select(app, reopenedId);
-                             checkMaterialExtensions(*app.scene().find(reopenedId), 0.50f);
+                             checkMaterialExtensions(*app.scene().lookup(reopenedId), 0.50f);
 
                              // 磁盘改写 GLB（更新 alphaCutoff 为 0.35）后执行显式热重载，验证覆盖与新源属性一并保留。
                              writeTestGlb(fs::path("assets") / importedPath, 0.35f);
                              ASSERT_TRUE(editor.controller().reloadAsset(app, importedPath)) << editor.controller().message();
-                             checkMaterialExtensions(*app.scene().find(reopenedId), 0.35f);
+                             checkMaterialExtensions(*app.scene().lookup(reopenedId), 0.35f);
                              done = true;
                              app.requestExit();
                              break;

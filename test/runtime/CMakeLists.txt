@@ -1,6 +1,6 @@
 include(GoogleTest)
 
-# 1. Core 与 Platform 纯 CPU 测试目标（零 Assimp/Vulkan 依赖）。
+# 1. Core、ECS 与 Platform 纯 CPU 测试目标（零 Assimp/Vulkan 依赖）。
 add_executable(runtime_core_cpu_test
     core/aabb_test.cpp
     core/clock_test.cpp
@@ -9,6 +9,10 @@ add_executable(runtime_core_cpu_test
     core/log_test.cpp
     core/path_test.cpp
     core/utf8_test.cpp
+    ecs/entity_test.cpp
+    ecs/registry_test.cpp
+    ecs/storage_test.cpp
+    ecs/view_test.cpp
     platform/fileio_test.cpp
     platform/input_test.cpp
     platform/input_state_test.cpp
@@ -52,6 +56,8 @@ add_executable(runtime_scene_cpu_test
     scene/frustum_test.cpp
     scene/scene_transform_camera_test.cpp
     scene/scene_test.cpp
+    scene/scene_query_test.cpp
+    scene/scene_ecs_test.cpp
     scene/scene_file_test.cpp
     scene/scene_frame_test.cpp
     render/render_input_test.cpp
@@ -96,6 +102,7 @@ gtest_discover_tests(vulkan_review_test
 add_executable(model_preparation_test
     model/model_preparation_lifecycle_test.cpp
     model/model_scene_integration_test.cpp
+    scene/scene_registry_integration_test.cpp
 )
 target_link_libraries(model_preparation_test PRIVATE GTest::gtest_main GTest::gmock_main IncubatorRuntime vulkan imgui)
 target_include_directories(model_preparation_test PRIVATE ${CMAKE_SOURCE_DIR}/src ${CMAKE_SOURCE_DIR}/test)
