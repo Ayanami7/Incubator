@@ -96,7 +96,7 @@ cmake --build --preset debug --target Incubator demo
 
 | 目标 | 所属目录 / IDE 分组 | 链接库 | CTest 工作目录 | CTest 属性与标签 | 覆盖范围 |
 |---|---|---|---|---|---|
-| `runtime_core_cpu_test` | `UnitTest/runtime` | `IncubatorRuntime` | `<build>/test/runtime/` | `cpu;runtime;core;platform` | Core 与 Platform 纯 CPU 测试（零 Assimp/Vulkan/窗口包含） |
+| `runtime_core_cpu_test` | `UnitTest/runtime` | `IncubatorRuntime` | `<build>/test/runtime/` | `cpu;runtime;core;platform` | Core、ECS 与 Platform 纯 CPU 测试（零 Assimp/Vulkan/窗口包含） |
 | `runtime_asset_cpu_test` | `UnitTest/runtime` | `IncubatorRuntime`, `assimp` | `<build>/test/runtime/` | `cpu;runtime;resource;model` | AssetSource、ResourceRegistry/Manager、Loader、Importer、ModelResource |
 | `runtime_scene_cpu_test` | `UnitTest/runtime` | `IncubatorRuntime`, `vulkan` | `<build>/test/runtime/` | `cpu;runtime;scene;render` | Frustum、Transform、Camera、Scene、SceneFile（含 v1.5）/Frame 与渲染输入校验 |
 | `window_test` | `UnitTest/runtime` | `IncubatorRuntime` | `<build>/test/runtime/` | `RUN_SERIAL TRUE`, `TIMEOUT 120`, `window;runtime;platform` | 原生 GLFW 窗口生命周期与输入回调 |

@@ -23,6 +23,12 @@ set(CORE_SOURCES
     core/math/frustum.cpp
 )
 
+# ECS 模块头文件
+set(ECS_HEADERS
+    ecs/entity.h
+    ecs/detail/entity_pool.h
+)
+
 # platform 模块头文件/源文件
 set(PLATFORM_HEADERS
     platform/fileio/fileio.h
@@ -177,6 +183,7 @@ set(MODEL_SOURCES
 set(ALL_HEADERS
     ${MODEL_HEADERS}
     ${CORE_HEADERS}
+    ${ECS_HEADERS}
     ${PLATFORM_HEADERS}
     ${RESOURCE_HEADERS}
     ${RENDER_HEADERS}

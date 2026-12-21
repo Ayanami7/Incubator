@@ -1,6 +1,6 @@
 include(GoogleTest)
 
-# 1. Core 与 Platform 纯 CPU 测试目标（零 Assimp/Vulkan 依赖）。
+# 1. Core、ECS 与 Platform 纯 CPU 测试目标（零 Assimp/Vulkan 依赖）。
 add_executable(runtime_core_cpu_test
     core/aabb_test.cpp
     core/clock_test.cpp
@@ -9,6 +9,7 @@ add_executable(runtime_core_cpu_test
     core/log_test.cpp
     core/path_test.cpp
     core/utf8_test.cpp
+    ecs/entity_test.cpp
     platform/fileio_test.cpp
     platform/input_test.cpp
     platform/input_state_test.cpp
