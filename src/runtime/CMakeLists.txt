@@ -27,6 +27,8 @@ set(CORE_SOURCES
 set(ECS_HEADERS
     ecs/entity.h
     ecs/detail/entity_pool.h
+    ecs/detail/sparse_set.h
+    ecs/detail/storage.h
 )
 
 # platform 模块头文件/源文件
