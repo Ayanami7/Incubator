@@ -458,6 +458,15 @@ namespace
                 {slot.sourceMaterialIndex, {0.75f, 0.5f, 0.25f}, MaterialParameterMode::FixedValue, 0.25f,
                  MaterialParameterMode::TextureFactor, 0.75f, false},
                 singleSided));
+            const auto copy = shadowScene.duplicateEntity(entityId);
+            ASSERT_TRUE(shadowScene.lookup(copy));
+            EXPECT_EQ(shadowScene.lookup(copy)->model, model);
+            ASSERT_EQ(shadowScene.lookup(copy)->materialOverrides.size(), 1u);
+            EXPECT_EQ(shadowScene.lookup(copy)->materialOverrides.front().compiled, singleSided);
+            ASSERT_TRUE(shadowScene.clearMaterialOverrides(copy));
+            EXPECT_TRUE(shadowScene.lookup(copy)->materialOverrides.empty());
+            ASSERT_EQ(shadowScene.lookup(entityId)->materialOverrides.size(), 1u);
+            ASSERT_TRUE(shadowScene.destroyEntity(copy));
             Render::ShadowSettings shadows;
             shadows.enabled = true;
             const auto extracted = Scene::extractSceneFrame(shadowScene, {128, 128}, false, shadows);

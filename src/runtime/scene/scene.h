@@ -7,6 +7,7 @@
 #include <unordered_map>
 #include <vector>
 
+#include "runtime/ecs/registry.h"
 #include "runtime/render/display.h"
 #include "runtime/render/lighting.h"
 #include "runtime/render/shadow.h"
@@ -162,9 +163,19 @@ namespace Incubator::Scene
         }
 
     private:
-        EntitySnapshot* findMutable(EntityId id);
-        std::vector<EntitySnapshot> entities_;
-        std::unordered_map<uint64_t, size_t> entityIndices_;
+        // 整批恢复时一起替换组件和索引，公开顺序独立于组件池的交换删除。
+        struct EntityStorage
+        {
+            ECS::Registry registry;
+            std::unordered_map<uint64_t, ECS::Entity> handles;
+            std::vector<EntityId> order;
+
+            void append(EntitySnapshot entity);
+            ECS::Entity handle(EntityId id) const noexcept;
+            EntityView read(ECS::Entity handle) const;
+        };
+        EntityId createFromValues(EntitySnapshot entity);
+        EntityStorage storage_;
         Camera camera_;
         Render::Lighting lighting_{};
         Render::DisplaySettings display_{};

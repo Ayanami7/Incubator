@@ -829,6 +829,14 @@ namespace
 
             const auto duplicate = scene.duplicateEntity(front);
             ASSERT_TRUE(duplicate.valid());
+            ASSERT_TRUE(scene.destroyEntity(singular));
+            const auto replacement = scene.createEntity();
+            EXPECT_NE(replacement, singular);
+            EXPECT_EQ(scene.lookup(duplicate)->model, original);
+            EXPECT_EQ(scene.lookup(duplicate)->parent, parent);
+            const auto tiedHit = scene.pick(surfaceRay);
+            ASSERT_TRUE(tiedHit);
+            EXPECT_EQ(tiedHit->id, front);
             auto snapshot = scene.captureEntities();
             std::ranges::reverse(snapshot);
             scene.restoreEntities(snapshot);

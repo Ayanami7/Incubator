@@ -1,6 +1,6 @@
 # ECS 实体与组件
 
-`Incubator::ECS` 提供单线程实体管理和按类型组合查询。入口是 [registry.h](../../src/runtime/ecs/registry.h)，只传递句柄时可单独包含 [entity.h](../../src/runtime/ecs/entity.h)。当前 Scene 仍独立管理实体，`Scene::EntityId` 与 `ECS::Entity` 不可互换。
+`Incubator::ECS` 提供单线程实体管理和按类型组合查询。入口是 [registry.h](../../src/runtime/ecs/registry.h)，只传递句柄时可单独包含 [entity.h](../../src/runtime/ecs/entity.h)。每个 Scene 私有持有一个 Registry，通过逻辑 ID 查询内部句柄。`Scene::EntityId` 与 `ECS::Entity` 不可互换。
 
 ## 使用示例
 

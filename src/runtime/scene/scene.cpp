@@ -12,6 +12,7 @@
 
 #include "runtime/core/error/error.h"
 #include "runtime/model/prepared_model.h"
+#include "runtime/scene/detail/entity_components.h"
 
 namespace Incubator::Scene
 {
@@ -19,6 +20,12 @@ namespace Incubator::Scene
     {
         // 所有 Scene 共用一个计数器。Scene 操作遵循 Runtime 的主线程约定。
         uint64_t gNextEntityId = 1;
+
+        EntitySnapshot snapshotOf(const EntityView& entity)
+        {
+            return {entity.id, entity.transform, entity.visible, entity.model, entity.name, entity.parent,
+                    {entity.materialOverrides.begin(), entity.materialOverrides.end()}};
+        }
 
         std::optional<double> pickMesh(const Math::LineSegment& segment, const Model::PreparedPickMesh& mesh,
                                        const glm::mat4& entityWorld, double bestParameter)
@@ -58,17 +65,57 @@ namespace Incubator::Scene
         }
     }  // namespace
 
+    void Scene::EntityStorage::append(EntitySnapshot entity)
+    {
+        const auto handle = registry.create();
+        try
+        {
+            registry.emplace<Detail::EntityMetadata>(
+                handle, Detail::EntityMetadata{entity.id, std::move(entity.name), entity.parent, entity.visible});
+            registry.emplace<Transform>(handle, std::move(entity.transform));
+            registry.emplace<Detail::ModelBinding>(
+                handle, Detail::ModelBinding{std::move(entity.model), std::move(entity.materialOverrides)});
+            handles.emplace(entity.id.value(), handle);
+            order.push_back(entity.id);
+        }
+        catch (...)
+        {
+            // 组件池或索引扩容失败时，撤回未完整创建的实体。
+            handles.erase(entity.id.value());
+            registry.destroy(handle);
+            throw;
+        }
+    }
+
+    ECS::Entity Scene::EntityStorage::handle(EntityId id) const noexcept
+    {
+        const auto found = handles.find(id.value());
+        return found == handles.end() ? ECS::Entity{} : found->second;
+    }
+
+    EntityView Scene::EntityStorage::read(ECS::Entity handle) const
+    {
+        const auto& metadata = registry.get<Detail::EntityMetadata>(handle);
+        const auto& binding = registry.get<Detail::ModelBinding>(handle);
+        return {metadata.id, registry.get<Transform>(handle), metadata.visible, binding.model, metadata.name,
+                metadata.parent, binding.materialOverrides};
+    }
+
     EntityId Scene::createEntity(std::shared_ptr<const Model::PreparedModel> model, Transform transform, bool visible,
                                  std::string name)
     {
         if (!validEntityName(name))
             throw Error::Exception(Error::Code::CONFIG, "Entity name must be UTF-8 without NUL");
+        return createFromValues({{}, std::move(transform), visible, std::move(model), std::move(name)});
+    }
+
+    EntityId Scene::createFromValues(EntitySnapshot entity)
+    {
         if (gNextEntityId == 0)
             throw Error::Exception(Error::Code::CONFIG, "EntityId space is exhausted");
         const EntityId id(gNextEntityId++);
-        entityIndices_.reserve(entities_.size() + 1);
-        entities_.push_back({id, std::move(transform), visible, std::move(model), std::move(name)});
-        entityIndices_.emplace(id.value(), entities_.size() - 1);
+        entity.id = id;
+        storage_.append(std::move(entity));
         return id;
     }
 
@@ -77,18 +124,16 @@ namespace Incubator::Scene
         const auto entity = lookup(id);
         if (!entity)
             return {};
-        const auto parent = entity->parent;
-        std::vector<EntityMaterialOverride> overrides(entity->materialOverrides.begin(), entity->materialOverrides.end());
-        const auto created = createEntity(entity->model, entity->transform, entity->visible, entity->name);
-        findMutable(created)->materialOverrides = std::move(overrides);
-        if (parent.valid())
-            setParent(created, parent);
-        return created;
+        return createFromValues(snapshotOf(*entity));
     }
 
     std::vector<EntitySnapshot> Scene::captureEntities() const
     {
-        return entities_;
+        std::vector<EntitySnapshot> snapshot;
+        snapshot.reserve(entityCount());
+        for (size_t i = 0; i < entityCount(); ++i)
+            snapshot.push_back(snapshotOf(entityAt(i)));
+        return snapshot;
     }
 
     void Scene::restoreEntities(std::span<const EntitySnapshot> entities)
@@ -157,10 +202,13 @@ namespace Incubator::Scene
                 visitState[idx] = 2;
         }
 
-        std::vector<EntitySnapshot> restored(entities.begin(), entities.end());
-        entities_ = std::move(restored);
-        entityIndices_ = std::move(idToIndex);
-        if (maxId > 0 && (gNextEntityId == 0 || maxId >= gNextEntityId))
+        EntityStorage restored;
+        restored.handles.reserve(entities.size());
+        restored.order.reserve(entities.size());
+        for (const auto& entity : entities)
+            restored.append(entity);
+        storage_ = std::move(restored);
+        if (gNextEntityId != 0 && maxId >= gNextEntityId)
         {
             gNextEntityId = (maxId == std::numeric_limits<uint64_t>::max()) ? 0 : (maxId + 1);
         }
@@ -168,110 +216,100 @@ namespace Incubator::Scene
 
     size_t Scene::entityCount() const
     {
-        return entities_.size();
+        return storage_.order.size();
     }
 
     EntityView Scene::entityAt(size_t index) const
     {
-        const auto& entity = entities_.at(index);
-        return {entity.id, entity.transform, entity.visible, entity.model, entity.name, entity.parent,
-                entity.materialOverrides};
+        return storage_.read(storage_.handles.at(storage_.order.at(index).value()));
     }
 
     std::optional<EntityView> Scene::lookup(EntityId id) const
     {
-        const auto found = entityIndices_.find(id.value());
-        if (found == entityIndices_.end())
+        const auto handle = storage_.handle(id);
+        if (handle == ECS::Entity{})
             return std::nullopt;
-        return entityAt(found->second);
-    }
-
-    EntitySnapshot* Scene::findMutable(EntityId id)
-    {
-        if (!id.valid())
-            return nullptr;
-        const auto found = entityIndices_.find(id.value());
-        return found == entityIndices_.end() ? nullptr : &entities_[found->second];
+        return storage_.read(handle);
     }
 
     bool Scene::setTransform(EntityId id, Transform transform)
     {
-        auto* entity = findMutable(id);
-        if (!entity)
+        auto* local = storage_.registry.tryGet<Transform>(storage_.handle(id));
+        if (!local)
             return false;
-        entity->transform = std::move(transform);
+        *local = std::move(transform);
         return true;
     }
 
     bool Scene::setVisible(EntityId id, bool visible)
     {
-        auto* entity = findMutable(id);
-        if (!entity)
+        auto* metadata = storage_.registry.tryGet<Detail::EntityMetadata>(storage_.handle(id));
+        if (!metadata)
             return false;
-        entity->visible = visible;
+        metadata->visible = visible;
         return true;
     }
 
     bool Scene::setName(EntityId id, std::string name)
     {
-        auto* entity = findMutable(id);
-        if (!entity)
+        auto* metadata = storage_.registry.tryGet<Detail::EntityMetadata>(storage_.handle(id));
+        if (!metadata)
             return false;
         if (!validEntityName(name))
             throw Error::Exception(Error::Code::CONFIG, "Entity name must be UTF-8 without NUL");
-        entity->name = std::move(name);
+        metadata->name = std::move(name);
         return true;
     }
 
     bool Scene::setModel(EntityId id, std::shared_ptr<const Model::PreparedModel> model)
     {
-        auto* entity = findMutable(id);
-        if (!entity)
+        auto* binding = storage_.registry.tryGet<Detail::ModelBinding>(storage_.handle(id));
+        if (!binding)
             return false;
-        if (entity->model != model)
-            entity->materialOverrides.clear();
-        entity->model = std::move(model);
+        if (binding->model != model)
+            binding->materialOverrides.clear();
+        binding->model = std::move(model);
         return true;
     }
 
     bool Scene::setReloadedModel(EntityId id, std::shared_ptr<const Model::PreparedModel> model,
                                  std::vector<EntityMaterialOverride> overrides) noexcept
     {
-        auto* entity = findMutable(id);
-        if (!entity)
+        auto* binding = storage_.registry.tryGet<Detail::ModelBinding>(storage_.handle(id));
+        if (!binding)
             return false;
-        entity->materialOverrides = std::move(overrides);
-        entity->model = std::move(model);
+        binding->materialOverrides = std::move(overrides);
+        binding->model = std::move(model);
         return true;
     }
 
     bool Scene::setMaterialOverride(EntityId id, MaterialOverride overrideValue,
                                     std::shared_ptr<const Model::PreparedMaterialOverride> compiled)
     {
-        auto* entity = findMutable(id);
-        if (!entity)
+        auto* binding = storage_.registry.tryGet<Detail::ModelBinding>(storage_.handle(id));
+        if (!binding)
             return false;
         if (!overrideValue.valid())
             throw Error::Exception(Error::Code::CONFIG, "Material override parameters are invalid");
-        if (!entity->model)
+        if (!binding->model)
             throw Error::Exception(Error::Code::CONFIG, "Material override requires an entity model");
-        const auto* slot = entity->model->findMaterialSlot(overrideValue.materialSlot);
+        const auto* slot = binding->model->findMaterialSlot(overrideValue.materialSlot);
         if (!slot)
             throw Error::Exception(Error::Code::CONFIG, "Material override slot does not exist on entity model");
         if (slot->sourceDesc.shading != Render::ShadingMode::Pbr)
             throw Error::Exception(Error::Code::CONFIG, "Material override is only supported on PBR slots");
 
-        auto existing = std::ranges::find(entity->materialOverrides, overrideValue.materialSlot,
+        auto existing = std::ranges::find(binding->materialOverrides, overrideValue.materialSlot,
                                           [](const EntityMaterialOverride& entry) { return entry.value.materialSlot; });
-        if (existing != entity->materialOverrides.end())
+        if (existing != binding->materialOverrides.end())
         {
             existing->value = overrideValue;
             existing->compiled = std::move(compiled);
         }
         else
         {
-            entity->materialOverrides.push_back({overrideValue, std::move(compiled)});
-            std::ranges::sort(entity->materialOverrides,
+            binding->materialOverrides.push_back({overrideValue, std::move(compiled)});
+            std::ranges::sort(binding->materialOverrides,
                               [](const EntityMaterialOverride& a, const EntityMaterialOverride& b) {
                                   return a.value.materialSlot < b.value.materialSlot;
                               });
@@ -281,10 +319,10 @@ namespace Incubator::Scene
 
     bool Scene::clearMaterialOverride(EntityId id, uint32_t materialSlot)
     {
-        auto* entity = findMutable(id);
-        if (!entity)
+        auto* binding = storage_.registry.tryGet<Detail::ModelBinding>(storage_.handle(id));
+        if (!binding)
             return false;
-        return std::erase_if(entity->materialOverrides,
+        return std::erase_if(binding->materialOverrides,
                              [materialSlot](const EntityMaterialOverride& entry) {
                                  return entry.value.materialSlot == materialSlot;
                              }) != 0;
@@ -292,19 +330,19 @@ namespace Incubator::Scene
 
     bool Scene::clearMaterialOverrides(EntityId id)
     {
-        auto* entity = findMutable(id);
-        if (!entity || entity->materialOverrides.empty())
+        auto* binding = storage_.registry.tryGet<Detail::ModelBinding>(storage_.handle(id));
+        if (!binding || binding->materialOverrides.empty())
             return false;
-        entity->materialOverrides.clear();
+        binding->materialOverrides.clear();
         return true;
     }
 
     bool Scene::setParent(EntityId id, EntityId parent)
     {
-        auto* entity = findMutable(id);
-        if (!entity)
+        auto* metadata = storage_.registry.tryGet<Detail::EntityMetadata>(storage_.handle(id));
+        if (!metadata)
             return false;
-        if (entity->parent == parent)
+        if (metadata->parent == parent)
             return true;
         if (parent.valid())
         {
@@ -313,13 +351,13 @@ namespace Incubator::Scene
             {
                 if (cursor == id)
                     return false;
-                const auto ancestor = lookup(cursor);
+                const auto* ancestor = storage_.registry.tryGet<Detail::EntityMetadata>(storage_.handle(cursor));
                 if (!ancestor)
                     return false;
                 cursor = ancestor->parent;
             }
         }
-        entity->parent = parent;
+        metadata->parent = parent;
         return true;
     }
 
@@ -327,10 +365,11 @@ namespace Incubator::Scene
     {
         if (!id.valid())
             return false;
-        for (size_t i = 0; i < entityCount(); ++i)
-            if (entityAt(i).parent == id)
-                return true;
-        return false;
+        bool found = false;
+        storage_.registry.view<Detail::EntityMetadata>().each([&](ECS::Entity, const Detail::EntityMetadata& child) {
+            found |= child.parent == id;
+        });
+        return found;
     }
 
     std::optional<glm::mat4> Scene::worldMatrix(EntityId id) const
@@ -353,23 +392,20 @@ namespace Incubator::Scene
 
     bool Scene::destroyEntity(EntityId id)
     {
-        if (!id.valid() || hasChildren(id))
+        const auto found = storage_.handles.find(id.value());
+        if (found == storage_.handles.end() || hasChildren(id))
             return false;
-        const auto found = entityIndices_.find(id.value());
-        if (found == entityIndices_.end())
-            return false;
-        const size_t index = found->second;
-        entities_.erase(entities_.begin() + static_cast<std::ptrdiff_t>(index));
-        entityIndices_.erase(found);
-        for (size_t i = index; i < entities_.size(); ++i)
-            entityIndices_[entities_[i].id.value()] = i;
+        storage_.registry.destroy(found->second);
+        storage_.handles.erase(found);
+        std::erase(storage_.order, id);
         return true;
     }
 
     void Scene::clear()
     {
-        entities_.clear();
-        entityIndices_.clear();
+        storage_.registry.clear();
+        storage_.handles.clear();
+        storage_.order.clear();
     }
 
     std::optional<PickHit> Scene::pick(const Math::LineSegment& segment) const

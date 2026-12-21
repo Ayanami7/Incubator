@@ -152,6 +152,7 @@ set(RENDER_SOURCES
 # 合并所有头文件和源文件到一个变量
 set(SCENE_HEADERS
     scene/entity.h
+    scene/detail/entity_components.h
     scene/scene.h
     scene/scene_description.h
     scene/scene_rebuild.h
