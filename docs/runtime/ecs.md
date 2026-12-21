@@ -1,6 +1,6 @@
 # ECS 实体与组件
 
-`Incubator::ECS` 提供单线程实体管理和按类型组合查询。入口是 [registry.h](../../src/runtime/ecs/registry.h)，只传递句柄时可单独包含 [entity.h](../../src/runtime/ecs/entity.h)。每个 Scene 私有持有一个 Registry，通过逻辑 ID 查询内部句柄。`Scene::EntityId` 与 `ECS::Entity` 不可互换。
+`Incubator::ECS` 提供单线程实体管理和按类型组合查询。入口是 [registry.h](../../src/runtime/ecs/registry.h)，只传递句柄时可单独包含 [entity.h](../../src/runtime/ecs/entity.h)。每个 [Scene](./scene.md#实体身份与结构约定) 独立持有一个 Registry，通过逻辑 ID 查询内部句柄。`Scene::EntityId` 与 `ECS::Entity` 不可互换。
 
 ## 使用示例
 
@@ -45,3 +45,5 @@ void example()
 创建 View 时一次性查找各类型的池，选取最小池作为遍历入口，大小相同时取查询中靠前的池。缺失任意池时结果为空。查询按完整句柄匹配，不生成结果数组。交换删除会改变紧密数组顺序，业务代码不能依赖访问顺序。
 
 View、组件指针和引用均为借用。遍历期间只允许修改已有组件的值。需要删除实体时，可先记录句柄，遍历结束后再删除。增删实体或组件、清空或移动 Registry 后重新查询。Registry 销毁后所有借用失效。
+
+Scene 恢复快照时可重建整个 Registry。恢复前的内部句柄和组件引用随旧存储失效。应用应使用逻辑 ID 重新调用 `Scene::lookup()`，按公开顺序遍历时使用 `entityCount()` 和 `entityAt()`。

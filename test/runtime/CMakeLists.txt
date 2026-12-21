@@ -102,6 +102,7 @@ gtest_discover_tests(vulkan_review_test
 add_executable(model_preparation_test
     model/model_preparation_lifecycle_test.cpp
     model/model_scene_integration_test.cpp
+    scene/scene_registry_integration_test.cpp
 )
 target_link_libraries(model_preparation_test PRIVATE GTest::gtest_main GTest::gmock_main IncubatorRuntime vulkan imgui)
 target_include_directories(model_preparation_test PRIVATE ${CMAKE_SOURCE_DIR}/src ${CMAKE_SOURCE_DIR}/test)

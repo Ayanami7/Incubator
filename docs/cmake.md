@@ -105,10 +105,10 @@ ctest --preset debug --parallel 1 -R "^Ecs"
 |---|---|---|---|---|---|
 | `runtime_core_cpu_test` | `UnitTest/runtime` | `IncubatorRuntime` | `<build>/test/runtime/` | `cpu;runtime;core;platform` | Core、ECS 与 Platform 纯 CPU 测试（零 Assimp/Vulkan/窗口包含） |
 | `runtime_asset_cpu_test` | `UnitTest/runtime` | `IncubatorRuntime`, `assimp` | `<build>/test/runtime/` | `cpu;runtime;resource;model` | AssetSource、ResourceRegistry/Manager、Loader、Importer、ModelResource |
-| `runtime_scene_cpu_test` | `UnitTest/runtime` | `IncubatorRuntime`, `vulkan` | `<build>/test/runtime/` | `cpu;runtime;scene;render` | Frustum、Transform、Camera、Scene、SceneFile（含 v1.5）/Frame 与渲染输入校验 |
+| `runtime_scene_cpu_test` | `UnitTest/runtime` | `IncubatorRuntime`, `vulkan` | `<build>/test/runtime/` | `cpu;runtime;scene;render` | Frustum、Transform、Camera、Scene（含 Registry 存储与快照恢复）、SceneFile（含 v1.5）/Frame 与渲染输入校验 |
 | `window_test` | `UnitTest/runtime` | `IncubatorRuntime` | `<build>/test/runtime/` | `RUN_SERIAL TRUE`, `TIMEOUT 120`, `window;runtime;platform` | 原生 GLFW 窗口生命周期与输入回调 |
 | `vulkan_review_test` | `UnitTest/runtime` | `IncubatorRuntime`, `vulkan`, `imgui` | `<build>/test-fixtures/` | `RUN_SERIAL TRUE`, `TIMEOUT 120`, `gpu;runtime;render` | Vulkan 生命周期、着色、阴影、IBL 与后处理像素数值验证 |
-| `model_preparation_test` | `UnitTest/runtime` | `IncubatorRuntime`, `vulkan`, `imgui` | `<build>/` | `RUN_SERIAL TRUE`, `TIMEOUT 120`, `gpu;runtime;model;scene` | 真实模型 GPU 准备生命周期与 Scene 帧提取集成 |
+| `model_preparation_test` | `UnitTest/runtime` | `IncubatorRuntime`, `vulkan`, `imgui` | `<build>/` | `RUN_SERIAL TRUE`, `TIMEOUT 120`, `gpu;runtime;model;scene` | 真实模型 GPU 准备生命周期、Scene 恢复后的共享资源、拾取与帧提取集成 |
 | `imgui_integration_test` | `UnitTest/runtime` | `IncubatorRuntime`, `vulkan`, `imgui` | `<build>/test-fixtures/` | `RUN_SERIAL TRUE`, `TIMEOUT 120`, `gpu;runtime;render;ui` | ImGui 集成、DPI 缩放与字体重建 |
 | `app_common_cpu_test` | `UnitTest/app/common` | `IncubatorAppCommon` | `<build>/` | `cpu;common` | 轨道相机、启动配置与命令行解析、UI 输入与光照控件纯 CPU 测试 |
 | `app_common_test` | `UnitTest/app/common` | `IncubatorAppCommon`, `vulkan` | `<build>/` | `RUN_SERIAL TRUE`, `TIMEOUT 120`, `gpu;common` | `AppSession` 会话、双资产根隔离与直接交换链路径验证 |

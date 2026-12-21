@@ -46,7 +46,7 @@ for (size_t i = 0; i < scene.entityCount(); ++i)
 
 ### 实体身份与结构约定
 
-每个 Scene 的私有 Registry 存放三种组件。`EntityMetadata` 记录逻辑 ID、名称、父级与可见性，`Transform` 保存局部变换，`ModelBinding` 持有共享模型和独立材质覆盖。无模型实体保留空绑定。逻辑 ID 映射到当前场景的内部句柄，单独的 ID 列表维护公开顺序。删除实体时组件池可以移动末项，其他实体的公开顺序保持不变。
+每个 Scene 的私有 [Registry](./ecs.md) 存放三种组件。`EntityMetadata` 记录逻辑 ID、名称、父级与可见性，`Transform` 保存局部变换，`ModelBinding` 持有共享模型和独立材质覆盖。无模型实体保留空绑定。逻辑 ID 映射到当前场景的内部句柄，单独的 ID 列表维护公开顺序。删除实体时组件池可以移动末项，其他实体的公开顺序保持不变。
 
 - **`EntityId`**：进程内单调递增的 64 位非零包装（`0` 为无效值）。常规 `createEntity` / `duplicateEntity` 在删除实体、清空或销毁场景后不复用旧 ID。`restoreEntities` 专用于编辑历史 Undo/Redo 时按快照还原既有 ID 与父子层级，并自动将分配器推进到已恢复的最大 ID 之后。
 - **只读视图与按 ID 修改**。用 `entityAt(index)` 或 `lookup(id)` 获取 `EntityView`。视图按值保存 ID、父级与可见性，借用变换、名称、模型引用和材质覆盖列表。修改统一通过 `Scene` 的 ID 接口完成，写后重新查询。视图依赖所属场景的生命周期，跨帧只保留 ID 或自有快照。
@@ -56,7 +56,7 @@ for (size_t i = 0; i < scene.entityCount(); ++i)
 
 `captureEntities()` 按当前实体顺序返回独立的 `std::vector<EntitySnapshot>`。每项保留逻辑 ID、父级、局部变换、名称、可见性和材质覆盖，并共享已准备的模型与覆盖材质。后续编辑或删除实体不会改变快照。编辑器在捕获历史时复制这些值，比较事务前后状态时直接借用当前实体。模型热重载会先准备当前场景、撤销栈和重做栈的替换内容，全部成功后再一并更新。
 
-`restoreEntities()` 在临时存储中重建全部实体，成功后整体替换。相机和环境设置不在实体快照中。保存场景文件使用 `captureScene()` 生成的 `SceneDescription`，其中通过资产引用和父级索引描述场景，不携带进程内 ID 或 GPU 引用。
+`restoreEntities()` 在临时存储中重建全部实体，成功后整体替换。恢复后的顺序与快照一致，原先借用的视图全部失效。历史快照和当前场景各自持有共享资源，清空场景只释放场景自身的持有。相机和环境设置不在实体快照中。保存场景文件使用 `captureScene()` 生成的 `SceneDescription`，其中通过资产引用和父级索引描述场景，不携带进程内 ID 或 GPU 引用。
 
 ### 核心接口一览
 
@@ -64,7 +64,7 @@ for (size_t i = 0; i < scene.entityCount(); ++i)
 |---|---|
 | `createEntity(model, transform, visible, name)` | 创建实体并返回新 `EntityId`（`model` 可为空，创建纯逻辑节点） |
 | `duplicateEntity(id)` | 复制实体的名称、局部变换、可见性、父级、材质覆盖与共享模型（不连带子树） |
-| `entityCount()` / `entityAt(index)` | 按创建顺序从零开始读取存活实体，索引越界抛出 `std::out_of_range` |
+| `entityCount()` / `entityAt(index)` | 从零开始按创建顺序读取存活实体，恢复后按快照顺序读取，索引越界抛出 `std::out_of_range` |
 | `lookup(id)` | 无效、外部或已删除的 ID 返回 `std::nullopt`。有效实体即使没有模型也返回视图 |
 | `setTransform` / `setVisible` / `setName` / `setModel` | 更新实体属性；`setModel` 切换至不同模型或空模型时自动清除材质覆盖；`setName` 遇到无效 `EntityId` 返回 `false`，实体存在且名称非法时抛出 `CONFIG` |
 | `setMaterialOverride` / `clearMaterialOverride` / `clearMaterialOverrides` | 为 PBR 模型的指定源材质槽设置或移除 `MaterialOverride`（非 PBR 或无效槽位抛 `CONFIG`） |

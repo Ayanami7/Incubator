@@ -71,5 +71,5 @@
 |---|---|---|
 | ECS | [ecs.md](./runtime/ecs.md) | 实体句柄、组件存储、Registry 生命周期与 View 组合查询 |
 | Model | [model.md](./runtime/model.md) | GPU 模型准备（`PreparedModel`）、`ModelManager` 缓存与热重载 |
-| Scene | [scene.md](./runtime/scene.md) | 实体与父子层级、`Transform`、`Camera`、射线拾取、JSON 持久化与帧提取 |
+| Scene | [scene.md](./runtime/scene.md) | 实体身份、只读视图、编辑快照、父子层级、`Transform`、`Camera`、射线拾取、JSON 持久化与帧提取 |
 | Render | [render.md](./runtime/render.md) | Vulkan 1.3 渲染器、材质/光照/阴影/IBL/后处理管线与 GPU 资源组 |
