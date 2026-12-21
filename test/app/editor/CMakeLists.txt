@@ -4,6 +4,7 @@ add_executable(editor_cpu_test
     editor_asset_browser_cpu_test.cpp
     editor_command_feedback_cpu_test.cpp
     editor_operations_cpu_test.cpp
+    editor_history_scene_cpu_test.cpp
     editor_controller_cpu_test.cpp
     editor_widgets_cpu_test.cpp
     editor_viewport_tools_cpu_test.cpp

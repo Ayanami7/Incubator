@@ -70,7 +70,8 @@ namespace Incubator::Editor
                                                                         const std::array<float, 4>& clearColor,
                                                                         uint64_t revision, std::string label) const
     {
-        return {scene.captureEntities(),
+        return {scene.snapshotOwner(),
+                scene.captureEntities(),
                 scene.lighting(),
                 scene.display(),
                 scene.shadows(),
@@ -127,7 +128,7 @@ namespace Incubator::Editor
     bool EditorOperations::commitTransaction(const Scene::Scene& scene, const std::array<float, 4>& clearColor,
                                              std::string label)
     {
-        if (!transaction_)
+        if (!transaction_ || transaction_->owner != scene.snapshotOwner())
             return false;
         auto before = std::move(*transaction_);
         transaction_.reset();
@@ -141,11 +142,10 @@ namespace Incubator::Editor
 
     bool EditorOperations::cancelTransaction(Scene::Scene& scene, std::array<float, 4>& clearColor)
     {
-        if (!transaction_)
+        if (!transaction_ || transaction_->owner != scene.snapshotOwner())
             return false;
-        const auto before = std::move(*transaction_);
+        applySnapshot(scene, clearColor, *transaction_);
         transaction_.reset();
-        applySnapshot(scene, clearColor, before);
         return true;
     }
 
@@ -849,25 +849,24 @@ namespace Incubator::Editor
     bool EditorOperations::undo(Scene::Scene& scene, std::array<float, 4>& clearColor)
     {
         commitTransaction(scene, clearColor);
-        if (undoStack_.empty())
+        if (transaction_ || undoStack_.empty() || undoStack_.back().owner != scene.snapshotOwner())
             return false;
-        auto target = std::move(undoStack_.back());
-        undoStack_.pop_back();
+        const auto& target = undoStack_.back();
         auto current = captureSnapshot(scene, clearColor, currentRevision_, target.label);
         applySnapshot(scene, clearColor, target);
         redoStack_.push_back(std::move(current));
         messageError_ = false;
         message_ = target.label.empty() ? std::string("Undid last action") : "Undid: " + target.label;
+        undoStack_.pop_back();
         return true;
     }
 
     bool EditorOperations::redo(Scene::Scene& scene, std::array<float, 4>& clearColor)
     {
         commitTransaction(scene, clearColor);
-        if (redoStack_.empty())
+        if (transaction_ || redoStack_.empty() || redoStack_.back().owner != scene.snapshotOwner())
             return false;
-        auto target = std::move(redoStack_.back());
-        redoStack_.pop_back();
+        const auto& target = redoStack_.back();
         auto current = captureSnapshot(scene, clearColor, currentRevision_, target.label);
         applySnapshot(scene, clearColor, target);
         undoStack_.push_back(std::move(current));
@@ -880,6 +879,7 @@ namespace Incubator::Editor
         }
         messageError_ = false;
         message_ = target.label.empty() ? std::string("Redid action") : "Redid: " + target.label;
+        redoStack_.pop_back();
         return true;
     }
 
@@ -932,24 +932,21 @@ namespace Incubator::Editor
         commitTransaction(scene, clearColor);
         const size_t currentStep = undoStack_.size();
         const size_t maxStep = undoStack_.size() + redoStack_.size();
-        if (targetStepIndex > maxStep)
+        if (transaction_ || targetStepIndex > maxStep)
             return false;
         if (targetStepIndex == currentStep)
             return true;
-        if (targetStepIndex < currentStep)
-        {
-            const size_t steps = currentStep - targetStepIndex;
-            for (size_t i = 0; i < steps; ++i)
-            {
-                if (!undo(scene, clearColor))
-                    return false;
-            }
-            return true;
-        }
-        const size_t steps = targetStepIndex - currentStep;
+
+        // 先检查整个跳转区间，避免跨场景时只执行前几步。
+        const bool backwards = targetStepIndex < currentStep;
+        const auto& stack = backwards ? undoStack_ : redoStack_;
+        const size_t steps = backwards ? currentStep - targetStepIndex : targetStepIndex - currentStep;
+        for (size_t i = 0; i < steps; ++i)
+            if (stack[stack.size() - 1 - i].owner != scene.snapshotOwner())
+                return false;
         for (size_t i = 0; i < steps; ++i)
         {
-            if (!redo(scene, clearColor))
+            if (!(backwards ? undo(scene, clearColor) : redo(scene, clearColor)))
                 return false;
         }
         return true;

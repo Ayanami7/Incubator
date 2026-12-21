@@ -41,6 +41,7 @@ namespace Incubator::Editor
     };
 
     /// @brief 组合选择状态并执行场景编辑与文件操作，维护文档脏状态与编辑历史，不持有场景或实体指针。
+    /// @note 历史恢复和事务结束遇到其他场景的记录时返回 false，保留原记录。
     class EditorOperations
     {
     public:
@@ -209,6 +210,7 @@ namespace Incubator::Editor
     private:
         struct HistorySnapshot
         {
+            uint64_t owner;
             std::vector<Scene::EntitySnapshot> entities;
             Render::Lighting lighting{};
             Render::DisplaySettings display{};

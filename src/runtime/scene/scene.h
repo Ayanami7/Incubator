@@ -58,6 +58,9 @@ namespace Incubator::Scene
         /// @note 结构变化后必须重新获取实体视图；不会加载或准备模型。
         EntityId duplicateEntity(EntityId id);
 
+        /// @brief 用于校验整份历史快照的场景归属，空场景也有效。仅限进程内比较。
+        uint64_t snapshotOwner() const noexcept { return snapshotOwner_; }
+
         /// @brief 按创建顺序捕获所有实体的自有快照，供编辑历史保存。
         /// @note 快照共享已准备的资源，不依赖场景实体的借用期，不包含相机或环境设置。
         std::vector<EntitySnapshot> captureEntities() const;
