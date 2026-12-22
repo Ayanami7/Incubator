@@ -414,6 +414,7 @@ namespace Incubator::Render
         ScenePipelines scenePipelines_;
         ScenePipelines sceneWireframePipelines_;
         std::array<std::shared_ptr<SceneOutput::Impl>, Vulkan::VulkanFrameScheduler::FRAME_COUNT> sceneTargets_{};
+        std::array<bool, Vulkan::VulkanFrameScheduler::FRAME_COUNT> ssaoTargetLogged_{};
         ScenePipelines hdrPipelines_;
         ScenePipelines hdrWireframePipelines_;
         std::unique_ptr<Vulkan::VulkanDisplayPass> displayPass_;

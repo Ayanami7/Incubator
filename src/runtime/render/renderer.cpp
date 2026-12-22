@@ -599,7 +599,8 @@ namespace Incubator::Render
             const auto rows = glm::transpose(input.camera.projection);
             ssao = {ssaoPass_.get(), ssaoBlurPass_.get(),
                     {glm::inverse(input.camera.projection), rows[0], rows[1], rows[3],
-                     {input.display.ssaoRadius, input.display.ssaoBias, input.display.ssaoIntensity, 0.0f}}};
+                     {input.display.ssaoRadius, input.display.ssaoBias, input.display.ssaoIntensity, 0.0f}},
+                    !ssaoTargetLogged_[index]};
         }
         const Vulkan::VulkanOutlineParams outlineParams{
             input.outlineColor,
@@ -672,6 +673,8 @@ namespace Incubator::Render
                                            output.fxaaEnabled() ? fxaaPass_.get() : nullptr, bloomParams,
                                            doOutline ? outlineCompositePass_.get() : nullptr, drawOutlineMask,
                                            outlineParams, ssao, timestamps);
+                    if (ssao.occlusionPass && ssao.blurPass)
+                        ssaoTargetLogged_[index] = true;
                 },
                 &sampleInput))
         {

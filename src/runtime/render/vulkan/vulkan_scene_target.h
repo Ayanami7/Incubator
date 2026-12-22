@@ -67,6 +67,7 @@ namespace Incubator::Render::Vulkan
         const class VulkanDisplayPass* occlusionPass = nullptr;
         const class VulkanDisplayPass* blurPass = nullptr;
         VulkanSsaoPush push{};
+        bool logTargetCreation = true;
     };
 
     /// @brief 全屏后处理/显示 Pass 创建参数描述符。

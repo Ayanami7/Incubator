@@ -401,7 +401,8 @@ namespace Incubator::Render::Vulkan
         ssaoBlur_ = std::move(blur);
         setObjectName(device_, VK_OBJECT_TYPE_IMAGE, debugObjectHandle(ssaoRaw_->handle()), "SceneTarget.SsaoRaw");
         setObjectName(device_, VK_OBJECT_TYPE_IMAGE, debugObjectHandle(ssaoBlur_->handle()), "SceneTarget.SsaoBlur");
-        Log::Registry::get("render.vulkan").debug("Created SSAO targets: {}x{}", extent.width, extent.height);
+        if (ssao.logTargetCreation)
+            Log::Registry::get("render.vulkan").debug("Created SSAO targets: {}x{}", extent.width, extent.height);
     }
 
     void VulkanSceneTarget::recordSsao(VkCommandBuffer cmd, const VulkanSsaoParams& ssao,
