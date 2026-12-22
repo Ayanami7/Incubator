@@ -168,6 +168,28 @@ namespace
         }
     }
 
+    TEST(RenderFrameInputTest, CascadeFitKeepsFiniteShadowRangeWhenFarPlaneRoundsToInfinity)
+    {
+        ShadowSettings settings;
+        settings.enabled = true;
+        settings.cascadeCount = 3;
+        settings.maxDistance = 12.0f;
+        const auto fit = [&](float farPlane) {
+            constexpr float nearPlane = 0.001f;
+            const CameraMatrices camera{glm::mat4(1), glm::perspectiveRH_ZO(0.8f, 1.5f, nearPlane, farPlane)};
+            return makeCascadedShadowFrame(settings, {-0.6f, -1.0f, -0.4f}, camera, nearPlane, farPlane);
+        };
+        const auto reference = fit(100.0f);
+        const auto distant = fit(50000.0f);
+        ASSERT_TRUE(reference && distant);
+        EXPECT_EQ(reference->cascadeSplits, distant->cascadeSplits);
+        for (uint32_t i = 0; i < settings.cascadeCount; ++i)
+            for (int col = 0; col < 4; ++col)
+                for (int row = 0; row < 4; ++row)
+                    EXPECT_NEAR(reference->cascadeViewProjections[i][col][row],
+                                distant->cascadeViewProjections[i][col][row], 1e-5f);
+    }
+
     TEST(RenderFrameInputTest, CascadeFitCoversPreviousTransitionBandWithUnchangedSplits)
     {
         ShadowSettings settings;

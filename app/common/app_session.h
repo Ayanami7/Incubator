@@ -223,7 +223,7 @@ namespace Incubator::App
         std::unique_ptr<Scene::Scene> scene_;
         std::array<float, 4> clearColor_;
         bool wireframeEnabled_ = false;
-        std::optional<bool> gameFxaa_;  ///< 仅布局时需要运行场景的 FXAA 值，不持有场景引用。
+        const Scene::Scene* layoutGameScene_ = nullptr;  ///< 仅在 Play 布局回调期间借用运行场景。
         PreparedResources prepared_{};
         std::function<void(const Scene::SceneFrame&, std::vector<Render::DebugLine>&)> debugLineBuilder_;
         std::function<void()> gpuCleanup_;

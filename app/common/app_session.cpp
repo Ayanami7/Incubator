@@ -452,7 +452,7 @@ namespace Incubator::App
         sceneExtent_ = App::viewportExtent(size.x, size.y, w > 0 ? double(fw) / w : 0, h > 0 ? double(fh) / h : 0);
         if (sceneExtent_.width && sceneExtent_.height)
         {
-            const bool fxaaEnabled = gameFxaa_ ? *gameFxaa_ : scene_->fxaaEnabled();
+            const bool fxaaEnabled = (layoutGameScene_ ? layoutGameScene_ : scene_.get())->fxaaEnabled();
             if (fxaaEnabled)
                 ensureFxaaResources();
             sceneOutput_ = renderer_->prepareSceneTarget(sceneExtent_, fxaaEnabled);
@@ -462,7 +462,7 @@ namespace Incubator::App
             if (hovered && (ImGui::IsMouseClicked(0) || ImGui::IsMouseClicked(1) || ImGui::IsMouseClicked(2)))
                 ImGui::SetWindowFocus();
             viewportRegion_ = {{origin.x, origin.y}, {size.x, size.y}, hovered, ImGui::IsWindowFocused()};
-            if (!gameFxaa_.has_value())
+            if (!layoutGameScene_)
                 sceneDrawList_ = ImGui::GetWindowDrawList();
         }
     }
@@ -520,11 +520,12 @@ namespace Incubator::App
                 sceneOutput_ = {};
                 viewportRegion_ = {};
                 sceneDrawList_ = nullptr;
-                if (game)
-                    gameFxaa_ = game->scene().fxaaEnabled();
                 if (callbacks.layout)
+                {
+                    layoutGameScene_ = game ? &game->scene() : nullptr;
                     callbacks.layout();
-                gameFxaa_.reset();
+                    layoutGameScene_ = nullptr;
+                }
                 const auto renderExtent = callbacks.layout ? sceneExtent_ : *extent;
                 const bool validViewport = renderExtent.width && renderExtent.height;
                 if (!cancelInput && !validViewport)
@@ -587,6 +588,7 @@ namespace Incubator::App
         }
         catch (...)
         {
+            layoutGameScene_ = nullptr;
             callbacks = {};
             close();
             throw;

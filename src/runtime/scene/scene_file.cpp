@@ -248,7 +248,23 @@ namespace Incubator::Scene
             throw Error::Exception(Error::Code::CONFIG,
                                    "Cannot encode legacy lighting.localLights; use entity light components");
         if (!d.valid())
-            throw Error::Exception(Error::Code::CONFIG, "Invalid scene lighting, clearColor or entity name");
+        {
+            bool hasPrimary = false;
+            for (size_t i = 0; i < d.entities.size(); ++i)
+            {
+                const auto& camera = d.entities[i].camera;
+                if (!camera)
+                    continue;
+                if (!camera->perspective.valid())
+                    throw Error::Exception(Error::Code::CONFIG,
+                                           fmt::format("entities[{}].camera.perspective: invalid projection", i));
+                if (camera->primary && hasPrimary)
+                    throw Error::Exception(Error::Code::CONFIG,
+                                           fmt::format("entities[{}].camera.primary: multiple primary cameras", i));
+                hasPrimary |= camera->primary;
+            }
+            throw Error::Exception(Error::Code::CONFIG, "Cannot encode invalid scene settings or entities");
+        }
         int minorVersion = 6;
         for (const auto& entity : d.entities)
         {

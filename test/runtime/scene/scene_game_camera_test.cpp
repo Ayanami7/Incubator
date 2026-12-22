@@ -149,12 +149,23 @@ namespace
         reject("\"primary\": false", "\"primary\": true", "entities[1].camera.primary");
         reject("\"farPlane\": 100", "\"farPlane\": 0", "entities[0].camera.perspective");
         reject("\"primary\": true", "\"primary\": 1", "entities[0].camera.primary");
+        const auto rejectDescription = [&](const char* field) {
+            EXPECT_FALSE(description.valid());
+            EXPECT_THROW(Scene::rebuildScene(description, {}), Error::Exception);
+            try
+            {
+                (void)Scene::encodeScene(description);
+                FAIL() << field;
+            }
+            catch (const Error::Exception& error)
+            {
+                EXPECT_EQ(error.code(), Error::Code::CONFIG);
+                EXPECT_NE(error.message().find(field), std::string::npos) << error.message();
+            }
+        };
         description.entities[1].camera->primary = true;
-        EXPECT_FALSE(description.valid());
-        EXPECT_THROW(Scene::encodeScene(description), Error::Exception);
-        EXPECT_THROW(Scene::rebuildScene(description, {}), Error::Exception);
+        rejectDescription("entities[1].camera.primary");
         description.entities[1].camera = Scene::CameraComponent{{1, 2, 1}, false};
-        EXPECT_FALSE(description.valid());
-        EXPECT_THROW(Scene::rebuildScene(description, {}), Error::Exception);
+        rejectDescription("entities[1].camera.perspective");
     }
 }  // namespace
