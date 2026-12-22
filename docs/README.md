@@ -65,11 +65,12 @@
 | 纹理加载器 | [texture_loader.md](./runtime/resource/loader/texture_loader.md) | PNG / JPEG / Radiance HDR / KTX1 解码与纹理资源 |
 | 模型加载器 | [model_loader.md](./runtime/resource/loader/model_loader.md) | 基于 Assimp 的 glTF / GLB / OBJ 静态模型导入 |
 
-### ECS、Model、Scene 与 Render
+### ECS、Model、Scene、Game 与 Render
 
 | 模块 | 文档 | 说明 |
 |---|---|---|
 | ECS | [ecs.md](./runtime/ecs.md) | 实体句柄、组件存储、Registry 生命周期与 View 组合查询 |
 | Model | [model.md](./runtime/model.md) | GPU 模型准备（`PreparedModel`）、`ModelManager` 缓存与热重载 |
 | Scene | [scene.md](./runtime/scene.md) | 实体身份、只读视图、编辑快照、父子层级、`Transform`、`Camera`、射线拾取、JSON 持久化与帧提取 |
+| Game | [game.md](./runtime/game.md) | 运行副本、游戏时间、暂停与主相机同步 |
 | Render | [render.md](./runtime/render.md) | Vulkan 1.3 渲染器、材质/光照/阴影/IBL/后处理管线与 GPU 资源组 |

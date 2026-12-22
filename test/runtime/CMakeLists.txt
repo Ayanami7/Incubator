@@ -51,8 +51,9 @@ add_dependencies(runtime_asset_cpu_test test_fixtures test_shaders incubator_ibl
 set_target_properties(runtime_asset_cpu_test PROPERTIES FOLDER "UnitTest/runtime")
 gtest_discover_tests(runtime_asset_cpu_test PROPERTIES LABELS "cpu\\;runtime\\;resource\\;model")
 
-# 3. Scene 与 Render 输入纯 CPU 测试目标。
+# 3. Game、Scene 与 Render 输入纯 CPU 测试目标。
 add_executable(runtime_scene_cpu_test
+    game/game_session_test.cpp
     scene/frustum_test.cpp
     scene/scene_transform_camera_test.cpp
     scene/scene_test.cpp

@@ -45,7 +45,7 @@ Incubator/
 
 | 目标 | 类型 | IDE 分组 | 职责与核心链接关系 |
 |---|---|---|---|
-| `IncubatorRuntime` | 静态库 | `Engine` | 收集 `core`、`platform`、`resource`、`model`、`scene`、`render` 六个逻辑模块；`PUBLIC` 链接 `spdlog`、`fmt`、`glfw`、`glm`、`utf8cpp`，`PRIVATE` 链接 `imgui`、`stb_image`、`assimp`、`vulkan`（Windows）及 Assimp 附带的 RapidJSON 头路径 |
+| `IncubatorRuntime` | 静态库 | `Engine` | 收集 `core`、`ecs`、`platform`、`resource`、`model`、`scene`、`game`、`render` 八个逻辑模块；`PUBLIC` 链接 `spdlog`、`fmt`、`glfw`、`glm`、`utf8cpp`，`PRIVATE` 链接 `imgui`、`stb_image`、`assimp`、`vulkan`（Windows）及 Assimp 附带的 RapidJSON 头路径 |
 | `IncubatorAppCommon` | 静态库 | `app/common` | 编译 `AppSession`、启动配置（`startup_config.cpp`）、轨道相机、视口输入与光照控件；`PUBLIC` 链接 `IncubatorRuntime`、`imgui`，`PRIVATE` 包含 RapidJSON |
 | `IncubatorEditorSupport` | 静态库 | `app/editor` | 编译除 `main.cpp` 外的全部编辑器实现（控制器、操作、场景面板、主题、Gizmo、缩略图缓存、截屏等），供 `Incubator` 与编辑器测试共用；`PUBLIC` 链接 `IncubatorAppCommon`，`PRIVATE` 链接 `comdlg32` |
 | `Incubator` | 可执行文件 | `app/editor` | 正式场景编辑工具（`app/editor/main.cpp`），链接 `IncubatorEditorSupport`，依赖 `incubator_assets` 和 `editor_resources` |
@@ -105,7 +105,7 @@ ctest --preset debug --parallel 1 -R "^Ecs"
 |---|---|---|---|---|---|
 | `runtime_core_cpu_test` | `UnitTest/runtime` | `IncubatorRuntime` | `<build>/test/runtime/` | `cpu;runtime;core;platform` | Core、ECS 与 Platform 纯 CPU 测试（零 Assimp/Vulkan/窗口包含） |
 | `runtime_asset_cpu_test` | `UnitTest/runtime` | `IncubatorRuntime`, `assimp` | `<build>/test/runtime/` | `cpu;runtime;resource;model` | AssetSource、ResourceRegistry/Manager、Loader、Importer、ModelResource |
-| `runtime_scene_cpu_test` | `UnitTest/runtime` | `IncubatorRuntime`, `vulkan` | `<build>/test/runtime/` | `cpu;runtime;scene;render` | Frustum、Transform、Camera、Scene（含 Registry 存储与快照恢复）、SceneFile（含 v1.5）/Frame 与渲染输入校验 |
+| `runtime_scene_cpu_test` | `UnitTest/runtime` | `IncubatorRuntime`, `vulkan` | `<build>/test/runtime/` | `cpu;runtime;scene;render` | GameSession、Frustum、Transform、Camera、Scene（含 Registry 存储与快照恢复）、SceneFile（含 v1.5）/Frame 与渲染输入校验 |
 | `window_test` | `UnitTest/runtime` | `IncubatorRuntime` | `<build>/test/runtime/` | `RUN_SERIAL TRUE`, `TIMEOUT 120`, `window;runtime;platform` | 原生 GLFW 窗口生命周期与输入回调 |
 | `vulkan_review_test` | `UnitTest/runtime` | `IncubatorRuntime`, `vulkan`, `imgui` | `<build>/test-fixtures/` | `RUN_SERIAL TRUE`, `TIMEOUT 120`, `gpu;runtime;render` | Vulkan 生命周期、着色、阴影、IBL 与后处理像素数值验证 |
 | `model_preparation_test` | `UnitTest/runtime` | `IncubatorRuntime`, `vulkan`, `imgui` | `<build>/` | `RUN_SERIAL TRUE`, `TIMEOUT 120`, `gpu;runtime;model;scene` | 真实模型 GPU 准备生命周期、Scene 恢复后的共享资源、拾取与帧提取集成 |

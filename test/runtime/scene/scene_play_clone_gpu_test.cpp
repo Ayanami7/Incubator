@@ -1,3 +1,4 @@
+#include "runtime/game/game_session.h"
 #include "runtime/model/model_preparation_fixture.h"
 
 namespace
@@ -29,6 +30,15 @@ namespace
             ASSERT_TRUE(source.setLight(lamp, Scene::LightComponent{}));
             ASSERT_TRUE(source.setCameraComponent(lamp, {{}, true}));
             ASSERT_TRUE(source.setMaterialOverride(lamp, value, std::move(compiled)));
+
+            {
+                Game::GameSession game(source, {0, 0, 0, 1});
+                ASSERT_TRUE(game.scene().clearMaterialOverrides(game.scene().entityAt(0).id));
+                EXPECT_TRUE(game.scene().entityAt(0).materialOverrides.empty());
+            }
+            ASSERT_EQ(source.entityAt(0).materialOverrides.size(), 1u);
+            EXPECT_EQ(source.entityAt(0).materialOverrides.front().value, value);
+            EXPECT_EQ(source.entityAt(0).materialOverrides.front().compiled, materialRef.lock());
 
             const auto saved = Scene::decodeScene(Scene::encodeScene(Scene::captureScene(source, {0, 0, 0, 1})));
             ASSERT_EQ(saved.entities.size(), 1u);
