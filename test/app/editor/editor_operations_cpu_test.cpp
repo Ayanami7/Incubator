@@ -796,6 +796,25 @@ namespace
         EXPECT_EQ(ops.historyEntries().size(), fullSteps);
     }
 
+    TEST(EditorOperationsHistoryTest, DuplicateSelectedRejectsStaleSelectionWithoutPartialCopies)
+    {
+        Editor::EditorOperations ops;
+        Scene::Scene scene;
+        std::array<float, 4> color{};
+        const auto first = scene.createEntity();
+        const auto stale = scene.createEntity();
+        const std::array selected{first, stale};
+        ops.selectMany(selected, first);
+        ASSERT_TRUE(scene.destroyEntity(stale));
+
+        EXPECT_FALSE(ops.duplicateSelected(scene, color).valid());
+        EXPECT_EQ(scene.entityCount(), 1u);
+        EXPECT_EQ(ops.selected(), first);
+        EXPECT_TRUE(std::ranges::equal(ops.selectedEntities(), selected));
+        EXPECT_FALSE(ops.isDirty());
+        EXPECT_FALSE(ops.canUndo());
+    }
+
     TEST(EditorOperationsHistoryTest, DuplicateSelectedPreflightsLightCapacityAndPreservesParentHierarchy)
     {
         Editor::EditorOperations ops;

@@ -81,7 +81,8 @@ namespace Incubator::Scene
         };
         const size_t entityLightCount =
             static_cast<size_t>(std::ranges::count_if(entities, [](const auto& e) { return e.light.has_value(); }));
-        return lighting.valid() && display.valid() && shadows.valid() && entityLightCount <= Render::MAX_LOCAL_LIGHTS &&
+        return lighting.localLights.empty() && lighting.valid() && display.valid() && shadows.valid() &&
+               entityLightCount <= Render::MAX_LOCAL_LIGHTS &&
                std::ranges::all_of(entities, validEntity) &&
                std::ranges::all_of(clearColor,
                                    [](float value) { return std::isfinite(value) && value >= 0.0f && value <= 1.0f; }) &&

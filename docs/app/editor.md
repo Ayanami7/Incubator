@@ -59,7 +59,7 @@
 | **多选操作** | 单击替换选择；`Ctrl + 点击` 切换单项选中；`Shift + 点击` 在当前可见行中从锚点连续区间选中 |
 | **父子层级操作** | 支持在大纲内直接拖拽实体设父级，拖到列表底部空白区可解绑为根节点（均保留局部变换并防循环）；`Objects → More...` 亦提供 `Parent selected to...` 与 `Unparent selected`，成功变更记 1 步撤销 |
 | **实体右键菜单与行内重命名** | 双击实体行、单选按 `F2` 或右键 `Rename` 可原地行内重命名（`Enter` / 失焦提交，`Esc` 取消，未变化不入栈）；右键还可复制、聚焦相机、切换可见性、解除父级或删除该实体 |
-| **创建与批量编辑** | `Create` 菜单、大纲右键 / `More...` 与 `Ctrl+K` 提供 `Cube`/`Sphere`/`Plane`/`Cylinder`/`Torus` 5 种单位尺寸 PBR 基础几何体一键创建（按需幂等复制至当前项目 `assets/primitives/`，不覆写用户同名文件且不改 Scene JSON）；`New model / Create object` 仍可按预设添加模型；`Show selected` / `Hide selected`、`Duplicate`（保持集合内父子关系；非空名追加`" 副本"`，空名命名为`"未命名 副本"`）、`Delete selected`（自底向上删除叶节点并保护仍有子级的节点）与 `Clear scene` 均记入撤销栈 |
+| **创建与批量编辑** | `Create` 菜单、大纲右键 / `More...` 与 `Ctrl+K` 提供 `Cube`/`Sphere`/`Plane`/`Cylinder`/`Torus` 5 种单位尺寸 PBR 基础几何体一键创建（按需幂等复制至当前项目 `assets/primitives/`，不覆写用户同名文件且不改 Scene JSON）；`New model / Create object` 仍可按预设添加模型；`Show selected` / `Hide selected`、`Duplicate`（保持集合内父子关系，选中实体失效或灯光超限时整批拒绝。非空名追加`" 副本"`，空名命名为`"未命名 副本"`）、`Delete selected`（自底向上删除叶节点并保护仍有子级的节点）与 `Clear scene` 均记入撤销栈 |
 | **一键落地与对齐/分布** | `Edit → Snap to Ground`（`End`，亦可在大纲右键执行）按世界 AABB 将顶层选中实体贴合至 `y = 0`；`Edit → Align` 支持多选（≥ 2）沿 X/Y/Z 轴按 `Min / Center / Max` 对齐（默认主选中实体为锚点）；`Edit → Distribute` 支持多选（≥ 3）沿 X/Y/Z 轴按包围盒中心均匀分布。自动跳过已包含选中祖先的子节点并用父世界逆矩阵回写局部坐标；零位移不置脏，整批折叠为 1 步 Undo/Redo |
 
 ### 2. 视口点选、框选与 Transform Gizmo

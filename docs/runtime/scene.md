@@ -162,7 +162,7 @@ const bool visible = frustum.intersects(worldBounds);
 
 ### 快照与重建（`scene_description.h`、`scene_rebuild.h`）
 
-- **`SceneDescription` 与层级校验**：`SceneDescription::valid()` 校验 `environmentPath` 规范化幂等性、`lighting.valid()`、`display.valid()`、`shadows.valid()`、`clearColor` 分量位于 `[0, 1]`、全部实体名称与 `materialOverrides`（非空须有 `model`、参数合法且槽位不重复）以及父级层级合法性；`findInvalidParentHierarchy(entities)` 返回首个非法父级索引、自指或循环的 `HierarchyValidationError{entityIndex, reason}`。
+- **`SceneDescription` 与层级校验**：`SceneDescription::valid()` 校验 `environmentPath` 规范化幂等性、全局光照有效且 `lighting.localLights` 为空、实体灯光参数和数量、`display.valid()`、`shadows.valid()`、`clearColor` 分量位于 `[0, 1]`、全部实体名称与 `materialOverrides`（非空须有 `model`、参数合法且槽位不重复）以及父级层级合法性；`findInvalidParentHierarchy(entities)` 返回首个非法父级索引、自指或循环的 `HierarchyValidationError{entityIndex, reason}`。
 - **`captureScene(scene, clearColor)`**：按创建顺序复制全部实体（含隐藏、无模型及离屏实体）、相机、原始光照、显示设置、环境路径、`shadows`、`iblEnabled`、`fxaaEnabled` 与 `clearColor`（sRGB RGB + 线性 alpha，分量均在 `[0, 1]`）。结果纯数据化，不含 `EntityId` 或 GPU 引用。
 - **`rebuildScene(description, resolveModel, resolveMaterialOverride)`**：前置校验描述合法性，通过调用方回调解析共享模型并按需重建各槽位 `PreparedMaterialOverride`，返回 `RebuiltScene{scene, clearColor}`。任一环节失败抛出异常，不产生半成品场景。
 

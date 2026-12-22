@@ -218,11 +218,11 @@ namespace Incubator::Scene
     {
         if (const char* shadowErr = Render::invalidShadowSettingsReason(d.shadows))
             throw Error::Exception(Error::Code::CONFIG, shadowErr);
-        if (!d.valid())
-            throw Error::Exception(Error::Code::CONFIG, "Invalid scene lighting, clearColor or entity name");
         if (!d.lighting.localLights.empty())
             throw Error::Exception(Error::Code::CONFIG,
                                    "Scene version 1.6 cannot encode legacy lighting.localLights; use entity light components");
+        if (!d.valid())
+            throw Error::Exception(Error::Code::CONFIG, "Invalid scene lighting, clearColor or entity name");
         for (const auto& entity : d.entities)
         {
             if (!entity.model)

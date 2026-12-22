@@ -972,6 +972,9 @@ namespace
         s2.outerConeAngle = 0.62f;
         s2.castShadow = true;
         legacy.lighting.localLights = {p1, s2};
+        EXPECT_FALSE(legacy.valid());
+        EXPECT_THROW(Scene::encodeScene(legacy), Error::Exception);
+        EXPECT_THROW(Scene::rebuildScene(legacy, {}), Error::Exception);
         const auto originalLights = legacy.lighting.localLights;
         const size_t originalEntityCount = legacy.entities.size();
         const auto originalParents = [&] {
@@ -981,6 +984,7 @@ namespace
             return parents;
         }();
         Scene::Detail::convertLegacyLocalLightsToEntities(legacy);
+        ASSERT_TRUE(legacy.valid());
         EXPECT_TRUE(legacy.lighting.localLights.empty());
         ASSERT_EQ(legacy.entities.size(), originalEntityCount + originalLights.size());
         for (size_t i = 0; i < originalEntityCount; ++i)

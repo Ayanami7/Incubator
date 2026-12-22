@@ -726,22 +726,21 @@ namespace Incubator::Editor
 
     Scene::EntityId EditorOperations::duplicateSelected(Scene::Scene& scene, const std::array<float, 4>& clearColor)
     {
-        const auto selected = selection_.selectedEntities();
-        std::vector<Scene::EntityId> targets;
-        targets.reserve(selected.size());
-        std::unordered_map<uint64_t, bool> seen;
+        const auto targets = selection_.selectedEntities();
+        if (targets.empty())
+            return {};
         size_t lightsToAdd = 0;
-        for (const auto id : selected)
+        for (const auto id : targets)
         {
             const auto entity = scene.lookup(id);
-            if (!entity || !seen.emplace(id.value(), true).second)
-                continue;
-            targets.push_back(id);
+            if (!entity)
+            {
+                setStatus("Cannot duplicate: a selected entity no longer exists", true);
+                return {};
+            }
             if (entity->light)
                 ++lightsToAdd;
         }
-        if (targets.empty())
-            return {};
         // 预检放在提交当前事务、创建副本或改变选择之前，超限时整批拒绝。
         if (lightsToAdd > 0 && !scene.canAddLights(lightsToAdd))
         {
@@ -767,20 +766,17 @@ namespace Incubator::Editor
             {
                 const auto copy = EditorSelection::duplicateEntity(scene, id);
                 if (!copy.valid())
-                    continue;
+                    throw Error::Exception(Error::Code::CONFIG, "Failed to duplicate selected entity");
                 copies.emplace(id.value(), copy);
                 copyIds.push_back(copy);
                 if (id == selection_.selected())
                     primaryCopy = copy;
             }
-            for (const auto id : targets)
+            for (size_t i = 0; i < targets.size(); ++i)
             {
-                const auto copy = copies.find(id.value());
-                if (copy == copies.end())
-                    continue;
-                const auto parentCopy = copies.find(scene.lookup(id)->parent.value());
-                if (parentCopy != copies.end())
-                    scene.setParent(copy->second, parentCopy->second);
+                const auto parentCopy = copies.find(scene.lookup(targets[i])->parent.value());
+                if (parentCopy != copies.end() && !scene.setParent(copyIds[i], parentCopy->second))
+                    throw Error::Exception(Error::Code::CONFIG, "Failed to restore duplicate hierarchy");
             }
             selection_.selectMany(copyIds, primaryCopy);
             pushUndoSnapshot(std::move(before), "Duplicate");
