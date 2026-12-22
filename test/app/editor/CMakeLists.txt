@@ -58,10 +58,10 @@ gtest_discover_tests(editor_showcase_test
     PROPERTIES RUN_SERIAL TRUE TIMEOUT 120 LABELS "gpu\\;editor\\;showcase")
 
 # 编辑器的独立进程恢复检查使用配对脚本纳入 CTest，并在隔离目录执行后清理临时文件。
-add_executable(editor_scene_restart scene_restart_test.cpp)
+add_executable(editor_scene_restart scene_restart_test.cpp scene_restart_play.cpp)
 target_link_libraries(editor_scene_restart PRIVATE IncubatorEditorSupport vulkan)
 target_include_directories(editor_scene_restart PRIVATE "${CMAKE_SOURCE_DIR}")
-add_dependencies(editor_scene_restart test_fixtures test_shaders)
+add_dependencies(editor_scene_restart test_fixtures test_shaders incubator_assets editor_resources)
 set_target_properties(editor_scene_restart PROPERTIES FOLDER "UnitTest/app/editor")
 add_test(
     NAME EditorSceneRestart.PersistenceAndHierarchy

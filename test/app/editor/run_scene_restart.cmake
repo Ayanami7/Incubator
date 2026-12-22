@@ -5,7 +5,7 @@ endif()
 
 set(WORKDIR "${BUILD_DIR}/review/scene-restart-ctest")
 file(REMOVE_RECURSE "${WORKDIR}")
-file(MAKE_DIRECTORY "${WORKDIR}")
+file(MAKE_DIRECTORY "${WORKDIR}/scenes")
 file(COPY "${FIXTURE_ASSET_DIR}" DESTINATION "${WORKDIR}")
 
 function(_run_restart_step mode scene_file)
@@ -24,5 +24,7 @@ _run_restart_step("write" "restart-scene.json")
 _run_restart_step("read" "restart-scene.json")
 _run_restart_step("write-hierarchy" "restart-hierarchy.json")
 _run_restart_step("read-hierarchy" "restart-hierarchy.json")
+_run_restart_step("write-play" "scenes/play.json")
+_run_restart_step("read-play" "scenes/play.json")
 
 file(REMOVE_RECURSE "${WORKDIR}")

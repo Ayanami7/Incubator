@@ -130,6 +130,8 @@ const glm::mat4 model = pose.matrix();  // T * R * S（GLM 列向量）
 
 `primaryCamera()` 按需返回独立的世界空间相机，位置取世界矩阵的原点，朝向由层级旋转决定。局部前方为 `-Z`，可见性、镜像与非均匀缩放不影响视轴。根 `camera()` 仍是 Editor 与 Demo 的观察相机，设置主相机不会切换编辑视角。
 
+[GameSession](./game.md) 在移动更新后把主相机写入运行副本的 `camera()`。无主相机时使用开局复制的观察相机。帧提取沿用同一相机和当前视口尺寸进行投影、裁剪、透明排序和级联阴影计算。
+
 ### Camera（`camera.h`）
 
 ```cpp

@@ -145,6 +145,8 @@ namespace
     }
 }  // namespace
 
+int runPlayRestart(bool write, const char* sceneFile);
+
 int main(int argc, char** argv)
 {
     if (argc == 6 && (std::string_view(argv[1]) == "studio-edit" || std::string_view(argv[1]) == "studio-check"))
@@ -166,6 +168,8 @@ int main(int argc, char** argv)
     int result = 0;
     try
     {
+        if (mode == "write-play" || mode == "read-play")
+            return runPlayRestart(mode == "write-play", argv[2]);
         Incubator::App::SessionOptions options;
         options.window.visible = false;
         options.window.width = 1280;

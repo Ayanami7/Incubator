@@ -99,7 +99,7 @@ cmake --build --preset debug --target runtime_core_cpu_test
 ctest --preset debug --parallel 1 -R "^Ecs"
 ```
 
-`test/` 按被测层级与运行依赖划分测试可执行目标：GoogleTest 目标通过 `gtest_discover_tests()` 逐用例注册到 CTest，另有独立的跨进程重启验证程序。共享截图、GPU 回读与程序化几何辅助代码位于 `test/support/`，精确夹具位于 `test/runtime/fixtures/`。
+`test/` 按被测层级与运行依赖划分测试可执行目标：GoogleTest 目标通过 `gtest_discover_tests()` 逐用例注册到 CTest，另有独立的跨进程重启验证程序。共享截图、GPU 回读与程序化几何辅助代码位于 `test/support/`，精确夹具位于 `test/fixtures/`。
 
 | 目标 | 所属目录 / IDE 分组 | 链接库 | CTest 工作目录 | CTest 属性与标签 | 覆盖范围 |
 |---|---|---|---|---|---|
@@ -115,7 +115,7 @@ ctest --preset debug --parallel 1 -R "^Ecs"
 | `editor_cpu_test` | `UnitTest/app/editor` | `IncubatorEditorSupport` | `<build>/` | `cpu;editor` | 编辑器操作、历史栈、控制器、Gizmo、选框、用户配置与 Studio 恢复纯 CPU 测试 |
 | `editor_test` | `UnitTest/app/editor` | `IncubatorEditorSupport`, `vulkan` | `<build>/` | `RUN_SERIAL TRUE`, `TIMEOUT 120`, `gpu;editor` | 编辑器工作区、交互手势、渲染设置持久化、Studio 副本恢复与渲染接线集成测试 |
 | `editor_showcase_test` | `UnitTest/app/editor` | `IncubatorEditorSupport`, `vulkan` | `<build>/` | `RUN_SERIAL TRUE`, `TIMEOUT 120`, `gpu;editor;showcase` | 展示场景端到端对照与截图回归（可用 `-LE showcase` 跳过） |
-| `editor_scene_restart` | `UnitTest/app/editor` | `IncubatorEditorSupport`, `vulkan` | `<build>/`（在隔离临时目录执行） | `RUN_SERIAL TRUE`, `TIMEOUT 120`, `gpu;editor` | 由 `run_scene_restart.cmake` 驱动的跨进程场景/层级恢复测试，另附跨配置 Studio CLI 校验模式 |
+| `editor_scene_restart` | `UnitTest/app/editor` | `IncubatorEditorSupport`, `vulkan` | `<build>/`（在隔离临时目录执行） | `RUN_SERIAL TRUE`, `TIMEOUT 120`, `gpu;editor` | 由 `run_scene_restart.cmake` 驱动跨进程场景、层级与 Play 恢复测试，另附跨配置 Studio CLI 校验模式 |
 | `demo_test` | `UnitTest/examples/demo` | `IncubatorAppCommon`, `vulkan` | `<build>/` | `RUN_SERIAL TRUE`, `TIMEOUT 120`, `gpu;demo` | 最小 Demo 启动、内置 Studio 只读加载、缺失模板报错、相机/光照/阴影控制与尺寸恢复 |
 
 > **测试入口与隔离要点**：

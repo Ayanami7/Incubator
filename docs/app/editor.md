@@ -30,7 +30,7 @@
 3. 单选根对象，点击 Play 旁的 `Move selected (WASD)`。空选、多选和选中子对象时该按钮不可用。
 4. 在聚焦的运行视口中按 W/S 沿世界 −Z/+Z 移动，A/D 沿 −X/+X 移动。速度为每秒 3 个世界单位，斜向移动不会加速。子相机通过父子层级跟随；没有主相机时仍从开局观察视角观看。
 
-停止后，编辑对象保留原位置。再次启动示例时，目标由当前选择确定。
+文本输入、弹窗、组合键或视口失去键盘焦点时，移动输入会被屏蔽，返回视口后需重新按键。停止后，编辑对象保留原位置。再次启动示例时，目标由当前选择确定。
 
 ## 构建与启动
 
@@ -106,7 +106,7 @@
 - **`Scene` 页**：
   - **Lighting**：编辑全局方向主光（Yaw/Pitch、2D 方向圆盘、线性 RGB、强度 `[0, 4]`、环境 `[0, 1]`）；局部光源已组件化，在 `Objects` 的 `+` 菜单创建 `Point Light` / `Spot Light`，在 `Properties → Object` 中通过 `Add Component` / `Remove Model` / `Remove Light` 与 `Light` 区段编辑单灯参数（上限 16 盏，前 4 盏有效聚光灯投射阴影）。
   - **Display & Environment**：设置背景色、`Tone mapping`（`Off` / `Reinhard` / `ACES Filmic`）、`Exposure (EV)`（`[-8, +8]`）、`Skybox`、`Bloom`（开关/阈值/强度）、`Environment (HDRI)`（按需递归枚举 `.hdr`、支持 `Refresh HDRI` 与 `Restore studio`）以及 `SSAO`（开关/半径/偏移/强度）。
-  - **渲染与阴影设置（随场景 JSON 1.6 持久化并接入历史）**：`FXAA`、`IBL` 开关、`Shadows`（全局开关与参数组，兼容 1.0–1.4 旧场景的默认开启与 `depthBias = 0.003`）、`3-cascade CSM`、`Cascade Blend`（仅开启多级联 CSM 时显示，范围 `[0, 0.5]`）、`Shadow size`（`512`–`4096`）、`Spot shadow size`（存在 `Spot` 光源时显示，范围 `256`–`2048`）、`Fit scene bounds`、`Depth bias`（`[0, 0.01]`）与 `Normal bias`（`[0, 0.1]`）；连续滑块拖动经 `PanelTransactionKind::Shadows` 折叠为单步撤销。
+  - **渲染与阴影设置（随场景 JSON 持久化并接入历史）**：`FXAA`、`IBL` 开关、`Shadows`（全局开关与参数组，兼容 1.0–1.4 旧场景的默认开启与 `depthBias = 0.003`）、`3-cascade CSM`、`Cascade Blend`（仅开启多级联 CSM 时显示，范围 `[0, 0.5]`）、`Shadow size`（`512`–`4096`）、`Spot shadow size`（存在 `Spot` 光源时显示，范围 `256`–`2048`）、`Fit scene bounds`、`Depth bias`（`[0, 0.01]`）与 `Normal bias`（`[0, 0.1]`）；连续滑块拖动经 `PanelTransactionKind::Shadows` 折叠为单步撤销。
 
 ### 4. 资产浏览、导入与热重载（`Assets` & `Console`）
 
