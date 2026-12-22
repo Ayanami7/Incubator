@@ -2,6 +2,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <memory>
 #include <optional>
 #include <span>
 #include <unordered_map>
@@ -33,6 +34,14 @@ namespace Incubator::Scene
         EntityId id;
         double parameter;
     };
+
+    /// @brief 运行场景及可选目标在副本中的新身份。
+    struct PlaySceneCopy
+    {
+        std::unique_ptr<Scene> scene;
+        EntityId target;  ///< 未指定源目标时为无效 ID。
+    };
+
     /// @brief 扁平、单线程的逻辑场景。
     /// @note 共享 PreparedModel 不会转移 GPU 资源的所有权。实体视图仅供当前读取，修改后须重新查询。
     class Scene
@@ -43,6 +52,12 @@ namespace Incubator::Scene
         Scene& operator=(const Scene&) = delete;
         Scene(Scene&&) = delete;
         Scene& operator=(Scene&&) = delete;
+
+        /// @brief 创建独立的运行场景，保留实体顺序与层级，共享已准备的模型和覆盖材质。
+        /// @param target 可选的源实体 ID，用于在副本中定位同一对象。
+        /// @return 拥有全新实体身份和快照归属的场景及映射后的目标 ID。
+        /// @throws Error::Exception 指定的目标不属于当前场景或已被删除时抛出 CONFIG。
+        PlaySceneCopy cloneForPlay(std::optional<EntityId> target = std::nullopt) const;
 
         /// @brief 在场景中创建实体。
         /// @param model 实体使用的模型；为空时仍会创建有效的逻辑实体。

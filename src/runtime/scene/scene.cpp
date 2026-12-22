@@ -75,6 +75,36 @@ namespace Incubator::Scene
 
     Scene::Scene() : snapshotOwner_(gNextSnapshotOwner++) {}
 
+    PlaySceneCopy Scene::cloneForPlay(std::optional<EntityId> target) const
+    {
+        if (target && !storage_.handles.contains(target->value()))
+            throw Error::Exception(Error::Code::CONFIG, "Play target does not exist in the source scene");
+
+        auto copy = std::make_unique<Scene>();
+        copy->camera_ = camera_;
+        copy->lighting_ = lighting_;
+        copy->display_ = display_;
+        copy->shadows_ = shadows_;
+        copy->iblEnabled_ = iblEnabled_;
+        copy->fxaaEnabled_ = fxaaEnabled_;
+        copy->environmentPath_ = environmentPath_;
+
+        std::unordered_map<uint64_t, EntityId> ids;
+        ids.reserve(entityCount());
+        for (size_t i = 0; i < entityCount(); ++i)
+        {
+            const auto source = entityAt(i);
+            ids.emplace(source.id.value(), copy->createFromValues(snapshotOf(source)));
+        }
+
+        // 父级可能排在子级之后。完整复制后直接重映射已合法的层级，避免逐个回溯父链。
+        copy->storage_.registry.view<Detail::EntityMetadata>().each([&](ECS::Entity, Detail::EntityMetadata& meta) {
+            if (meta.parent.valid())
+                meta.parent = ids.at(meta.parent.value());
+        });
+        return {std::move(copy), target ? ids.at(target->value()) : EntityId{}};
+    }
+
     void Scene::EntityStorage::append(EntitySnapshot entity)
     {
         const auto handle = registry.create();
