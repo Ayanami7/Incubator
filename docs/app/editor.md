@@ -98,7 +98,7 @@
 
 ### 5. 文件工作流、快捷键与截图
 
-- **持久化、项目切换与安全写盘**：`File` 菜单提供卡片化 `Projects...` 管理弹窗（集中展示当前活动项目、默认项目根目录与可一键更改按钮、`New Project...`/`Open Project...` 入口以及带 `Ready`/`Missing` 徽章与单项 `Open`/`Remove` 操作的最近项目卡片列表），并保留 `New Project...`（可选 `Studio` / `Blank` 模板并支持勾选设为默认项目根目录写回 `projects_root.txt`）、`Open Project...`、`Open Recent`（跨项目自动安全换绑 `AssetSource` 并清空缩略图与旧 HDRI 缓存，含 `Clear Recent`）、`Open Scene...`、`Save`（`Ctrl+S`）、`Save As...` 与 `Create Studio Copy from Template...`。未保存修改会在切换/新建项目、打开、清空与退出前弹出确认框。保存先写同目录临时文件、刷盘关闭后再原子替换目标，统一写出 JSON `1.6`（读取兼容 `1.0`–`1.5` 并一次性转换旧 `localLights` 为实体）。
+- **持久化、项目切换与安全写盘**：`File` 菜单提供卡片化 `Projects...` 管理弹窗（集中展示当前活动项目、默认项目根目录与可一键更改按钮、`New Project...`/`Open Project...` 入口以及带 `Ready`/`Missing` 徽章与单项 `Open`/`Remove` 操作的最近项目卡片列表），并保留 `New Project...`（可选 `Studio` / `Blank` 模板并支持勾选设为默认项目根目录写回 `projects_root.txt`）、`Open Project...`、`Open Recent`（跨项目自动安全换绑 `AssetSource` 并清空缩略图与旧 HDRI 缓存，含 `Clear Recent`）、`Open Scene...`、`Save`（`Ctrl+S`）、`Save As...` 与 `Create Studio Copy from Template...`。未保存修改会在切换/新建项目、打开、清空与退出前弹出确认框。保存先写同目录临时文件、刷盘关闭后再原子替换目标，有实体相机时写出 JSON `1.7`，否则写出 `1.6`（读取兼容 `1.0`–`1.5` 并一次性转换旧 `localLights` 为实体）。
   > **构建副本提示**：从 `build/<配置>/bin/` 运行且未指定 `--project` / `--scene` 时，默认编辑 `<默认项目根目录>/Studio/` 下的工作副本（优先由 `%LOCALAPPDATA%/Incubator/projects_root.txt` 指定，未配置时回退至 `Documents/Incubator/Studio/`；模板更新与增量构建不覆盖）；如需修改内置模板源资产，应编辑仓库 `assets/templates/studio/` 并登记部署规则。
 - **顶部工具栏**：提供新建、打开、保存、另存、导入，以及带具体操作名悬浮提示的 Undo/Redo 按钮和历史下拉列表（可高亮当前步、标识已保存修订并点击任意历史步骤直接跳转）。新建后开启未命名文档并清空文档历史。
 - **未保存保护**：状态栏圆点表示文档存在未保存修改。此时新建、打开、清空或退出会弹出居中确认框，提供 `Save`、`Discard` 与 `Cancel`。文件对话框和确认框均可用 `Esc` 取消。

@@ -10,6 +10,27 @@ namespace
     using Incubator::Scene::Scene;
     using Color = std::array<float, 4>;
 
+    TEST(EditorHistorySceneTest, PrimaryCameraSwitchIsOneUndoableEdit)
+    {
+        EditorOperations operations;
+        Scene scene;
+        Color color{};
+        const auto first = scene.createEntity();
+        const auto second = scene.createEntity();
+        ASSERT_TRUE(scene.setCameraComponent(first, {{}, true}));
+        ASSERT_TRUE(scene.setCameraComponent(second, {}));
+        operations.beginTransaction(scene, color);
+        ASSERT_TRUE(scene.setCameraComponent(second, {{}, true}));
+        ASSERT_TRUE(operations.commitTransaction(scene, color));
+        ASSERT_TRUE(operations.undo(scene, color));
+        EXPECT_TRUE(scene.lookup(first)->camera->primary);
+        EXPECT_FALSE(scene.lookup(second)->camera->primary);
+        EXPECT_FALSE(operations.canUndo());
+        ASSERT_TRUE(operations.redo(scene, color));
+        EXPECT_FALSE(scene.lookup(first)->camera->primary);
+        EXPECT_TRUE(scene.lookup(second)->camera->primary);
+    }
+
     TEST(EditorHistorySceneTest, EmptySnapshotCannotClearAnotherScene)
     {
         EditorOperations operations;

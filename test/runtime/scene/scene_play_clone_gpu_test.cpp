@@ -27,7 +27,16 @@ namespace
             source.setCamera(Scene::Camera({0, 0, 3}));
             const auto lamp = source.createEntity(std::move(model));
             ASSERT_TRUE(source.setLight(lamp, Scene::LightComponent{}));
+            ASSERT_TRUE(source.setCameraComponent(lamp, {{}, true}));
             ASSERT_TRUE(source.setMaterialOverride(lamp, value, std::move(compiled)));
+
+            const auto saved = Scene::decodeScene(Scene::encodeScene(Scene::captureScene(source, {0, 0, 0, 1})));
+            ASSERT_EQ(saved.entities.size(), 1u);
+            EXPECT_TRUE(saved.entities.front().model);
+            EXPECT_EQ(saved.entities.front().light, source.lookup(lamp)->light);
+            EXPECT_EQ(saved.entities.front().camera, source.lookup(lamp)->camera);
+            ASSERT_EQ(saved.entities.front().materialOverrides.size(), 1u);
+            EXPECT_EQ(saved.entities.front().materialOverrides.front(), value);
 
             auto [copy, target] = source.cloneForPlay(lamp);
             {
@@ -35,6 +44,10 @@ namespace
                 ASSERT_TRUE(entity);
                 EXPECT_EQ(entity->model, modelRef.lock());
                 EXPECT_EQ(entity->light, source.lookup(lamp)->light);
+                EXPECT_EQ(entity->camera, source.lookup(lamp)->camera);
+                ASSERT_TRUE(copy->primaryCamera());
+                EXPECT_EQ(copy->primaryCamera()->position(), glm::vec3(0));
+                EXPECT_EQ(copy->camera().position(), glm::vec3(0, 0, 3));
                 ASSERT_EQ(entity->materialOverrides.size(), 1u);
                 EXPECT_EQ(entity->materialOverrides.front().compiled, materialRef.lock());
                 EXPECT_EQ(entity->materialOverrides.front().value, value);
@@ -57,6 +70,7 @@ namespace
             ASSERT_TRUE(copy->setModel(target, {}));
             EXPECT_TRUE(copy->lookup(target)->materialOverrides.empty());
             EXPECT_TRUE(copy->lookup(target)->light);
+            EXPECT_TRUE(copy->primaryCamera());
             ASSERT_TRUE(copy->destroyEntity(target));
             copy.reset();
 

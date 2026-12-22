@@ -29,6 +29,7 @@ namespace Incubator::Scene
         std::optional<size_t> parent;
         std::vector<MaterialOverride> materialOverrides;
         std::optional<LightComponent> light;
+        std::optional<CameraComponent> camera;
     };
 
     /// @brief 描述实体层级校验失败时的定位与原因。
@@ -54,7 +55,7 @@ namespace Incubator::Scene
         std::array<float, 4> clearColor{0.12f, 0.16f, 0.22f, 1.0f};
         std::string environmentPath;
 
-        /// @brief 检查环境路径、光照、显示设置、阴影、背景、实体名称与材质覆盖及父级层级合法性。
+        /// @brief 校验场景设置、层级、组件和材质覆盖，主相机最多一台。
         bool valid() const noexcept;
     };
 

@@ -32,6 +32,7 @@ namespace Incubator::Scene
             result.parent = entity.parent;
             result.materialOverrides.assign(entity.materialOverrides.begin(), entity.materialOverrides.end());
             result.light = entity.light;
+            result.camera = entity.camera;
             return result;
         }
 
@@ -118,6 +119,8 @@ namespace Incubator::Scene
                     handle, Detail::ModelBinding{std::move(entity.model), std::move(entity.materialOverrides)});
             if (entity.light)
                 registry.emplace<LightComponent>(handle, *entity.light);
+            if (entity.camera)
+                registry.emplace<CameraComponent>(handle, *entity.camera);
             handles.emplace(entity.id.value(), handle);
             order.push_back(entity.id);
         }
@@ -140,13 +143,18 @@ namespace Incubator::Scene
     {
         const auto& metadata = registry.get<Detail::EntityMetadata>(handle);
         const auto* binding = registry.tryGet<Detail::ModelBinding>(handle);
-        const auto* light = registry.tryGet<LightComponent>(handle);
-        const std::optional<LightComponent> lightValue = light ? std::optional<LightComponent>(*light) : std::nullopt;
+        EntityView result{metadata.id, registry.get<Transform>(handle), metadata.visible, {}, metadata.name,
+                          metadata.parent, {}, {}, {}};
         if (binding)
-            return {metadata.id, registry.get<Transform>(handle), metadata.visible, binding->model, metadata.name,
-                    metadata.parent, binding->materialOverrides, lightValue};
-        return {metadata.id, registry.get<Transform>(handle), metadata.visible, {}, metadata.name,
-                metadata.parent, {}, lightValue};
+        {
+            result.model = binding->model;
+            result.materialOverrides = binding->materialOverrides;
+        }
+        if (const auto* light = registry.tryGet<LightComponent>(handle))
+            result.light = *light;
+        if (const auto* camera = registry.tryGet<CameraComponent>(handle))
+            result.camera = *camera;
+        return result;
     }
 
     EntityId Scene::createEntity(std::shared_ptr<const Model::PreparedModel> model, Transform transform, bool visible,
@@ -179,7 +187,10 @@ namespace Incubator::Scene
             return {};
         if (entity->light && !canAddLights(1))
             throw Error::Exception(Error::Code::CONFIG, "Scene local light limit reached");
-        return createFromValues(snapshotOf(*entity));
+        auto copy = snapshotOf(*entity);
+        if (copy.camera)
+            copy.camera->primary = false;
+        return createFromValues(std::move(copy));
     }
 
     std::vector<EntitySnapshot> Scene::captureEntities() const
@@ -200,6 +211,7 @@ namespace Incubator::Scene
         std::unordered_map<uint64_t, size_t> idToIndex;
         idToIndex.reserve(entities.size());
         size_t lightCount = 0;
+        bool hasPrimary = false;
         for (size_t i = 0; i < entities.size(); ++i)
         {
             const auto& entity = entities[i];
@@ -215,6 +227,14 @@ namespace Incubator::Scene
                     throw Error::Exception(Error::Code::CONFIG, "Entity restore requires valid light parameters");
                 if (++lightCount > Render::MAX_LOCAL_LIGHTS)
                     throw Error::Exception(Error::Code::CONFIG, "Entity restore exceeds local light limit");
+            }
+            if (entity.camera)
+            {
+                if (!entity.camera->perspective.valid())
+                    throw Error::Exception(Error::Code::CONFIG, "Entity restore requires a valid camera perspective");
+                if (entity.camera->primary && hasPrimary)
+                    throw Error::Exception(Error::Code::CONFIG, "Entity restore has multiple primary cameras");
+                hasPrimary |= entity.camera->primary;
             }
             if (!entity.materialOverrides.empty())
             {
@@ -446,6 +466,45 @@ namespace Incubator::Scene
         if (handle == ECS::Entity{})
             return false;
         return storage_.registry.remove<LightComponent>(handle);
+    }
+
+    bool Scene::setCameraComponent(EntityId id, CameraComponent camera)
+    {
+        const auto handle = storage_.handle(id);
+        if (handle == ECS::Entity{})
+            return false;
+        if (!camera.perspective.valid())
+            throw Error::Exception(Error::Code::CONFIG, "Invalid entity camera perspective");
+
+        auto& registry = storage_.registry;
+        if (auto* existing = registry.tryGet<CameraComponent>(handle))
+            *existing = camera;
+        else
+            registry.emplace<CameraComponent>(handle, camera);
+        if (camera.primary)
+            registry.view<CameraComponent>().each([handle](ECS::Entity entity, CameraComponent& component) {
+                component.primary = entity == handle;
+            });
+        return true;
+    }
+
+    bool Scene::removeCameraComponent(EntityId id)
+    {
+        return storage_.registry.remove<CameraComponent>(storage_.handle(id));
+    }
+
+    std::optional<Camera> Scene::primaryCamera() const
+    {
+        std::optional<Camera> result;
+        storage_.registry.view<CameraComponent>().each([&](ECS::Entity handle, const CameraComponent& camera) {
+            if (!camera.primary)
+                return;
+            const auto& local = storage_.registry.get<Transform>(handle);
+            const auto parent = storage_.registry.get<Detail::EntityMetadata>(handle).parent;
+            result.emplace(glm::vec3(composeWorld(local, parent)[3]), glm::quat(composeWorldRotation(local, parent)),
+                           camera.perspective);
+        });
+        return result;
     }
 
     bool Scene::setParent(EntityId id, EntityId parent)
