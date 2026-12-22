@@ -83,6 +83,11 @@ namespace Incubator::Editor
         /// @brief 创建一个无模型的空节点并选中，压入一条撤销记录。
         Scene::EntityId createEmpty(Scene::Scene& scene, const std::array<float, 4>& clearColor,
                                     std::string name = "Empty Object");
+        /// @brief 按当前观察视角创建并选中游戏相机，首台相机自动设为主相机。
+        Scene::EntityId createCamera(Scene::Scene& scene, const std::array<float, 4>& clearColor);
+        /// @brief 添加、编辑或移除相机，主相机切换与旧主标记清除合并为一步历史。
+        bool setEntityCamera(Scene::Scene& scene, const std::array<float, 4>& clearColor, Scene::EntityId id,
+                             std::optional<Scene::CameraComponent> camera);
         /// @brief 创建一个带局部光源组件的实体并选中；满额时在创建前拒绝且不改状态。
         Scene::EntityId createLight(Scene::Scene& scene, const std::array<float, 4>& clearColor,
                                     Render::LocalLightType type, std::string name = {});

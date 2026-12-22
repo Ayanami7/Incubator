@@ -332,10 +332,50 @@ namespace Incubator::Editor
                     controller_.removeLightEntity(app, entityId);
             }
 
+            if (auto camera = app.scene().lookup(entityId)->camera;
+                camera && EditorWidgets::sectionHeader("Camera", &EditorIcons::CAMERA))
+            {
+                if (ImGui::Checkbox("Primary camera", &camera->primary))
+                {
+                    controller_.commitPanelTransactions(app);
+                    operations.setEntityCamera(app.scene(), app.clearColor(), entityId, camera);
+                }
+                auto& lens = camera->perspective;
+                const auto drag = [&](const char* label, float& value, float speed, float min, float max) {
+                    rows.label(label);
+                    ImGui::PushID(label);
+                    ImGui::SetNextItemWidth(rows.controlWidth);
+                    const bool changed = ImGui::DragFloat("##value", &value, speed, min, max, "%.3f",
+                                                          ImGuiSliderFlags_AlwaysClamp);
+                    if (ImGui::IsItemActivated())
+                    {
+                        finishEntityTransaction();
+                        controller_.beginPanelTransaction(app, PanelTransactionKind::Entity, "Edit camera");
+                    }
+                    entityWidgetActive |= ImGui::IsItemActive();
+                    ImGui::PopID();
+                    return changed;
+                };
+                float degrees = glm::degrees(lens.verticalFov);
+                bool changed = drag("FOV (deg)", degrees, 0.25f, 1, 179);
+                if (changed)
+                    lens.verticalFov = glm::radians(degrees);
+                changed |= drag("Near", lens.nearPlane, 0.01f, 0.001f, lens.farPlane - 0.001f);
+                changed |= drag("Far", lens.farPlane, 0.1f, lens.nearPlane + 0.001f, FLT_MAX);
+                if (changed)
+                    operations.setEntityCamera(app.scene(), app.clearColor(), entityId, camera);
+                if (ImGui::SmallButton("Remove Camera##remove-camera-component"))
+                {
+                    controller_.commitPanelTransactions(app);
+                    operations.setEntityCamera(app.scene(), app.clearColor(), entityId, std::nullopt);
+                }
+            }
+
             const auto latestEntity = app.scene().lookup(entityId);
             const bool missingModel = latestEntity && !latestEntity->model;
             const bool missingLight = latestEntity && !latestEntity->light;
-            if (missingModel || missingLight)
+            const bool missingCamera = latestEntity && !latestEntity->camera;
+            if (missingModel || missingLight || missingCamera)
             {
                 if (ImGui::Button("Add Component##add-component-btn", {-1.0f, 0.0f}))
                     ImGui::OpenPopup("AddComponentPopup");
@@ -343,6 +383,11 @@ namespace Incubator::Editor
                 {
                     if (missingModel && ImGui::MenuItem("Open Assets Panel..."))
                         assetsOpen_ = true;
+                    if (missingCamera && ImGui::MenuItem("Camera"))
+                    {
+                        controller_.commitPanelTransactions(app);
+                        operations.setEntityCamera(app.scene(), app.clearColor(), entityId, Scene::CameraComponent{});
+                    }
                     const bool canAddLight = app.scene().canAddLights(1);
                     if (missingLight && ImGui::MenuItem("Point Light", nullptr, false, canAddLight))
                     {

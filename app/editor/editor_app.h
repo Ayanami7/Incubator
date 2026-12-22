@@ -167,6 +167,11 @@ namespace Incubator::Editor
         {
             return session_.sceneOutput();
         }
+        /// @brief 在当前窗口剩余区域显示本帧场景，共用单个离屏视口。
+        void drawSceneImage()
+        {
+            session_.drawSceneImage();
+        }
         /// @brief 在当前 UI 帧中显示独立场景视口；关闭或隐藏时只提交其他 UI。
         /// @note 在场景图像上方绘制可选工具条，图像占用剩余内容区。
         /// @param afterImage 有效场景图像绘制后、视口窗口结束前执行的回调。

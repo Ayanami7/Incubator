@@ -135,6 +135,11 @@ namespace Incubator::Editor
 
     void EditorView::layout(Editor::EditorApp& app)
     {
+        if (game_)
+        {
+            playLayout(app);
+            return;
+        }
         controller_.setLightGizmoEnabled(debugOptions_.showLightGizmos);
         menu(app);
         toolbar(app);
@@ -196,6 +201,8 @@ namespace Incubator::Editor
 
     void EditorView::input(Editor::EditorApp& app, Render::FrameExtent extent, const App::UiInput& input)
     {
+        if (game_)
+            return;
         controller_.setLightGizmoEnabled(debugOptions_.showLightGizmos);
         const auto& io = ImGui::GetIO();
         auto viewportInput = input;
@@ -205,6 +212,8 @@ namespace Incubator::Editor
 
     void EditorView::ui(Editor::EditorApp& app)
     {
+        if (game_)
+            return;
         controller_.operations().pruneMissing(app.scene());
         objects(app);
         assets(app);
@@ -660,9 +669,10 @@ namespace Incubator::Editor
                 },
                 {},
                 [editor](auto& app) { editor->ui(app); },
-                [editor](auto& app) { editor->controller().cancelInteraction(app); },
+                [editor](auto& app) { editor->cancelInteraction(app); },
                 [editor](auto& app, auto extent, const auto& input) { editor->input(app, extent, input); },
                 [editor](auto& app) { editor->layout(app); },
-                [editor](auto& app) { editor->controller().requestClose(app); }};
+                [editor](auto& app) { editor->requestClose(app); },
+                [editor](auto& app) { return editor->beginFrame(app); }};
     }
 }  // namespace Incubator::Editor
