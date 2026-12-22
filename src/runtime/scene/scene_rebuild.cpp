@@ -58,6 +58,8 @@ namespace Incubator::Scene
             const auto createdId =
                 scene->createEntity(model, entity.transform, entity.visible, entity.name);
             createdIds.push_back(createdId);
+            if (entity.light)
+                scene->setLight(createdId, *entity.light);
             if (!entity.materialOverrides.empty())
             {
                 if (!model)

@@ -71,7 +71,7 @@
 | **多选 Gizmo 变换** | 以有效顶层选中实体（排除隐藏、父级矩阵奇异或已有选中祖先的实体）的世界位置质心为锚点；`World` 用世界轴、`Local` 用主选中旋转轴；缩放沿组轴伸缩相对位置并更新局部缩放尺度，保留实体原有旋转与镜像方向 |
 | **网格吸附（`Snap / Steps...`）** | 默认关闭；开启后对平移、单轴/View 环旋转与相对缩放增量进行量化（`Trackball` 保持连续）；默认步长 `0.5` 单位 / `15°` / `0.1`（10%），下限 `0.01` / `1°` / `0.01`；拖拽期间按住 `Ctrl` 临时反转吸附开关 |
 | **3D 方向轴罗盘与右键菜单** | 视口右上角独立悬浮层显示 3D 方向轴罗盘（自动避让性能悬浮卡片并按 HiDPI/视口短边自适应缩放）；短点击 `±X/±Y/±Z` 平滑飞行切换正交视角，拖动直接旋转轨道相机。视口内独立右键单击（位移小于拖拽阈值且未与左/中键手势并发）按命中实体或空白处弹出对应上下文菜单 |
-| **局部光源视口点选与 Gizmo** | 开启 `Light gizmos` 时可在视口直接点选点光源/聚光灯图标（与实体选中互斥），复用 Translate/Rotate Gizmo 拖拽光源位置与聚光灯朝向（点光源在旋转模式下回退为平移）；拖拽接入光照连续事务，支持吸附、单步 Undo/Redo 以及失焦或按 `Esc` 自动回滚，并与 `Properties → Scene → Lighting` 卡片高亮双向联动 |
+| **局部光源视口点选与 Gizmo** | 开启 `Light gizmos` 时可在视口直接点选可见的点光源/聚光灯图标（与模型和大纲统一为 `EntityId` 选择），直接复用实体 Translate/Rotate Gizmo 操控位置与朝向（支持吸附、单步 Undo/Redo 及失焦/按 `Esc` 回滚）；禁用灯仍可选中，隐藏实体不显示图标 |
 
 ### 3. 属性面板（`Properties`）
 
@@ -83,9 +83,9 @@
   - **Shading**：按 `Unlit` / `Lambert` / `PBR` 切换准备模式（源 `unlit` 材质保持不受光），复用 `ModelManager` 缓存并纳入撤销栈。
   - **Material（材质槽覆盖）**：选择源模型材质槽，可预览该槽已有的 PBR 贴图，并查看透明、双面、法线与自发光状态。支持修改基色染色、粗糙度与金属度，以及单槽或全部重置。
 - **`Scene` 页**：
-  - **Lighting**：编辑方向主光（Yaw/Pitch、2D 方向圆盘、线性 RGB、强度 `[0, 4]`、环境 `[0, 1]`）与 `Local Lights (N / 16)`（增删 `Point` / `Spot`、视口双向联动 `Select`/`Selected`、单灯启用、`castShadow` 开关、位置/颜色/强度/范围与内外锥角）。
+  - **Lighting**：编辑全局方向主光（Yaw/Pitch、2D 方向圆盘、线性 RGB、强度 `[0, 4]`、环境 `[0, 1]`）；局部光源已组件化，在 `Objects` 的 `+` 菜单创建 `Point Light` / `Spot Light`，在 `Properties → Object` 中通过 `Add Component` / `Remove Model` / `Remove Light` 与 `Light` 区段编辑单灯参数（上限 16 盏，前 4 盏有效聚光灯投射阴影）。
   - **Display & Environment**：设置背景色、`Tone mapping`（`Off` / `Reinhard` / `ACES Filmic`）、`Exposure (EV)`（`[-8, +8]`）、`Skybox`、`Bloom`（开关/阈值/强度）、`Environment (HDRI)`（按需递归枚举 `.hdr`、支持 `Refresh HDRI` 与 `Restore studio`）以及 `SSAO`（开关/半径/偏移/强度）。
-  - **渲染与阴影设置（随场景 JSON 1.5 持久化并接入历史）**：`FXAA`、`IBL` 开关、`Shadows`（全局开关与参数组，兼容 1.0–1.4 旧场景的默认开启与 `depthBias = 0.003`）、`3-cascade CSM`、`Cascade Blend`（仅开启多级联 CSM 时显示，范围 `[0, 0.5]`）、`Shadow size`（`512`–`4096`）、`Spot shadow size`（存在 `Spot` 光源时显示，范围 `256`–`2048`）、`Fit scene bounds`、`Depth bias`（`[0, 0.01]`）与 `Normal bias`（`[0, 0.1]`）；连续滑块拖动经 `PanelTransactionKind::Shadows` 折叠为单步撤销。
+  - **渲染与阴影设置（随场景 JSON 1.6 持久化并接入历史）**：`FXAA`、`IBL` 开关、`Shadows`（全局开关与参数组，兼容 1.0–1.4 旧场景的默认开启与 `depthBias = 0.003`）、`3-cascade CSM`、`Cascade Blend`（仅开启多级联 CSM 时显示，范围 `[0, 0.5]`）、`Shadow size`（`512`–`4096`）、`Spot shadow size`（存在 `Spot` 光源时显示，范围 `256`–`2048`）、`Fit scene bounds`、`Depth bias`（`[0, 0.01]`）与 `Normal bias`（`[0, 0.1]`）；连续滑块拖动经 `PanelTransactionKind::Shadows` 折叠为单步撤销。
 
 ### 4. 资产浏览、导入与热重载（`Assets` & `Console`）
 
@@ -98,7 +98,7 @@
 
 ### 5. 文件工作流、快捷键与截图
 
-- **持久化、项目切换与安全写盘**：`File` 菜单提供卡片化 `Projects...` 管理弹窗（集中展示当前活动项目、默认项目根目录与可一键更改按钮、`New Project...`/`Open Project...` 入口以及带 `Ready`/`Missing` 徽章与单项 `Open`/`Remove` 操作的最近项目卡片列表），并保留 `New Project...`（可选 `Studio` / `Blank` 模板并支持勾选设为默认项目根目录写回 `projects_root.txt`）、`Open Project...`、`Open Recent`（跨项目自动安全换绑 `AssetSource` 并清空缩略图与旧 HDRI 缓存，含 `Clear Recent`）、`Open Scene...`、`Save`（`Ctrl+S`）、`Save As...` 与 `Create Studio Copy from Template...`。未保存修改会在切换/新建项目、打开、清空与退出前弹出确认框。保存先写同目录临时文件、刷盘关闭后再原子替换目标，按使用特性写出 JSON `1.1`–`1.5`。
+- **持久化、项目切换与安全写盘**：`File` 菜单提供卡片化 `Projects...` 管理弹窗（集中展示当前活动项目、默认项目根目录与可一键更改按钮、`New Project...`/`Open Project...` 入口以及带 `Ready`/`Missing` 徽章与单项 `Open`/`Remove` 操作的最近项目卡片列表），并保留 `New Project...`（可选 `Studio` / `Blank` 模板并支持勾选设为默认项目根目录写回 `projects_root.txt`）、`Open Project...`、`Open Recent`（跨项目自动安全换绑 `AssetSource` 并清空缩略图与旧 HDRI 缓存，含 `Clear Recent`）、`Open Scene...`、`Save`（`Ctrl+S`）、`Save As...` 与 `Create Studio Copy from Template...`。未保存修改会在切换/新建项目、打开、清空与退出前弹出确认框。保存先写同目录临时文件、刷盘关闭后再原子替换目标，统一写出 JSON `1.6`（读取兼容 `1.0`–`1.5` 并一次性转换旧 `localLights` 为实体）。
   > **构建副本提示**：从 `build/<配置>/bin/` 运行且未指定 `--project` / `--scene` 时，默认编辑 `<默认项目根目录>/Studio/` 下的工作副本（优先由 `%LOCALAPPDATA%/Incubator/projects_root.txt` 指定，未配置时回退至 `Documents/Incubator/Studio/`；模板更新与增量构建不覆盖）；如需修改内置模板源资产，应编辑仓库 `assets/templates/studio/` 并登记部署规则。
 - **顶部工具栏**：提供新建、打开、保存、另存、导入，以及带具体操作名悬浮提示的 Undo/Redo 按钮和历史下拉列表（可高亮当前步、标识已保存修订并点击任意历史步骤直接跳转）。新建后开启未命名文档并清空文档历史。
 - **未保存保护**：状态栏圆点表示文档存在未保存修改。此时新建、打开、清空或退出会弹出居中确认框，提供 `Save`、`Discard` 与 `Cancel`。文件对话框和确认框均可用 `Esc` 取消。

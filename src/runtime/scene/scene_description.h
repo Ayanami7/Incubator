@@ -28,6 +28,7 @@ namespace Incubator::Scene
         std::string name;
         std::optional<size_t> parent;
         std::vector<MaterialOverride> materialOverrides;
+        std::optional<LightComponent> light;
     };
 
     /// @brief 描述实体层级校验失败时的定位与原因。

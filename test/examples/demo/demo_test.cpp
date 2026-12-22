@@ -230,7 +230,8 @@ namespace
         callbacks.update = [&](auto& session, const auto&) {
             if (++frames >= 5)
             {
-                EXPECT_EQ(session.scene().entityCount(), 3u);
+                EXPECT_EQ(session.scene().entityCount(), 5u);
+                EXPECT_EQ(session.scene().lightCount(), 2u);
                 EXPECT_TRUE(session.scene().iblEnabled());
                 EXPECT_TRUE(session.scene().fxaaEnabled());
                 EXPECT_TRUE(session.shadowSettings().enabled);

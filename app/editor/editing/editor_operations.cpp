@@ -38,7 +38,7 @@ namespace Incubator::Editor
         bool sameEntity(const Scene::EntitySnapshot& a, const Scene::EntityView& b) noexcept
         {
             return a.id == b.id && a.parent == b.parent && a.name == b.name && a.visible == b.visible &&
-                   a.model == b.model && sameTransform(a.transform, b.transform) &&
+                   a.model == b.model && a.light == b.light && sameTransform(a.transform, b.transform) &&
                    sameMaterialOverrides(a.materialOverrides, b.materialOverrides);
         }
 
@@ -224,6 +224,144 @@ namespace Incubator::Editor
         message_ = fmt::format("Created empty object #{}", id.value());
         Log::Registry::get("editor").info("{}", message_);
         return id;
+    }
+
+    Scene::EntityId EditorOperations::createLight(Scene::Scene& scene, const std::array<float, 4>& clearColor,
+                                                  Render::LocalLightType type, std::string name)
+    {
+        if (type != Render::LocalLightType::Point && type != Render::LocalLightType::Spot)
+        {
+            setStatus("Cannot create light: invalid light type", true);
+            return {};
+        }
+        if (!scene.canAddLights(1))
+        {
+            setStatus(fmt::format("Cannot create light: local light limit ({}) reached", Render::MAX_LOCAL_LIGHTS),
+                      true);
+            return {};
+        }
+        commitTransaction(scene, clearColor);
+        auto before = captureSnapshot(scene, clearColor, currentRevision_);
+        if (name.empty())
+            name = type == Render::LocalLightType::Spot ? "Spot Light" : "Point Light";
+        Scene::LightComponent light;
+        light.type = type;
+        std::array<float, 4> restoredClear = clearColor;
+        try
+        {
+            const auto id = scene.createEntity(nullptr, Scene::Transform{}, true, std::move(name));
+            scene.setLight(id, light);
+            selection_.select(id);
+            pushUndoSnapshot(std::move(before),
+                             type == Render::LocalLightType::Spot ? "Create spot light" : "Create point light");
+            messageError_ = false;
+            message_ = fmt::format("Created {} #{}",
+                                   type == Render::LocalLightType::Spot ? "spot light" : "point light", id.value());
+            return id;
+        }
+        catch (const Error::Exception& error)
+        {
+            applySnapshot(scene, restoredClear, before);
+            setStatus("Cannot create light: " + error.message(), true);
+            return {};
+        }
+    }
+
+    bool EditorOperations::setEntityModel(Scene::Scene& scene, const std::array<float, 4>& clearColor,
+                                          Scene::EntityId id, std::shared_ptr<const Model::PreparedModel> model)
+    {
+        const auto entity = scene.lookup(id);
+        if (!entity)
+            return false;
+        if (entity->model == model)
+            return true;
+        const bool hadModel = entity->model != nullptr;
+        if (transaction_)
+            return scene.setModel(id, std::move(model));
+        auto before = captureSnapshot(scene, clearColor, currentRevision_);
+        if (!scene.setModel(id, std::move(model)))
+            return false;
+        const char* label = !hadModel ? "Add model component"
+                            : !scene.lookup(id)->model ? "Remove model component"
+                                                       : "Replace model component";
+        pushUndoSnapshot(std::move(before), label);
+        return true;
+    }
+
+    bool EditorOperations::setEntityModelFromPath(Scene::Scene& scene, const std::array<float, 4>& clearColor,
+                                                  Scene::EntityId id, std::string_view path,
+                                                  Model::PrepareOptions options)
+    {
+        if (!scene.lookup(id))
+            return false;
+        if (!cache_)
+        {
+            setStatus("Cannot load model: editor operations are not initialized", true);
+            return false;
+        }
+        try
+        {
+            auto model = cache_->resolve(Model::ModelReference(path, options));
+            return setEntityModel(scene, clearColor, id, std::move(model));
+        }
+        catch (const Error::Exception& error)
+        {
+            setStatus("Cannot set model '" + std::string(path) + "': " + error.message(), true);
+            return false;
+        }
+    }
+
+    bool EditorOperations::setEntityLight(Scene::Scene& scene, const std::array<float, 4>& clearColor,
+                                          Scene::EntityId id, const Scene::LightComponent& light)
+    {
+        const auto entity = scene.lookup(id);
+        if (!entity)
+            return false;
+        if (!light.valid())
+        {
+            setStatus("Cannot set light: invalid light parameters", true);
+            return false;
+        }
+        if (entity->light == light)
+            return true;
+        const bool adding = !entity->light.has_value();
+        if (adding && !scene.canAddLights(1))
+        {
+            setStatus(fmt::format("Cannot add light: local light limit ({}) reached", Render::MAX_LOCAL_LIGHTS), true);
+            return false;
+        }
+        if (transaction_)
+            return scene.setLight(id, light);
+        auto before = captureSnapshot(scene, clearColor, currentRevision_);
+        std::array<float, 4> restoredClear = clearColor;
+        try
+        {
+            if (!scene.setLight(id, light))
+                return false;
+        }
+        catch (const Error::Exception& error)
+        {
+            applySnapshot(scene, restoredClear, before);
+            setStatus("Cannot set light: " + error.message(), true);
+            return false;
+        }
+        pushUndoSnapshot(std::move(before), adding ? "Add light component" : "Edit light");
+        return true;
+    }
+
+    bool EditorOperations::removeEntityLight(Scene::Scene& scene, const std::array<float, 4>& clearColor,
+                                             Scene::EntityId id)
+    {
+        const auto entity = scene.lookup(id);
+        if (!entity || !entity->light)
+            return false;
+        if (transaction_)
+            return scene.removeLight(id);
+        auto before = captureSnapshot(scene, clearColor, currentRevision_);
+        if (!scene.removeLight(id))
+            return false;
+        pushUndoSnapshot(std::move(before), "Remove light component");
+        return true;
     }
 
     bool EditorOperations::rename(Scene::Scene& scene, const std::array<float, 4>& clearColor, std::string name)
@@ -588,36 +726,72 @@ namespace Incubator::Editor
 
     Scene::EntityId EditorOperations::duplicateSelected(Scene::Scene& scene, const std::array<float, 4>& clearColor)
     {
-        commitTransaction(scene, clearColor);
         const auto selected = selection_.selectedEntities();
-        if (std::ranges::none_of(selected, [&](Scene::EntityId id) { return scene.lookup(id).has_value(); }))
+        std::vector<Scene::EntityId> targets;
+        targets.reserve(selected.size());
+        std::unordered_map<uint64_t, bool> seen;
+        size_t lightsToAdd = 0;
+        for (const auto id : selected)
+        {
+            const auto entity = scene.lookup(id);
+            if (!entity || !seen.emplace(id.value(), true).second)
+                continue;
+            targets.push_back(id);
+            if (entity->light)
+                ++lightsToAdd;
+        }
+        if (targets.empty())
             return {};
+        // 预检放在提交当前事务、创建副本或改变选择之前，超限时整批拒绝。
+        if (lightsToAdd > 0 && !scene.canAddLights(lightsToAdd))
+        {
+            const size_t currentLights = scene.lightCount();
+            const size_t available =
+                currentLights <= Render::MAX_LOCAL_LIGHTS ? Render::MAX_LOCAL_LIGHTS - currentLights : 0u;
+            setStatus(fmt::format("Cannot duplicate: requires {} local light slot(s), only {} available", lightsToAdd,
+                                  available),
+                      true);
+            return {};
+        }
+
+        commitTransaction(scene, clearColor);
         auto before = captureSnapshot(scene, clearColor, currentRevision_);
-        std::unordered_map<uint64_t, Scene::EntityId> copies;
-        std::vector<Scene::EntityId> copyIds;
-        Scene::EntityId primaryCopy;
-        for (const auto id : selected)
+        std::array<float, 4> restoredClear = clearColor;
+        try
         {
-            const auto copy = EditorSelection::duplicateEntity(scene, id);
-            if (!copy.valid())
-                continue;
-            copies.emplace(id.value(), copy);
-            copyIds.push_back(copy);
-            if (id == selection_.selected())
-                primaryCopy = copy;
+            std::unordered_map<uint64_t, Scene::EntityId> copies;
+            std::vector<Scene::EntityId> copyIds;
+            copyIds.reserve(targets.size());
+            Scene::EntityId primaryCopy;
+            for (const auto id : targets)
+            {
+                const auto copy = EditorSelection::duplicateEntity(scene, id);
+                if (!copy.valid())
+                    continue;
+                copies.emplace(id.value(), copy);
+                copyIds.push_back(copy);
+                if (id == selection_.selected())
+                    primaryCopy = copy;
+            }
+            for (const auto id : targets)
+            {
+                const auto copy = copies.find(id.value());
+                if (copy == copies.end())
+                    continue;
+                const auto parentCopy = copies.find(scene.lookup(id)->parent.value());
+                if (parentCopy != copies.end())
+                    scene.setParent(copy->second, parentCopy->second);
+            }
+            selection_.selectMany(copyIds, primaryCopy);
+            pushUndoSnapshot(std::move(before), "Duplicate");
+            return selection_.selected();
         }
-        for (const auto id : selected)
+        catch (const Error::Exception& error)
         {
-            const auto copy = copies.find(id.value());
-            if (copy == copies.end())
-                continue;
-            const auto parentCopy = copies.find(scene.lookup(id)->parent.value());
-            if (parentCopy != copies.end())
-                scene.setParent(copy->second, parentCopy->second);
+            applySnapshot(scene, restoredClear, before);
+            setStatus("Cannot duplicate: " + error.message(), true);
+            return {};
         }
-        selection_.selectMany(copyIds, primaryCopy);
-        pushUndoSnapshot(std::move(before), "Duplicate");
-        return selection_.selected();
     }
 
     bool EditorOperations::remove(Scene::Scene& scene, const std::array<float, 4>& clearColor)

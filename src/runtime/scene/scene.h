@@ -100,6 +100,14 @@ namespace Incubator::Scene
         bool clearMaterialOverride(EntityId id, uint32_t materialSlot);
         /// @brief 清除实体的全部材质覆盖。
         bool clearMaterialOverrides(EntityId id);
+        /// @brief 返回当前已挂载的局部光源组件数量（包含隐藏与禁用实体）。
+        size_t lightCount() const noexcept;
+        /// @brief 判断当前场景是否还能再挂载指定数量的局部光源组件。
+        bool canAddLights(size_t count) const noexcept;
+        /// @brief 为实体挂载或更新局部光源组件；无效 ID 返回 false，参数非法或超限抛 CONFIG 并保留原状态。
+        bool setLight(EntityId id, LightComponent light);
+        /// @brief 移除实体的局部光源组件；无效 ID 或未挂载时返回 false，不影响模型与实体层级。
+        bool removeLight(EntityId id);
         /// @brief 设置或解除实体的父级（传入无效 EntityId 表示解除挂接），保留局部 Transform。
         /// @return 实体或非空父级不存在、自挂接或形成循环时返回 false 且保持原关系；重复设置同一父级返回 true。
         bool setParent(EntityId id, EntityId parent);
@@ -109,6 +117,10 @@ namespace Incubator::Scene
         std::optional<glm::mat4> worldMatrix(EntityId id) const;
         /// @brief 复用本场景当前有效视图中的局部变换和父级，计算世界矩阵。
         glm::mat4 worldMatrix(const EntityView& entity) const;
+        /// @brief 按需计算实体含自身的世界旋转（双精度四元数父乘子累乘并归一化）；实体不存在时返回 std::nullopt。
+        std::optional<glm::dquat> worldRotation(EntityId id) const;
+        /// @brief 复用本场景当前有效视图中的局部变换和父级，计算含自身的世界旋转。
+        glm::dquat worldRotation(const EntityView& entity) const;
         /// @brief 删除实体；实体不存在或拥有直接子级时返回 false。
         bool destroyEntity(EntityId id);
         /// @brief 清除实体和模型持有，保留相机、光照、显示设置、阴影、环境路径与渲染开关。
@@ -181,6 +193,7 @@ namespace Incubator::Scene
         };
         EntityId createFromValues(EntitySnapshot entity);
         glm::mat4 composeWorld(const Transform& local, EntityId parent) const;
+        glm::dquat composeWorldRotation(const Transform& local, EntityId parent) const;
         const uint64_t snapshotOwner_;
         EntityStorage storage_;
         Camera camera_;

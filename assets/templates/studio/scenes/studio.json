@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "minorVersion": 5,
+  "minorVersion": 6,
   "entities": [
     {
       "name": "SciFi Helmet",
@@ -135,6 +135,82 @@
           "doubleSided": true
         }
       ]
+    },
+    {
+      "name": "Point Light 1",
+      "parent": null,
+      "model": null,
+      "transform": {
+        "position": [
+          -2.35,
+          2.35,
+          -2.15
+        ],
+        "rotation": [
+          -0.482836926,
+          -0.75644531,
+          0.0,
+          0.441201763
+        ],
+        "scale": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      },
+      "visible": true,
+      "light": {
+        "type": "point",
+        "enabled": true,
+        "color": [
+          0.78,
+          0.88,
+          1.0
+        ],
+        "intensity": 12.0,
+        "range": 9.0,
+        "innerConeAngle": 0.22,
+        "outerConeAngle": 0.44,
+        "castShadow": false
+      }
+    },
+    {
+      "name": "Point Light 2",
+      "parent": null,
+      "model": null,
+      "transform": {
+        "position": [
+          2.65,
+          1.35,
+          2.15
+        ],
+        "rotation": [
+          -0.091488523,
+          0.425340113,
+          0.0,
+          0.900397489
+        ],
+        "scale": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      },
+      "visible": true,
+      "light": {
+        "type": "point",
+        "enabled": true,
+        "color": [
+          0.78,
+          0.86,
+          1.0
+        ],
+        "intensity": 2.8,
+        "range": 8.0,
+        "innerConeAngle": 0.35,
+        "outerConeAngle": 0.85,
+        "castShadow": false
+      }
     }
   ],
   "camera": {
@@ -167,57 +243,7 @@
       0.91
     ],
     "intensity": 2.15,
-    "ambient": 0.03,
-    "localLights": [
-      {
-        "type": "point",
-        "enabled": true,
-        "position": [
-          -2.35,
-          2.35,
-          -2.15
-        ],
-        "direction": [
-          0.66749,
-          -0.426057,
-          0.610682
-        ],
-        "color": [
-          0.78,
-          0.88,
-          1.0
-        ],
-        "intensity": 12.0,
-        "range": 9.0,
-        "innerConeAngle": 0.22,
-        "outerConeAngle": 0.44,
-        "castShadow": false
-      },
-      {
-        "type": "point",
-        "enabled": true,
-        "position": [
-          2.65,
-          1.35,
-          2.15
-        ],
-        "direction": [
-          -0.76595,
-          -0.164752,
-          -0.621431
-        ],
-        "color": [
-          0.78,
-          0.86,
-          1.0
-        ],
-        "intensity": 2.8,
-        "range": 8.0,
-        "innerConeAngle": 0.35,
-        "outerConeAngle": 0.85,
-        "castShadow": false
-      }
-    ]
+    "ambient": 0.03
   },
   "display": {
     "toneMapping": "aces",

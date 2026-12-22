@@ -124,18 +124,19 @@ namespace
             scene.createEntity(caster, Scene::Transform{}, false);
             Lighting lights;
             lights.intensity = 0.0f;
-            LocalLight spot;
+            scene.setLighting(lights);
+            Scene::LightComponent spot;
             spot.type = LocalLightType::Spot;
             spot.castShadow = true;
-            lights.localLights = {spot};
-            scene.setLighting(lights);
+            const auto spotId = scene.createEntity({}, Scene::Transform{}, true, "Spot");
+            ASSERT_TRUE(scene.setLight(spotId, spot));
             const auto frame = Scene::extractSceneFrame(scene, {64, 64});
             ASSERT_TRUE(frame);
             EXPECT_FALSE(frame->shadow);
             EXPECT_TRUE(frame->draws.empty());
             EXPECT_EQ(frame->shadowDraws.size(), caster->draws().size());
-            lights.localLights[0].castShadow = false;
-            scene.setLighting(lights);
+            spot.castShadow = false;
+            ASSERT_TRUE(scene.setLight(spotId, spot));
             EXPECT_TRUE(Scene::extractSceneFrame(scene, {64, 64})->shadowDraws.empty());
         }
         expectCleanValidation();

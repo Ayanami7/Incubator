@@ -616,17 +616,7 @@ namespace Incubator::Editor
         void selectInOutliner(Scene::Scene& scene, std::array<float, 4>& clearColor, Scene::EntityId id,
                               std::span<const Scene::EntityId> visible, bool ctrl, bool shift);
 
-        /// @brief 返回当前选中的局部光源索引（与实体选中互斥）。
-        std::optional<size_t> selectedLocalLight() const noexcept
-        {
-            return selectedLocalLight_;
-        }
-        /// @brief 选中指定局部光源（有效时自动清空实体选中；越界或空值清空光源选中）。
-        void selectLocalLight(const Scene::Scene& scene, std::optional<size_t> index);
-        void selectLocalLight(EditorApp& app, std::optional<size_t> index);
-        /// @brief 若当前选中的局部光源已越界则自动清理。
-        void pruneSelectedLocalLight(const Scene::Scene& scene) noexcept;
-        /// @brief 同步视口是否启用了局部光源辅助图标（关闭时屏蔽视口光源点选与 Gizmo）。
+        /// @brief 同步视口是否启用了局部光源辅助图标（关闭时屏蔽视口光源点选）。
         void setLightGizmoEnabled(bool enabled) noexcept
         {
             lightGizmoEnabled_ = enabled;
@@ -634,10 +624,6 @@ namespace Incubator::Editor
         bool lightGizmoEnabled() const noexcept
         {
             return lightGizmoEnabled_;
-        }
-        bool lightGizmoDragging() const noexcept
-        {
-            return lightGizmoDragging_;
         }
 
         GizmoMode gizmoMode() const noexcept
@@ -724,12 +710,12 @@ namespace Incubator::Editor
         /// @brief 先结算 Gizmo 与面板事务，再更新场景光照并记一步历史。
         bool setLighting(Scene::Scene& scene, std::array<float, 4>& clearColor, Render::Lighting lighting);
         bool setLighting(EditorApp& app, Render::Lighting lighting);
-        /// @brief 向场景局部光源列表尾部追加一盏默认 Point/Spot 光源（最多 16 盏）并记一步历史。
+        /// @brief 创建一个默认 Point/Spot 局部光源实体并记一步历史（最多 16 盏）。
         bool addLocalLight(Scene::Scene& scene, std::array<float, 4>& clearColor, Render::LocalLightType type);
         bool addLocalLight(EditorApp& app, Render::LocalLightType type);
-        /// @brief 从场景局部光源列表删除指定索引光源并记一步历史。
-        bool removeLocalLight(Scene::Scene& scene, std::array<float, 4>& clearColor, size_t index);
-        bool removeLocalLight(EditorApp& app, size_t index);
+        /// @brief 移除指定实体的局部光源组件（保留实体与层级）并记一步历史。
+        bool removeLightEntity(Scene::Scene& scene, std::array<float, 4>& clearColor, Scene::EntityId id);
+        bool removeLightEntity(EditorApp& app, Scene::EntityId id);
         /// @brief 先结算 Gizmo 与面板事务，再更新场景显示（色调映射与曝光）设置并记一步历史。
         bool setDisplay(Scene::Scene& scene, std::array<float, 4>& clearColor, Render::DisplaySettings display);
         bool setDisplay(EditorApp& app, Render::DisplaySettings display);
@@ -852,7 +838,6 @@ namespace Incubator::Editor
         void executePendingAction(Scene::Scene& scene, std::array<float, 4>& clearColor);
         bool deferOpen(Scene::Scene& scene, std::array<float, 4>& clearColor, const std::string& path);
         void cancelGizmoDrag(Scene::Scene& scene, std::array<float, 4>& clearColor);
-        void cancelLightGizmoDrag(Scene::Scene& scene, std::array<float, 4>& clearColor);
         bool settleForDirtyCheck(Scene::Scene& scene, std::array<float, 4>& clearColor);
         void updateViewportSelection(const Scene::Scene& scene, Render::FrameExtent extent,
                                      const App::ViewportRegion& region, const App::UiInput& input,
@@ -917,10 +902,7 @@ namespace Incubator::Editor
         GizmoSnapSettings snapSettings_{};
         GizmoAxis hoveredGizmoAxis_ = GizmoAxis::None;
         GizmoDragState gizmoDrag_{};
-        std::optional<size_t> selectedLocalLight_;
         bool lightGizmoEnabled_ = true;
-        bool lightGizmoDragging_ = false;
-        size_t lightGizmoIndex_ = 0;
         std::optional<glm::vec2> statsOverlaySize_;
         bool orientationGizmoActive_ = false;
         bool orientationGizmoDragging_ = false;

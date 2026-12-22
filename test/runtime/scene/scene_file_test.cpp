@@ -11,7 +11,9 @@
 #include "runtime/core/error/error.h"
 #include "runtime/core/utils/utf8.h"
 #include "runtime/platform/fileio/fileio.h"
+#include "runtime/scene/detail/scene_file_lights.h"
 #include "runtime/scene/scene.h"
+#include "runtime/scene/scene_frame.h"
 #include "runtime/scene/scene_rebuild.h"
 
 namespace
@@ -106,9 +108,9 @@ namespace
         };
         check(replace("\"version\": 1", "\"version\": 2"), "version");
         check(replace("\"version\": 1", "\"version\": 1.0"), "version");
-        check(replace("\"minorVersion\": 1", "\"minorVersion\": 6"), "minorVersion");
-        check(replace("\"minorVersion\": 1", "\"minorVersion\": -1"), "minorVersion");
-        check(replace("\"minorVersion\": 1", "\"minorVersion\": 1.0"), "minorVersion");
+        check(replace("\"minorVersion\": 6", "\"minorVersion\": 7"), "minorVersion");
+        check(replace("\"minorVersion\": 6", "\"minorVersion\": -1"), "minorVersion");
+        check(replace("\"minorVersion\": 6", "\"minorVersion\": 1.0"), "minorVersion");
         check(replace("\"visible\": false", "\"visible\": 0"), "visible");
         check(replace("\"name\": \"兔子 ## 中文\"", "\"name\": 42"), "entities[0].name");
         check(replace("\"name\": \"兔子 ## 中文\"", "\"name\": \"bad\\u0000name\""), "entities[0].name");
@@ -439,7 +441,7 @@ namespace
 
         const std::string json = Scene::encodeScene(desc);
         EXPECT_NE(json.find("\"version\": 1"), std::string::npos);
-        EXPECT_NE(json.find("\"minorVersion\": 1"), std::string::npos);
+        EXPECT_NE(json.find("\"minorVersion\": 6"), std::string::npos);
         const auto decoded = Scene::decodeScene(json);
         compare(desc, decoded);
 
@@ -513,9 +515,9 @@ namespace
     TEST(SceneFileTest, MaterialOverrideVersion12RoundTripCompatibilityAndValidation)
     {
         auto d = sample();
-        // sample() 无材质覆盖，仍应写出 minorVersion: 1。
+        // encodeScene 统一写出 minorVersion: 6。
         const std::string json11 = Scene::encodeScene(d);
-        EXPECT_NE(json11.find("\"minorVersion\": 1"), std::string::npos);
+        EXPECT_NE(json11.find("\"minorVersion\": 6"), std::string::npos);
         EXPECT_EQ(json11.find("materialOverrides"), std::string::npos);
 
         // 为首个有模型的实体增加材质槽覆盖及父子关系，验证写出 1.2 并完整往返。
@@ -540,7 +542,7 @@ namespace
 
         const std::string json12 = Scene::encodeScene(d);
         EXPECT_NE(json12.find("\"version\": 1"), std::string::npos);
-        EXPECT_NE(json12.find("\"minorVersion\": 2"), std::string::npos);
+        EXPECT_NE(json12.find("\"minorVersion\": 6"), std::string::npos);
         EXPECT_NE(json12.find("\"materialOverrides\""), std::string::npos);
         EXPECT_NE(json12.find("\"doubleSided\": true"), std::string::npos);
         const auto decoded12 = Scene::decodeScene(json12);
@@ -619,22 +621,22 @@ namespace
         };
         auto d = sample();
         const auto old11 = Scene::encodeScene(d);
-        EXPECT_TRUE(isVersion(old11, 1));
+        EXPECT_TRUE(isVersion(old11, 6));
         EXPECT_TRUE(Scene::decodeScene(old11).environmentPath.empty());
         d.entities[0].materialOverrides.push_back({0u, {0.8f, 0.5f, 0.3f}});
-        EXPECT_TRUE(isVersion(Scene::encodeScene(d), 2));
-        Render::LocalLight spot;
+        EXPECT_TRUE(isVersion(Scene::encodeScene(d), 6));
+        Scene::LightComponent spot;
         spot.type = Render::LocalLightType::Spot;
-        d.lighting.localLights = {spot};
+        d.entities.push_back({std::nullopt, Scene::Transform{}, true, "Spot", std::nullopt, {}, spot});
         const auto old13 = Scene::encodeScene(d);
-        EXPECT_TRUE(isVersion(old13, 3));
+        EXPECT_TRUE(isVersion(old13, 6));
         const auto restored13 = Scene::decodeScene(old13);
-        EXPECT_FALSE(restored13.lighting.localLights[0].castShadow);
+        EXPECT_FALSE(restored13.entities.back().light->castShadow);
         EXPECT_EQ(restored13.display, d.display);
 
         const auto expectRoundTrip = [&](const Scene::SceneDescription& input) {
             const auto json = Scene::encodeScene(input);
-            EXPECT_TRUE(isVersion(json, 4));
+            EXPECT_TRUE(isVersion(json, 6));
             const auto output = Scene::decodeScene(json);
             compare(input, output);
             EXPECT_EQ(output.environmentPath, input.environmentPath);
@@ -646,7 +648,7 @@ namespace
         auto settingsOnly = d;
         settingsOnly.display.ssaoBias = 0.125f;
         expectRoundTrip(settingsOnly);
-        d.lighting.localLights[0].castShadow = true;
+        d.entities.back().light->castShadow = true;
         expectRoundTrip(d);
 
         d.environmentPath = pathOnly.environmentPath;
@@ -686,54 +688,51 @@ namespace
     TEST(SceneFileTest, SceneVersion13LocalLightsAndPostprocessRoundTripAndValidation)
     {
         auto d = sample();
-        // 未使用 localLights / ACES / Skybox / Bloom 时仍保持 minorVersion: 1。
+        // 统一写出 minorVersion: 6，且 lighting 不再包含旧 localLights 数组。
         const std::string baselineJson = Scene::encodeScene(d);
-        EXPECT_NE(baselineJson.find("\"minorVersion\": 1"), std::string::npos);
+        EXPECT_NE(baselineJson.find("\"minorVersion\": 6"), std::string::npos);
         EXPECT_EQ(baselineJson.find("localLights"), std::string::npos);
-        EXPECT_EQ(baselineJson.find("bloomEnabled"), std::string::npos);
 
-        // 仅开启 1.3 显示项（无局部光源）应升级至 minorVersion: 3 并完整往返。
-        auto displayOnly13 = d;
-        displayOnly13.display = {Render::ToneMappingMode::AcesFilmic, 0.5f, true, true, 1.4f, 0.85f};
-        const std::string displayJson13 = Scene::encodeScene(displayOnly13);
-        EXPECT_NE(displayJson13.find("\"minorVersion\": 3"), std::string::npos);
-        EXPECT_NE(displayJson13.find("\"toneMapping\": \"aces\""), std::string::npos);
-        compare(displayOnly13, Scene::decodeScene(displayJson13));
+        auto displayOnly = d;
+        displayOnly.display = {Render::ToneMappingMode::AcesFilmic, 0.5f, true, true, 1.4f, 0.85f};
+        const std::string displayJson = Scene::encodeScene(displayOnly);
+        EXPECT_NE(displayJson.find("\"minorVersion\": 6"), std::string::npos);
+        EXPECT_NE(displayJson.find("\"toneMapping\": \"aces\""), std::string::npos);
+        compare(displayOnly, Scene::decodeScene(displayJson));
 
-        // 同时携带点光源、聚光灯、1.3 显示参数与 1.2 材质覆盖时写出 minorVersion: 3 并完整往返。
+        // 1.6 携带实体 light 组件与 1.2 材质覆盖完整往返，并拒绝同文件携带旧 localLights 数组。
         d.entities[0].materialOverrides.push_back({0u, {0.8f, 0.5f, 0.3f}});
         d.display = {Render::ToneMappingMode::AcesFilmic, -0.75f, true, true, 1.25f, 0.5f};
-        Render::LocalLight point;
+        Scene::LightComponent point;
         point.type = Render::LocalLightType::Point;
         point.enabled = true;
-        point.position = {1.5f, 3.0f, -0.5f};
-        point.direction = {0.0f, -1.0f, 0.0f};
         point.color = {1.0f, 0.75f, 0.35f};
         point.intensity = 9.5f;
         point.range = 12.0f;
-        Render::LocalLight spot;
+        Scene::LightComponent spot;
         spot.type = Render::LocalLightType::Spot;
         spot.enabled = false;
-        spot.position = {-2.0f, 4.0f, 1.5f};
-        spot.direction = {0.2f, -1.0f, -0.3f};
         spot.color = {0.3f, 0.7f, 1.0f};
         spot.intensity = 15.0f;
         spot.range = 18.0f;
         spot.innerConeAngle = 0.25f;
         spot.outerConeAngle = 0.75f;
-        d.lighting.localLights = {point, spot};
+        d.entities.push_back({std::nullopt, Scene::Transform({1.5f, 3.0f, -0.5f}), true, "Point", std::nullopt, {},
+                              point});
+        d.entities.push_back({std::nullopt, Scene::Transform({-2.0f, 4.0f, 1.5f}), true, "Spot", std::nullopt, {},
+                              spot});
 
-        const std::string json13 = Scene::encodeScene(d);
-        EXPECT_NE(json13.find("\"minorVersion\": 3"), std::string::npos);
-        EXPECT_NE(json13.find("\"materialOverrides\""), std::string::npos);
-        EXPECT_NE(json13.find("\"localLights\""), std::string::npos);
-        compare(d, Scene::decodeScene(json13));
+        const std::string json16 = Scene::encodeScene(d);
+        EXPECT_NE(json16.find("\"minorVersion\": 6"), std::string::npos);
+        EXPECT_NE(json16.find("\"materialOverrides\""), std::string::npos);
+        EXPECT_EQ(json16.find("\"localLights\""), std::string::npos);
+        compare(d, Scene::decodeScene(json16));
 
         const auto expectInvalid = [&](std::string text, std::string_view expected) {
             try
             {
                 (void)Scene::decodeScene(text);
-                FAIL() << "accepted invalid 1.3 scene JSON";
+                FAIL() << "accepted invalid 1.6 scene JSON";
             }
             catch (const Error::Exception& e)
             {
@@ -749,15 +748,19 @@ namespace
             return text;
         };
 
-        expectInvalid(replaceFirst(json13, "\"type\": \"point\"", "\"type\": \"area\""), "type");
-        expectInvalid(replaceFirst(json13, "\"range\": 12.0", "\"range\": 0.0"), "lighting.localLights[0]");
-        expectInvalid(replaceFirst(json13, "\"innerConeAngle\": 0.25", "\"innerConeAngle\": 0.9"),
-                      "lighting.localLights[1]");
-        expectInvalid(replaceFirst(json13, "\"bloomThreshold\": 1.25", "\"bloomThreshold\": -0.5"), "display");
-        expectInvalid(replaceFirst(json13, "\"bloomIntensity\": 0.5", "\"bloomIntensity\": 5.0"), "display");
+        expectInvalid(replaceFirst(json16, "\"type\": \"point\"", "\"type\": \"area\""), "type");
+        expectInvalid(replaceFirst(json16, "\"range\": 12.0", "\"range\": 0.0"), "entities[2].light");
+        expectInvalid(replaceFirst(json16, "\"innerConeAngle\": 0.25", "\"innerConeAngle\": 0.9"),
+                      "entities[3].light");
+        expectInvalid(replaceFirst(json16, "\"bloomThreshold\": 1.25", "\"bloomThreshold\": -0.5"), "display");
+        expectInvalid(replaceFirst(json16, "\"bloomIntensity\": 0.5", "\"bloomIntensity\": 5.0"), "display");
+        expectInvalid(replaceFirst(json16, "\"ambient\": 0.30000001192092896",
+                                   "\"ambient\": 0.30000001192092896, \"localLights\": []"),
+                      "lighting.localLights");
 
         auto tooManyLights = d;
-        tooManyLights.lighting.localLights.assign(Render::MAX_LOCAL_LIGHTS + 1u, point);
+        while (tooManyLights.entities.size() < Render::MAX_LOCAL_LIGHTS + 3u)
+            tooManyLights.entities.push_back({std::nullopt, Scene::Transform{}, true, "Extra", std::nullopt, {}, point});
         EXPECT_THROW((void)Scene::encodeScene(tooManyLights), Error::Exception);
     }
 
@@ -782,19 +785,17 @@ namespace
             EXPECT_EQ(std::filesystem::last_write_time(path), timeBefore) << legacyFile;
         }
 
-        // 2. 缺省渲染参数维持最小版本（1.1），不强升 1.5。
+        // 2. 缺省渲染参数统一写出 minorVersion: 6，且不含旧 localLights 数组。
         auto base = sample();
         const std::string baseJson = Scene::encodeScene(base);
-        EXPECT_TRUE(hasMinor(baseJson, 1));
-        EXPECT_EQ(baseJson.find("\"shadows\""), std::string::npos);
-        EXPECT_EQ(baseJson.find("iblEnabled"), std::string::npos);
-        EXPECT_EQ(baseJson.find("fxaaEnabled"), std::string::npos);
+        EXPECT_TRUE(hasMinor(baseJson, 6));
+        EXPECT_EQ(baseJson.find("\"localLights\""), std::string::npos);
 
-        // 3. 显式关闭阴影及使用结构体默认偏移均触发写出 1.5 并支持捕获/重建往返相等。
+        // 3. 显式关闭阴影及使用结构体默认偏移写出 1.6 并支持捕获/重建往返相等。
         auto disabledShadow = base;
         disabledShadow.shadows = Render::ShadowSettings{};  // enabled=false, depthBias=0.001
         const std::string disabledJson = Scene::encodeScene(disabledShadow);
-        EXPECT_TRUE(hasMinor(disabledJson, 5));
+        EXPECT_TRUE(hasMinor(disabledJson, 6));
         const auto decodedDisabled = Scene::decodeScene(disabledJson);
         compare(disabledShadow, decodedDisabled);
         auto disabledLogical = decodedDisabled;
@@ -824,13 +825,13 @@ namespace
         full.shadows.spotShadowNormalBias = 0.05f;
         full.display.ssaoEnabled = true;
         full.environmentPath = "environments/studio.hdr";
-        Render::LocalLight spot;
+        Scene::LightComponent spot;
         spot.type = Render::LocalLightType::Spot;
         spot.castShadow = true;
-        full.lighting.localLights = {spot};
+        full.entities.push_back({std::nullopt, Scene::Transform{}, true, "Spot", std::nullopt, {}, spot});
 
         const std::string fullJson = Scene::encodeScene(full);
-        EXPECT_TRUE(hasMinor(fullJson, 5));
+        EXPECT_TRUE(hasMinor(fullJson, 6));
         EXPECT_EQ(fullJson.find("viewProjection"), std::string::npos);
         EXPECT_EQ(fullJson.find("cascadeViewProjections"), std::string::npos);
         EXPECT_EQ(fullJson.find("cascadeSplits"), std::string::npos);
@@ -901,8 +902,8 @@ namespace
             return text;
         };
 
-        rejectDecode(replaceFirst(fullJson, "\"minorVersion\": 5", "\"minorVersion\": 6"), "minorVersion");
-        rejectDecode(replaceFirst(fullJson, "\"minorVersion\": 5", "\"minorVersion\": 99"), "minorVersion");
+        rejectDecode(replaceFirst(fullJson, "\"minorVersion\": 6", "\"minorVersion\": 7"), "minorVersion");
+        rejectDecode(replaceFirst(fullJson, "\"minorVersion\": 6", "\"minorVersion\": 99"), "minorVersion");
         rejectDecode(replaceFirst(fullJson, "\"iblEnabled\": true", "\"iblEnabled\": 1"), "display.iblEnabled");
         rejectDecode(replaceFirst(fullJson, "\"fxaaEnabled\": true", "\"fxaaEnabled\": \"true\""), "display.fxaaEnabled");
         rejectDecode(replaceObjectBlock(fullJson, "\"shadows\": {", "\"shadows\": []"), "shadows");
@@ -938,5 +939,176 @@ namespace
         EXPECT_THROW(Scene::writeScene(*io, targetUtf8, invalidDesc), Error::Exception);
         const std::string savedAfter = Scene::encodeScene(Scene::readScene(*io, targetUtf8));
         EXPECT_EQ(savedAfter, savedBefore);
+    }
+
+    TEST(SceneFileTest, LegacyLocalLightsConvertToRootEntitiesAndMatchExtractedLighting)
+    {
+        auto io = Fio::createPlatformFileIO();
+        const auto fixturesDir = Utils::Utf8::toFsPath(RUNTIME_TEST_ASSET_DIR) / "scenes";
+
+        // 1. 已迁为 1.6 的 lighting-showcase.json 读取为 6 个实体（含 2 盏实体灯）且旧数组为空。
+        auto showcase = Scene::readScene(*io, Utils::Utf8::toUtf8String(fixturesDir / "lighting-showcase.json"));
+        EXPECT_TRUE(showcase.lighting.localLights.empty());
+        ASSERT_EQ(showcase.entities.size(), 6u);
+        EXPECT_TRUE(showcase.entities[4].light.has_value());
+        EXPECT_TRUE(showcase.entities[5].light.has_value());
+
+        // 1b. 旧 1.5 描述中的 localLights 转换为无父级实体后，提取结果与原灯一致。
+        auto legacy = sample();
+        Render::LocalLight p1;
+        p1.type = Render::LocalLightType::Point;
+        p1.position = {-1.8f, 1.1f, 1.2f};
+        p1.color = {1.0f, 0.52f, 0.18f};
+        p1.intensity = 10.0f;
+        p1.range = 6.5f;
+        Render::LocalLight s2;
+        s2.type = Render::LocalLightType::Spot;
+        s2.position = {2.1f, 2.3f, 1.3f};
+        s2.direction = {-0.45f, -0.82f, -0.35f};
+        s2.color = {0.25f, 0.68f, 1.0f};
+        s2.intensity = 16.0f;
+        s2.range = 8.5f;
+        s2.innerConeAngle = 0.28f;
+        s2.outerConeAngle = 0.62f;
+        s2.castShadow = true;
+        legacy.lighting.localLights = {p1, s2};
+        const auto originalLights = legacy.lighting.localLights;
+        const size_t originalEntityCount = legacy.entities.size();
+        const auto originalParents = [&] {
+            std::vector<std::optional<size_t>> parents;
+            for (const auto& e : legacy.entities)
+                parents.push_back(e.parent);
+            return parents;
+        }();
+        Scene::Detail::convertLegacyLocalLightsToEntities(legacy);
+        EXPECT_TRUE(legacy.lighting.localLights.empty());
+        ASSERT_EQ(legacy.entities.size(), originalEntityCount + originalLights.size());
+        for (size_t i = 0; i < originalEntityCount; ++i)
+            EXPECT_EQ(legacy.entities[i].parent, originalParents[i]);
+
+        // 去掉模型引用后直接用 rebuildScene + extractSceneLighting 校验姿态与全部灯光参数。
+        for (auto& e : legacy.entities)
+        {
+            e.model.reset();
+            e.materialOverrides.clear();
+        }
+        const auto rebuilt = Scene::rebuildScene(legacy, {});
+        const auto extracted = Scene::extractSceneLighting(*rebuilt.scene);
+        ASSERT_EQ(extracted.localLights.size(), originalLights.size());
+        for (size_t k = 0; k < originalLights.size(); ++k)
+        {
+            const auto& src = originalLights[k];
+            const auto& dst = extracted.localLights[k];
+            const auto& entity = legacy.entities[originalEntityCount + k];
+            const std::string expectedPrefix =
+                src.type == Render::LocalLightType::Spot ? "Spot Light " : "Point Light ";
+            EXPECT_EQ(entity.name, expectedPrefix + std::to_string(k + 1));
+            EXPECT_FALSE(entity.parent.has_value());
+            EXPECT_EQ(entity.transform.scale(), glm::vec3(1.0f));
+            EXPECT_EQ(dst.type, src.type);
+            EXPECT_EQ(dst.enabled, src.enabled);
+            EXPECT_NEAR(glm::length(dst.position - src.position), 0.0f, 1e-5f);
+            EXPECT_NEAR(glm::length(dst.direction - glm::normalize(src.direction)), 0.0f, 1e-5f);
+            EXPECT_EQ(dst.color, src.color);
+            EXPECT_FLOAT_EQ(dst.intensity, src.intensity);
+            EXPECT_FLOAT_EQ(dst.range, src.range);
+            EXPECT_FLOAT_EQ(dst.innerConeAngle, src.innerConeAngle);
+            EXPECT_FLOAT_EQ(dst.outerConeAngle, src.outerConeAngle);
+            EXPECT_EQ(dst.castShadow, src.castShadow);
+        }
+
+        // 2. 覆盖同向、反向、竖直朝向与斜向。
+        for (const glm::vec3 dir :
+             std::array<glm::vec3, 5>{{{0, 0, -1}, {0, 0, 1}, {0, 1, 0}, {0, -1, 0}, {2, -3, 1}}})
+        {
+            const glm::quat q = Scene::Detail::rotationFromNegativeZ(dir);
+            const glm::vec3 rotated = q * glm::vec3(0, 0, -1);
+            EXPECT_NEAR(glm::length(rotated - glm::normalize(dir)), 0.0f, 1e-5f);
+        }
+
+        // 3. 无灯旧场景（mixed.json）转换后实体数量不变。
+        auto mixed = Scene::readScene(*io, Utils::Utf8::toUtf8String(fixturesDir / "mixed.json"));
+        const size_t mixedCount = mixed.entities.size();
+        Scene::Detail::convertLegacyLocalLightsToEntities(mixed);
+        EXPECT_EQ(mixed.entities.size(), mixedCount);
+        EXPECT_TRUE(mixed.lighting.localLights.empty());
+    }
+
+    TEST(SceneFileTest, EntityLightJsonRoundTripAndLegacyConversionValidation)
+    {
+        // 1. 实体 light JSON 往返不含位置与方向，保留全部字段。
+        Scene::LightComponent spot;
+        spot.type = Render::LocalLightType::Spot;
+        spot.enabled = false;
+        spot.color = {0.25f, 0.5f, 0.75f};
+        spot.intensity = 6.5f;
+        spot.range = 18.0f;
+        spot.innerConeAngle = 0.2f;
+        spot.outerConeAngle = 0.55f;
+        spot.castShadow = true;
+        const std::string json = Scene::Detail::encodeEntityLightJson(spot);
+        EXPECT_NE(json.find("\"spot\""), std::string::npos);
+        EXPECT_EQ(json.find("\"position\""), std::string::npos);
+        EXPECT_EQ(json.find("\"direction\""), std::string::npos);
+        const auto decoded = Scene::Detail::decodeEntityLightJson(json, "entities[0].light");
+        EXPECT_EQ(decoded, spot);
+
+        // 非法 light JSON 报错附带字段路径。
+        try
+        {
+            (void)Scene::Detail::decodeEntityLightJson(
+                R"({"type":"spot","enabled":true,"color":[1,1,1],"intensity":1,"range":0,"innerConeAngle":0.1,"outerConeAngle":0.3})",
+                "entities[2].light");
+            FAIL() << "Expected invalid light JSON to throw";
+        }
+        catch (const Error::Exception& e)
+        {
+            EXPECT_EQ(e.code(), Error::Code::IO);
+            EXPECT_NE(e.message().find("entities[2].light"), std::string::npos);
+        }
+
+        // 2. 先校验旧父级索引，避免越界索引误指新追加的灯光实体。
+        Scene::SceneDescription badParent;
+        badParent.entities.push_back({std::nullopt, Scene::Transform{}, true, "BadChild", 1u});
+        badParent.lighting.localLights.push_back(Render::LocalLight{});
+        try
+        {
+            Scene::Detail::convertLegacyLocalLightsToEntities(badParent);
+            FAIL() << "Expected out-of-range parent index to throw";
+        }
+        catch (const Error::Exception& e)
+        {
+            EXPECT_EQ(e.code(), Error::Code::IO);
+            EXPECT_NE(e.message().find("entities[0].parent"), std::string::npos);
+        }
+        EXPECT_EQ(badParent.entities.size(), 1u);
+
+        // 3. 拒绝超限灯数与无模型材质覆盖。
+        Scene::SceneDescription tooMany;
+        tooMany.entities.push_back({std::nullopt, Scene::Transform{}, true, "Host", std::nullopt, {}, spot});
+        tooMany.lighting.localLights.resize(Render::MAX_LOCAL_LIGHTS);
+        EXPECT_THROW(Scene::Detail::convertLegacyLocalLightsToEntities(tooMany), Error::Exception);
+
+        Scene::SceneDescription badOverride;
+        badOverride.entities.push_back({std::nullopt, Scene::Transform{}, true, "NoModel", std::nullopt,
+                                        {Scene::MaterialOverride{}}});
+        EXPECT_FALSE(badOverride.valid());
+
+        // 4. 空对象、组合对象及带父级灯光经 rebuildScene / captureScene 往返两次无重复灯或父级漂移。
+        Scene::SceneDescription hierarchy;
+        hierarchy.entities.push_back({std::nullopt, Scene::Transform({1, 2, 3}), true, "Rig"});
+        hierarchy.entities.push_back({std::nullopt, Scene::Transform({0, 1, 0}), true, "Lamp", 0u, {}, spot});
+        hierarchy.display.toneMapping = Render::ToneMappingMode::AcesFilmic;
+        hierarchy.environmentPath = "hdri/studio.hdr";
+        const auto firstPass = Scene::rebuildScene(hierarchy, {});
+        const auto firstCap = Scene::captureScene(*firstPass.scene, firstPass.clearColor);
+        const auto secondPass = Scene::rebuildScene(firstCap, {});
+        const auto secondCap = Scene::captureScene(*secondPass.scene, secondPass.clearColor);
+        ASSERT_EQ(secondCap.entities.size(), 2u);
+        EXPECT_TRUE(secondCap.lighting.localLights.empty());
+        EXPECT_EQ(secondCap.entities[1].parent, 0u);
+        EXPECT_EQ(secondCap.entities[1].light, spot);
+        EXPECT_EQ(secondCap.display.toneMapping, Render::ToneMappingMode::AcesFilmic);
+        EXPECT_EQ(secondCap.environmentPath, "hdri/studio.hdr");
     }
 }  // namespace

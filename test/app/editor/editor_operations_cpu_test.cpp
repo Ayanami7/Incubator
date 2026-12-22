@@ -715,4 +715,149 @@ namespace
         EXPECT_EQ(scene.lookup(a)->transform.position(), glm::vec3(2.0f, 3.0f, 4.0f));
         EXPECT_FALSE(operations.isDirty());
     }
+
+    TEST(EditorOperationsHistoryTest, ComponentLightEditingTransactionsUndoRedoAndDirtyState)
+    {
+        Editor::EditorOperations ops;
+        Scene::Scene scene;
+        std::array<float, 4> clearColor{0.1f, 0.1f, 0.1f, 1.0f};
+
+        const auto empty = ops.createEmpty(scene, clearColor, "Rig");
+        ASSERT_TRUE(empty.valid());
+        ASSERT_TRUE(ops.isDirty());
+        EXPECT_TRUE(ops.undo(scene, clearColor));
+        EXPECT_FALSE(ops.isDirty());
+        EXPECT_TRUE(ops.redo(scene, clearColor));
+        EXPECT_TRUE(ops.isDirty());
+
+        Scene::LightComponent spot;
+        spot.type = Render::LocalLightType::Spot;
+        spot.intensity = 4.0f;
+        ASSERT_TRUE(ops.setEntityLight(scene, clearColor, empty, spot));
+        EXPECT_TRUE(ops.isDirty());
+        EXPECT_EQ(scene.lookup(empty)->light, spot);
+        EXPECT_EQ(ops.undoLabel(), "Add light component");
+
+        // 等值操作不入栈；未初始化 cache_ 时路径加载失败不改变场景或历史。
+        const size_t stepsBefore = ops.historyEntries().size();
+        EXPECT_TRUE(ops.setEntityLight(scene, clearColor, empty, spot));
+        EXPECT_EQ(ops.historyEntries().size(), stepsBefore);
+        EXPECT_FALSE(ops.setEntityModelFromPath(scene, clearColor, empty, "models/missing.gltf"));
+        EXPECT_EQ(ops.historyEntries().size(), stepsBefore);
+
+        // 非法参数拒绝且不改变原状态。
+        auto invalid = spot;
+        invalid.range = -1.0f;
+        EXPECT_FALSE(ops.setEntityLight(scene, clearColor, empty, invalid));
+        EXPECT_EQ(scene.lookup(empty)->light->range, spot.range);
+
+        // 连续编辑合并为一项；取消事务可恢复原值。
+        ops.beginTransaction(scene, clearColor, "Tune light");
+        spot.intensity = 6.0f;
+        ASSERT_TRUE(ops.setEntityLight(scene, clearColor, empty, spot));
+        spot.intensity = 8.0f;
+        ASSERT_TRUE(ops.setEntityLight(scene, clearColor, empty, spot));
+        EXPECT_TRUE(ops.commitTransaction(scene, clearColor));
+        EXPECT_EQ(ops.historyEntries().size(), stepsBefore + 1u);
+        EXPECT_FLOAT_EQ(scene.lookup(empty)->light->intensity, 8.0f);
+
+        ops.beginTransaction(scene, clearColor, "Cancel light");
+        spot.intensity = 15.0f;
+        ASSERT_TRUE(ops.setEntityLight(scene, clearColor, empty, spot));
+        EXPECT_TRUE(ops.cancelTransaction(scene, clearColor));
+        EXPECT_FLOAT_EQ(scene.lookup(empty)->light->intensity, 8.0f);
+        EXPECT_EQ(ops.historyEntries().size(), stepsBefore + 1u);
+
+        // 移除灯光 -> 撤销 -> 重做，保持实体身份与脏状态一致。
+        ASSERT_TRUE(ops.removeEntityLight(scene, clearColor, empty));
+        EXPECT_FALSE(scene.lookup(empty)->light);
+        ASSERT_TRUE(ops.undo(scene, clearColor));
+        EXPECT_FLOAT_EQ(scene.lookup(empty)->light->intensity, 8.0f);
+        ASSERT_TRUE(ops.redo(scene, clearColor));
+        EXPECT_FALSE(scene.lookup(empty)->light);
+        ASSERT_TRUE(ops.undo(scene, clearColor));
+        ASSERT_TRUE(ops.undo(scene, clearColor));
+        ASSERT_TRUE(ops.undo(scene, clearColor));
+        EXPECT_FALSE(scene.lookup(empty)->light);
+        ASSERT_TRUE(ops.undo(scene, clearColor));
+        EXPECT_FALSE(ops.isDirty());
+
+        // 满 16 盏时 createLight 在创建空实体前拒绝且不改状态。
+        while (scene.lightCount() < Render::MAX_LOCAL_LIGHTS)
+            ASSERT_TRUE(ops.createLight(scene, clearColor, Render::LocalLightType::Point).valid());
+        const size_t fullEntityCount = scene.entityCount();
+        const auto primaryBefore = ops.selected();
+        const bool dirtyBefore = ops.isDirty();
+        const size_t fullSteps = ops.historyEntries().size();
+        EXPECT_FALSE(ops.createLight(scene, clearColor, Render::LocalLightType::Spot).valid());
+        EXPECT_EQ(scene.entityCount(), fullEntityCount);
+        EXPECT_EQ(ops.selected(), primaryBefore);
+        EXPECT_EQ(ops.isDirty(), dirtyBefore);
+        EXPECT_EQ(ops.historyEntries().size(), fullSteps);
+    }
+
+    TEST(EditorOperationsHistoryTest, DuplicateSelectedPreflightsLightCapacityAndPreservesParentHierarchy)
+    {
+        Editor::EditorOperations ops;
+        Scene::Scene scene;
+        std::array<float, 4> clearColor{0.1f, 0.1f, 0.1f, 1.0f};
+
+        const auto parent = scene.createEntity({}, Scene::Transform({1, 0, 0}), true, "Parent");
+        const auto lampA = scene.createEntity({}, Scene::Transform({0, 2, 0}), false, "LampA");
+        const auto lampB = scene.createEntity({}, Scene::Transform({0, 3, 0}), true, "LampB");
+        const auto plain = scene.createEntity({}, Scene::Transform({2, 0, 0}), true, "Plain");
+        ASSERT_TRUE(scene.setParent(lampA, parent));
+
+        Scene::LightComponent disabledLight;
+        disabledLight.enabled = false;
+        ASSERT_TRUE(scene.setLight(lampA, disabledLight));
+        ASSERT_TRUE(scene.setLight(lampB, Scene::LightComponent{}));
+        while (scene.lightCount() < Render::MAX_LOCAL_LIGHTS - 1u)
+        {
+            const auto filler = scene.createEntity();
+            ASSERT_TRUE(scene.setLight(filler, Scene::LightComponent{}));
+        }
+        ASSERT_EQ(scene.lightCount(), Render::MAX_LOCAL_LIGHTS - 1u);
+
+        // 已有 15 盏：复制普通对象 + 2 盏灯整批拒绝，所有状态保持不变。
+        ops.selectMany(std::array{plain, lampA, lampB}, lampA);
+        const size_t entitiesBefore = scene.entityCount();
+        const size_t stepsBefore = ops.historyEntries().size();
+        EXPECT_FALSE(ops.duplicateSelected(scene, clearColor).valid());
+        EXPECT_EQ(scene.entityCount(), entitiesBefore);
+        EXPECT_EQ(scene.lightCount(), Render::MAX_LOCAL_LIGHTS - 1u);
+        EXPECT_EQ(ops.selected(), lampA);
+        EXPECT_EQ(ops.selectedEntities().size(), 3u);
+        EXPECT_FALSE(ops.isDirty());
+        EXPECT_EQ(ops.historyEntries().size(), stepsBefore);
+
+        // 复制 1 盏灯 + 父子同时入选 + 普通对象成功，仅产生一个历史项并重映射父级。
+        ops.selectMany(std::array{parent, lampA, plain}, lampA);
+        const auto primaryCopy = ops.duplicateSelected(scene, clearColor);
+        ASSERT_TRUE(primaryCopy.valid());
+        EXPECT_EQ(scene.lightCount(), Render::MAX_LOCAL_LIGHTS);
+        EXPECT_EQ(scene.entityCount(), entitiesBefore + 3u);
+        EXPECT_EQ(ops.historyEntries().size(), stepsBefore + 1u);
+        const auto copiedParent = ops.selectedEntities()[0];
+        const auto copiedLamp = ops.selectedEntities()[1];
+        EXPECT_EQ(copiedLamp, primaryCopy);
+        EXPECT_EQ(scene.lookup(copiedLamp)->parent, copiedParent);
+        EXPECT_EQ(scene.lookup(copiedLamp)->light, disabledLight);
+
+        // 已有 16 盏时仍允许复制无灯实体。
+        ops.select(plain);
+        const auto plainCopy = ops.duplicateSelected(scene, clearColor);
+        ASSERT_TRUE(plainCopy.valid());
+        EXPECT_EQ(scene.lightCount(), Render::MAX_LOCAL_LIGHTS);
+
+        // 撤销两次恢复到初始 15 盏状态。
+        ASSERT_TRUE(ops.undo(scene, clearColor));
+        EXPECT_EQ(scene.entityCount(), entitiesBefore + 3u);
+        ASSERT_TRUE(ops.undo(scene, clearColor));
+        EXPECT_EQ(scene.entityCount(), entitiesBefore);
+        EXPECT_EQ(scene.lightCount(), Render::MAX_LOCAL_LIGHTS - 1u);
+        ASSERT_TRUE(ops.redo(scene, clearColor));
+        EXPECT_EQ(scene.lookup(copiedLamp)->parent, copiedParent);
+        EXPECT_EQ(scene.lightCount(), Render::MAX_LOCAL_LIGHTS);
+    }
 }  // namespace

@@ -52,7 +52,7 @@ namespace Incubator::Test
                          [&](auto& app, const auto&) {
                              if (++frame == 3)
                              {
-                                 ASSERT_EQ(app.scene().entityCount(), 3u);
+                                 ASSERT_EQ(app.scene().entityCount(), 5u);
                                  editor.controller().refreshSceneFiles(app);
                                  const std::vector<std::string> expectedScenes{"scenes/studio.json"};
                                  EXPECT_EQ(editor.controller().sceneFiles(), expectedScenes);
@@ -99,7 +99,7 @@ namespace Incubator::Test
                          [&](auto& app, const auto&) {
                              if (++frame == 3)
                              {
-                                 EXPECT_EQ(app.scene().entityCount(), 4u);
+                                 EXPECT_EQ(app.scene().entityCount(), 6u);
                                  EXPECT_TRUE(app.iblEnabled());
                                  verified = true;
                                  app.requestExit();
@@ -359,7 +359,7 @@ namespace Incubator::Test
                          if (++settleFrames < 4)
                              return;
 
-                         ASSERT_EQ(app.scene().entityCount(), 3u);
+                         ASSERT_EQ(app.scene().entityCount(), 5u);
                          const auto helmet = app.scene().entityAt(0);
                          ASSERT_TRUE(helmet.model);
                          EXPECT_TRUE(helmet.model->bounds().has_value());

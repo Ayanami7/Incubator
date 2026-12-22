@@ -31,6 +31,7 @@ namespace Incubator::Scene
             result.name = entity.name;
             result.parent = entity.parent;
             result.materialOverrides.assign(entity.materialOverrides.begin(), entity.materialOverrides.end());
+            result.light = entity.light;
             return result;
         }
 
@@ -82,8 +83,11 @@ namespace Incubator::Scene
             registry.emplace<Detail::EntityMetadata>(
                 handle, Detail::EntityMetadata{entity.id, std::move(entity.name), entity.parent, entity.visible});
             registry.emplace<Transform>(handle, std::move(entity.transform));
-            registry.emplace<Detail::ModelBinding>(
-                handle, Detail::ModelBinding{std::move(entity.model), std::move(entity.materialOverrides)});
+            if (entity.model)
+                registry.emplace<Detail::ModelBinding>(
+                    handle, Detail::ModelBinding{std::move(entity.model), std::move(entity.materialOverrides)});
+            if (entity.light)
+                registry.emplace<LightComponent>(handle, *entity.light);
             handles.emplace(entity.id.value(), handle);
             order.push_back(entity.id);
         }
@@ -105,9 +109,14 @@ namespace Incubator::Scene
     EntityView Scene::EntityStorage::read(ECS::Entity handle) const
     {
         const auto& metadata = registry.get<Detail::EntityMetadata>(handle);
-        const auto& binding = registry.get<Detail::ModelBinding>(handle);
-        return {metadata.id, registry.get<Transform>(handle), metadata.visible, binding.model, metadata.name,
-                metadata.parent, binding.materialOverrides};
+        const auto* binding = registry.tryGet<Detail::ModelBinding>(handle);
+        const auto* light = registry.tryGet<LightComponent>(handle);
+        const std::optional<LightComponent> lightValue = light ? std::optional<LightComponent>(*light) : std::nullopt;
+        if (binding)
+            return {metadata.id, registry.get<Transform>(handle), metadata.visible, binding->model, metadata.name,
+                    metadata.parent, binding->materialOverrides, lightValue};
+        return {metadata.id, registry.get<Transform>(handle), metadata.visible, {}, metadata.name,
+                metadata.parent, {}, lightValue};
     }
 
     EntityId Scene::createEntity(std::shared_ptr<const Model::PreparedModel> model, Transform transform, bool visible,
@@ -138,6 +147,8 @@ namespace Incubator::Scene
         const auto entity = lookup(id);
         if (!entity)
             return {};
+        if (entity->light && !canAddLights(1))
+            throw Error::Exception(Error::Code::CONFIG, "Scene local light limit reached");
         return createFromValues(snapshotOf(*entity));
     }
 
@@ -158,6 +169,7 @@ namespace Incubator::Scene
     {
         std::unordered_map<uint64_t, size_t> idToIndex;
         idToIndex.reserve(entities.size());
+        size_t lightCount = 0;
         for (size_t i = 0; i < entities.size(); ++i)
         {
             const auto& entity = entities[i];
@@ -167,6 +179,13 @@ namespace Incubator::Scene
                 throw Error::Exception(Error::Code::CONFIG, "Entity name must be UTF-8 without NUL");
             if (!idToIndex.emplace(entity.id.value(), i).second)
                 throw Error::Exception(Error::Code::CONFIG, "Entity restore requires unique EntityIds");
+            if (entity.light)
+            {
+                if (!entity.light->valid())
+                    throw Error::Exception(Error::Code::CONFIG, "Entity restore requires valid light parameters");
+                if (++lightCount > Render::MAX_LOCAL_LIGHTS)
+                    throw Error::Exception(Error::Code::CONFIG, "Entity restore exceeds local light limit");
+            }
             if (!entity.materialOverrides.empty())
             {
                 if (!entity.model)
@@ -275,12 +294,24 @@ namespace Incubator::Scene
 
     bool Scene::setModel(EntityId id, std::shared_ptr<const Model::PreparedModel> model)
     {
-        auto* binding = storage_.registry.tryGet<Detail::ModelBinding>(storage_.handle(id));
-        if (!binding)
+        const auto handle = storage_.handle(id);
+        if (handle == ECS::Entity{})
             return false;
-        if (binding->model != model)
-            binding->materialOverrides.clear();
-        binding->model = std::move(model);
+        if (!model)
+        {
+            storage_.registry.remove<Detail::ModelBinding>(handle);
+            return true;
+        }
+        if (auto* binding = storage_.registry.tryGet<Detail::ModelBinding>(handle))
+        {
+            if (binding->model != model)
+                binding->materialOverrides.clear();
+            binding->model = std::move(model);
+        }
+        else
+        {
+            storage_.registry.emplace<Detail::ModelBinding>(handle, Detail::ModelBinding{std::move(model), {}});
+        }
         return true;
     }
 
@@ -298,12 +329,13 @@ namespace Incubator::Scene
     bool Scene::setMaterialOverride(EntityId id, MaterialOverride overrideValue,
                                     std::shared_ptr<const Model::PreparedMaterialOverride> compiled)
     {
-        auto* binding = storage_.registry.tryGet<Detail::ModelBinding>(storage_.handle(id));
-        if (!binding)
+        const auto handle = storage_.handle(id);
+        if (handle == ECS::Entity{})
             return false;
         if (!overrideValue.valid())
             throw Error::Exception(Error::Code::CONFIG, "Material override parameters are invalid");
-        if (!binding->model)
+        auto* binding = storage_.registry.tryGet<Detail::ModelBinding>(handle);
+        if (!binding || !binding->model)
             throw Error::Exception(Error::Code::CONFIG, "Material override requires an entity model");
         const auto* slot = binding->model->findMaterialSlot(overrideValue.materialSlot);
         if (!slot)
@@ -347,6 +379,43 @@ namespace Incubator::Scene
             return false;
         binding->materialOverrides.clear();
         return true;
+    }
+
+    size_t Scene::lightCount() const noexcept
+    {
+        return storage_.registry.components<LightComponent>().size();
+    }
+
+    bool Scene::canAddLights(size_t count) const noexcept
+    {
+        const size_t current = lightCount();
+        return current <= Render::MAX_LOCAL_LIGHTS && count <= Render::MAX_LOCAL_LIGHTS - current;
+    }
+
+    bool Scene::setLight(EntityId id, LightComponent light)
+    {
+        const auto handle = storage_.handle(id);
+        if (handle == ECS::Entity{})
+            return false;
+        if (!light.valid())
+            throw Error::Exception(Error::Code::CONFIG, "Light component parameters are invalid");
+        if (auto* existing = storage_.registry.tryGet<LightComponent>(handle))
+        {
+            *existing = light;
+            return true;
+        }
+        if (!canAddLights(1))
+            throw Error::Exception(Error::Code::CONFIG, "Scene local light limit reached");
+        storage_.registry.emplace<LightComponent>(handle, light);
+        return true;
+    }
+
+    bool Scene::removeLight(EntityId id)
+    {
+        const auto handle = storage_.handle(id);
+        if (handle == ECS::Entity{})
+            return false;
+        return storage_.registry.remove<LightComponent>(handle);
     }
 
     bool Scene::setParent(EntityId id, EntityId parent)
@@ -406,6 +475,33 @@ namespace Incubator::Scene
             parent = storage_.registry.get<Detail::EntityMetadata>(handle).parent;
         }
         return result;
+    }
+
+    std::optional<glm::dquat> Scene::worldRotation(EntityId id) const
+    {
+        const auto handle = storage_.handle(id);
+        if (handle == ECS::Entity{})
+            return std::nullopt;
+        return composeWorldRotation(storage_.registry.get<Transform>(handle),
+                                    storage_.registry.get<Detail::EntityMetadata>(handle).parent);
+    }
+
+    glm::dquat Scene::worldRotation(const EntityView& entity) const
+    {
+        return composeWorldRotation(entity.transform, entity.parent);
+    }
+
+    glm::dquat Scene::composeWorldRotation(const Transform& local, EntityId parent) const
+    {
+        glm::dquat rotation = glm::normalize(glm::dquat(local.rotation()));
+        // 设置父级和恢复快照时已验证父链存在且无环。
+        while (parent.valid())
+        {
+            const auto handle = storage_.handle(parent);
+            rotation = glm::normalize(glm::dquat(storage_.registry.get<Transform>(handle).rotation()) * rotation);
+            parent = storage_.registry.get<Detail::EntityMetadata>(handle).parent;
+        }
+        return glm::normalize(rotation);
     }
 
     bool Scene::destroyEntity(EntityId id)
@@ -489,7 +585,10 @@ namespace Incubator::Scene
             throw Error::Exception(Error::Code::CONFIG,
                                    "Scene lighting requires a finite nonzero direction, RGB and "
                                    "ambient in [0, 1], and nonnegative finite intensity");
-        lighting_ = lighting;
+        if (!lighting.localLights.empty())
+            throw Error::Exception(Error::Code::CONFIG,
+                                   "Scene global lighting cannot contain local lights; attach LightComponent to entities");
+        lighting_ = std::move(lighting);
     }
 
     const Render::DisplaySettings& Scene::display() const

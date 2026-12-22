@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "minorVersion": 3,
+  "minorVersion": 6,
   "entities": [
     {
       "name": "Avocado Hero",
@@ -169,6 +169,82 @@
         ]
       },
       "visible": true
+    },
+    {
+      "name": "Point Light 1",
+      "parent": null,
+      "model": null,
+      "transform": {
+        "position": [
+          -1.8,
+          1.1,
+          1.2
+        ],
+        "rotation": [
+          -0.707106781,
+          -0.0,
+          0.0,
+          0.707106781
+        ],
+        "scale": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      },
+      "visible": true,
+      "light": {
+        "type": "point",
+        "enabled": true,
+        "color": [
+          1.0,
+          0.52,
+          0.18
+        ],
+        "intensity": 10.0,
+        "range": 6.5,
+        "innerConeAngle": 0.35,
+        "outerConeAngle": 0.6,
+        "castShadow": false
+      }
+    },
+    {
+      "name": "Spot Light 2",
+      "parent": null,
+      "model": null,
+      "transform": {
+        "position": [
+          2.1,
+          2.3,
+          1.3
+        ],
+        "rotation": [
+          -0.499601773,
+          0.274171705,
+          0.0,
+          0.821722547
+        ],
+        "scale": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      },
+      "visible": true,
+      "light": {
+        "type": "spot",
+        "enabled": true,
+        "color": [
+          0.25,
+          0.68,
+          1.0
+        ],
+        "intensity": 16.0,
+        "range": 8.5,
+        "innerConeAngle": 0.28,
+        "outerConeAngle": 0.62,
+        "castShadow": false
+      }
     }
   ],
   "camera": {
@@ -201,55 +277,7 @@
       0.88
     ],
     "intensity": 1.4,
-    "ambient": 0.08,
-    "localLights": [
-      {
-        "type": "point",
-        "enabled": true,
-        "position": [
-          -1.8,
-          1.1,
-          1.2
-        ],
-        "direction": [
-          0.0,
-          -1.0,
-          0.0
-        ],
-        "color": [
-          1.0,
-          0.52,
-          0.18
-        ],
-        "intensity": 10.0,
-        "range": 6.5,
-        "innerConeAngle": 0.35,
-        "outerConeAngle": 0.6
-      },
-      {
-        "type": "spot",
-        "enabled": true,
-        "position": [
-          2.1,
-          2.3,
-          1.3
-        ],
-        "direction": [
-          -0.45,
-          -0.82,
-          -0.35
-        ],
-        "color": [
-          0.25,
-          0.68,
-          1.0
-        ],
-        "intensity": 16.0,
-        "range": 8.5,
-        "innerConeAngle": 0.28,
-        "outerConeAngle": 0.62
-      }
-    ]
+    "ambient": 0.08
   },
   "display": {
     "toneMapping": "aces",

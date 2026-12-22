@@ -442,12 +442,12 @@ namespace
                      editor.debugOptions() = {false, false, false, false, false};
                      ASSERT_TRUE(editor.controller().setEnvironmentPath(app, "combined.hdr"));
 
-                     auto lighting = app.scene().lighting();
-                     Render::LocalLight spot;
+                     Scene::LightComponent spot;
                      spot.type = Render::LocalLightType::Spot;
                      spot.castShadow = true;
-                     lighting.localLights.push_back(spot);
-                     ASSERT_TRUE(editor.controller().setLighting(app, std::move(lighting)));
+                     const auto spotId = app.scene().createEntity({}, Scene::Transform{}, true, "Spot");
+                     ASSERT_TRUE(editor.controller().operations().setEntityLight(
+                         app.scene(), app.clearColor(), spotId, spot));
 
                      auto display = app.scene().display();
                      display.skyboxEnabled = true;
@@ -752,7 +752,7 @@ namespace
                                  std::ifstream in(savePath, std::ios::binary);
                                  const std::string savedText((std::istreambuf_iterator<char>(in)),
                                                              std::istreambuf_iterator<char>());
-                                 EXPECT_NE(savedText.find("\"minorVersion\": 2"), std::string::npos);
+                                 EXPECT_NE(savedText.find("\"minorVersion\": 6"), std::string::npos);
                                  EXPECT_NE(savedText.find("\"materialOverrides\""), std::string::npos);
                              }
                              savedPixels = overriddenPixels;
@@ -824,7 +824,7 @@ namespace
                                  std::ifstream in(savePath, std::ios::binary);
                                  const std::string savedNoOverride((std::istreambuf_iterator<char>(in)),
                                                                    std::istreambuf_iterator<char>());
-                                 EXPECT_NE(savedNoOverride.find("\"minorVersion\": 1"), std::string::npos);
+                                 EXPECT_NE(savedNoOverride.find("\"minorVersion\": 6"), std::string::npos);
                              }
                              done = true;
                              app.requestExit();

@@ -14,6 +14,7 @@
 #include "runtime/core/error/error.h"
 #include "runtime/core/utils/utf8.h"
 #include "runtime/platform/fileio/fileio.h"
+#include "runtime/scene/detail/scene_file_lights.h"
 #include "runtime/scene/entity.h"
 #include "runtime/scene/scene.h"
 
@@ -164,6 +165,47 @@ namespace Incubator::Scene
         {
             w.String(s.data(), static_cast<rapidjson::SizeType>(s.size()));
         }
+        void writeEntityLight(Writer& w, const LightComponent& light)
+        {
+            w.StartObject();
+            key(w, "type");
+            text(w, light.type == Render::LocalLightType::Spot ? "spot" : "point");
+            key(w, "enabled");
+            w.Bool(light.enabled);
+            key(w, "color");
+            vec(w, light.color);
+            key(w, "intensity");
+            w.Double(light.intensity);
+            key(w, "range");
+            w.Double(light.range);
+            key(w, "innerConeAngle");
+            w.Double(light.innerConeAngle);
+            key(w, "outerConeAngle");
+            w.Double(light.outerConeAngle);
+            key(w, "castShadow");
+            w.Bool(light.castShadow);
+            w.EndObject();
+        }
+        LightComponent readEntityLight(const Value& li, const std::string& lp)
+        {
+            if (!li.IsObject())
+                fail(lp, "expected object");
+            LightComponent light;
+            light.type = choice<Render::LocalLightType>(
+                member(li, "type", lp), lp + ".type",
+                {{"point", Render::LocalLightType::Point}, {"spot", Render::LocalLightType::Spot}});
+            light.enabled = boolean(member(li, "enabled", lp), lp + ".enabled");
+            light.color = vec3(member(li, "color", lp), lp + ".color");
+            light.intensity = number(member(li, "intensity", lp), lp + ".intensity");
+            light.range = number(member(li, "range", lp), lp + ".range");
+            light.innerConeAngle = number(member(li, "innerConeAngle", lp), lp + ".innerConeAngle");
+            light.outerConeAngle = number(member(li, "outerConeAngle", lp), lp + ".outerConeAngle");
+            if (const auto cast = li.FindMember("castShadow"); cast != li.MemberEnd())
+                light.castShadow = boolean(cast->value, lp + ".castShadow");
+            if (!light.valid())
+                fail(lp, "invalid light component parameters");
+            return light;
+        }
         std::filesystem::path filePath(std::string_view path)
         {
             if (path.empty() || path.find('\0') != std::string_view::npos || !Utils::Utf8::isValid(path))
@@ -178,6 +220,9 @@ namespace Incubator::Scene
             throw Error::Exception(Error::Code::CONFIG, shadowErr);
         if (!d.valid())
             throw Error::Exception(Error::Code::CONFIG, "Invalid scene lighting, clearColor or entity name");
+        if (!d.lighting.localLights.empty())
+            throw Error::Exception(Error::Code::CONFIG,
+                                   "Scene version 1.6 cannot encode legacy lighting.localLights; use entity light components");
         for (const auto& entity : d.entities)
         {
             if (!entity.model)
@@ -193,24 +238,7 @@ namespace Incubator::Scene
                                        fmt::format("Invalid scene model reference: {}", e.message()));
             }
         }
-        const bool hasMaterialOverrides =
-            std::ranges::any_of(d.entities, [](const auto& e) { return !e.materialOverrides.empty(); });
-        const Render::DisplaySettings defaultDisplay{};
-        const bool hasV13Features =
-            !d.lighting.localLights.empty() || d.display.toneMapping == Render::ToneMappingMode::AcesFilmic ||
-            d.display.skyboxEnabled != defaultDisplay.skyboxEnabled ||
-            d.display.bloomEnabled != defaultDisplay.bloomEnabled ||
-            d.display.bloomThreshold != defaultDisplay.bloomThreshold ||
-            d.display.bloomIntensity != defaultDisplay.bloomIntensity;
-        const bool hasV14Features = !d.environmentPath.empty() || d.display.ssaoEnabled ||
-                                    d.display.ssaoRadius != defaultDisplay.ssaoRadius ||
-                                    d.display.ssaoBias != defaultDisplay.ssaoBias ||
-                                    d.display.ssaoIntensity != defaultDisplay.ssaoIntensity ||
-                                    std::ranges::any_of(d.lighting.localLights, &Render::LocalLight::castShadow);
-        const bool hasV15Features =
-            d.iblEnabled || d.fxaaEnabled || !(d.shadows == defaultSceneShadows());
-        const int minorVersion =
-            hasV15Features ? 5 : (hasV14Features ? 4 : (hasV13Features ? 3 : (hasMaterialOverrides ? 2 : 1)));
+        constexpr int minorVersion = 6;
         rapidjson::StringBuffer buffer;
         Writer w(buffer);
         w.StartObject();
@@ -272,7 +300,7 @@ namespace Incubator::Scene
             w.EndObject();
             key(w, "visible");
             w.Bool(e.visible);
-            if (hasMaterialOverrides && !e.materialOverrides.empty())
+            if (!e.materialOverrides.empty())
             {
                 key(w, "materialOverrides");
                 w.StartArray();
@@ -305,6 +333,11 @@ namespace Incubator::Scene
                 }
                 w.EndArray();
             }
+            if (e.light.has_value())
+            {
+                key(w, "light");
+                writeEntityLight(w, *e.light);
+            }
             w.EndObject();
         }
         w.EndArray();
@@ -334,40 +367,6 @@ namespace Incubator::Scene
         w.Double(d.lighting.intensity);
         key(w, "ambient");
         w.Double(d.lighting.ambient);
-        if (minorVersion >= 3)
-        {
-            key(w, "localLights");
-            w.StartArray();
-            for (const auto& light : d.lighting.localLights)
-            {
-                w.StartObject();
-                key(w, "type");
-                text(w, light.type == Render::LocalLightType::Spot ? "spot" : "point");
-                key(w, "enabled");
-                w.Bool(light.enabled);
-                key(w, "position");
-                vec(w, light.position);
-                key(w, "direction");
-                vec(w, light.direction);
-                key(w, "color");
-                vec(w, light.color);
-                key(w, "intensity");
-                w.Double(light.intensity);
-                key(w, "range");
-                w.Double(light.range);
-                key(w, "innerConeAngle");
-                w.Double(light.innerConeAngle);
-                key(w, "outerConeAngle");
-                w.Double(light.outerConeAngle);
-                if (minorVersion >= 4)
-                {
-                    key(w, "castShadow");
-                    w.Bool(light.castShadow);
-                }
-                w.EndObject();
-            }
-            w.EndArray();
-        }
         w.EndObject();
         key(w, "display");
         w.StartObject();
@@ -476,8 +475,8 @@ namespace Incubator::Scene
         int minorVersion = 0;
         if (const auto minorIt = doc.FindMember("minorVersion"); minorIt != doc.MemberEnd())
         {
-            if (!minorIt->value.IsInt() || minorIt->value.GetInt() < 0 || minorIt->value.GetInt() > 5)
-                fail("minorVersion", "expected integer in [0, 5]");
+            if (!minorIt->value.IsInt() || minorIt->value.GetInt() < 0 || minorIt->value.GetInt() > 6)
+                fail("minorVersion", "expected integer in [0, 6]");
             minorVersion = minorIt->value.GetInt();
         }
         const auto& entities = member(doc, "entities", "root");
@@ -574,6 +573,11 @@ namespace Incubator::Scene
                     std::ranges::sort(item.materialOverrides, {}, &MaterialOverride::materialSlot);
                 }
             }
+            if (minorVersion >= 6)
+            {
+                if (const auto lightIt = e.FindMember("light"); lightIt != e.MemberEnd())
+                    item.light = readEntityLight(lightIt->value, p + ".light");
+            }
             result.entities.push_back(std::move(item));
         }
         if (const auto hierarchyError = findInvalidParentHierarchy(result.entities))
@@ -592,7 +596,12 @@ namespace Incubator::Scene
                            vec3(member(l, "color", "lighting"), "lighting.color"),
                            number(member(l, "intensity", "lighting"), "lighting.intensity"),
                            number(member(l, "ambient", "lighting"), "lighting.ambient")};
-        if (minorVersion >= 3)
+        if (minorVersion >= 6)
+        {
+            if (l.FindMember("localLights") != l.MemberEnd())
+                fail("lighting.localLights", "localLights is not supported in scene version 1.6");
+        }
+        else if (minorVersion >= 3)
         {
             if (const auto lightsIt = l.FindMember("localLights"); lightsIt != l.MemberEnd())
             {
@@ -626,6 +635,8 @@ namespace Incubator::Scene
                 }
             }
         }
+        if (!result.lighting.localLights.empty())
+            Detail::convertLegacyLocalLightsToEntities(result);
         if (!result.lighting.valid())
             fail("lighting", "invalid value");
         const auto& disp = member(doc, "display", "root");
@@ -788,4 +799,91 @@ namespace Incubator::Scene
             throw Error::Exception(Error::Code::IO, fmt::format("Scene file '{}': {}", path, e.message()));
         }
     }
+
+    namespace Detail
+    {
+        glm::quat rotationFromNegativeZ(glm::vec3 direction)
+        {
+            const glm::dvec3 dir(direction);
+            if (!std::isfinite(dir.x) || !std::isfinite(dir.y) || !std::isfinite(dir.z) ||
+                glm::dot(dir, dir) == 0.0)
+                fail("lighting.localLights.direction", "direction must be finite and nonzero");
+            const glm::dvec3 from(0.0, 0.0, -1.0);
+            const glm::dvec3 to = glm::normalize(dir);
+            const double cosTheta = glm::dot(from, to);
+            if (cosTheta > 1.0 - 1e-12)
+                return glm::quat(1.0f, 0.0f, 0.0f, 0.0f);
+            if (cosTheta < -1.0 + 1e-12)
+                return glm::quat(0.0f, 0.0f, 1.0f, 0.0f);
+            const glm::dvec3 axis = glm::cross(from, to);
+            return glm::quat(glm::normalize(glm::dquat(1.0 + cosTheta, axis.x, axis.y, axis.z)));
+        }
+
+        std::string encodeEntityLightJson(const LightComponent& light)
+        {
+            if (!light.valid())
+                throw Error::Exception(Error::Code::CONFIG, "Invalid light component parameters");
+            rapidjson::StringBuffer buffer;
+            Writer w(buffer);
+            writeEntityLight(w, light);
+            return {buffer.GetString(), buffer.GetSize()};
+        }
+
+        LightComponent decodeEntityLightJson(std::string_view json, std::string_view fieldPath)
+        {
+            const std::string path(fieldPath);
+            if (!Utils::Utf8::isValid(json) || json.find('\0') != std::string_view::npos)
+                fail(path, "invalid UTF-8 or embedded NUL");
+            rapidjson::Document doc;
+            doc.Parse<rapidjson::kParseValidateEncodingFlag>(json.data(), json.size());
+            if (doc.HasParseError())
+                fail(path,
+                     fmt::format("{} at byte {}", rapidjson::GetParseError_En(doc.GetParseError()), doc.GetErrorOffset()));
+            return readEntityLight(doc, path);
+        }
+
+        void convertLegacyLocalLightsToEntities(SceneDescription& description)
+        {
+            // 先校验原有父级索引，避免越界索引误指新追加的灯光实体。
+            if (const auto hierarchyError = findInvalidParentHierarchy(description.entities))
+                fail("entities[" + std::to_string(hierarchyError->entityIndex) + "].parent", hierarchyError->reason);
+            const size_t existingLights = static_cast<size_t>(
+                std::ranges::count_if(description.entities, [](const auto& e) { return e.light.has_value(); }));
+            const auto& legacyLights = description.lighting.localLights;
+            if (existingLights > Render::MAX_LOCAL_LIGHTS ||
+                legacyLights.size() > Render::MAX_LOCAL_LIGHTS - existingLights)
+                fail("lighting.localLights", "local light count exceeds maximum");
+
+            std::vector<EntityDescription> converted;
+            converted.reserve(legacyLights.size());
+            for (size_t k = 0; k < legacyLights.size(); ++k)
+            {
+                const auto& light = legacyLights[k];
+                const std::string lp = "lighting.localLights[" + std::to_string(k) + "]";
+                if (!light.valid())
+                    fail(lp, "invalid local light parameters");
+                EntityDescription item;
+                item.name = (light.type == Render::LocalLightType::Spot ? "Spot Light " : "Point Light ") +
+                            std::to_string(k + 1);
+                item.parent = std::nullopt;
+                item.model = std::nullopt;
+                item.visible = true;
+                item.transform = Transform(light.position, rotationFromNegativeZ(light.direction), glm::vec3(1.0f));
+                item.light = LightComponent{
+                    light.type,
+                    light.enabled,
+                    light.color,
+                    light.intensity,
+                    light.range,
+                    light.innerConeAngle,
+                    light.outerConeAngle,
+                    light.castShadow,
+                };
+                converted.push_back(std::move(item));
+            }
+            for (auto& item : converted)
+                description.entities.push_back(std::move(item));
+            description.lighting.localLights.clear();
+        }
+    }  // namespace Detail
 }  // namespace Incubator::Scene

@@ -13,7 +13,7 @@ namespace Incubator::Scene::Detail
         bool visible = true;
     };
 
-    /// @brief 每个实体独立持有材质覆盖列表，允许共享模型或不绑定模型。
+    /// @brief 仅在实体挂载模型时存在；每个实体独立持有材质覆盖列表，允许共享模型。
     struct ModelBinding
     {
         std::shared_ptr<const Model::PreparedModel> model;

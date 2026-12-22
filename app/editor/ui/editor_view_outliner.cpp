@@ -80,6 +80,11 @@ namespace Incubator::Editor
             }
             if (ImGui::MenuItem("Empty Object"))
                 controller_.createEmptyObject(app);
+            const bool canAddLight = app.scene().canAddLights(1);
+            if (ImGui::MenuItem("Point Light", nullptr, false, canAddLight))
+                controller_.addLocalLight(app, Render::LocalLightType::Point);
+            if (ImGui::MenuItem("Spot Light", nullptr, false, canAddLight))
+                controller_.addLocalLight(app, Render::LocalLightType::Spot);
             ImGui::Separator();
             if (ImGui::MenuItem("Import Model...", nullptr, false, static_cast<bool>(pickExternalModel_)) &&
                 importModel(app))
@@ -288,8 +293,9 @@ namespace Incubator::Editor
                                                           : ImGui::GetColorU32(EditorTheme::mutedTextColor());
                     float textX = pos.x + 2.0f;
                     drawList->PushClipRect(pos, max, true);
-                    if (const auto* glyph = EditorIcons::iconLabel(entity.model ? EditorIcons::BOX : EditorIcons::PANEL,
-                                                                  nullptr))
+                    const auto& rowIcon = entity.model ? EditorIcons::BOX
+                                                       : (entity.light ? EditorIcons::SUN : EditorIcons::PANEL);
+                    if (const auto* glyph = EditorIcons::iconLabel(rowIcon, nullptr))
                     {
                         drawList->AddText({textX, textY}, nameColor, glyph);
                         textX += ImGui::CalcTextSize(glyph).x + ImGui::GetStyle().ItemInnerSpacing.x;
@@ -305,8 +311,9 @@ namespace Incubator::Editor
                     {
                         const uint64_t payloadId = entity.id.value();
                         ImGui::SetDragDropPayload(kOutlinerEntityPayload, &payloadId, sizeof(payloadId));
-                        if (const auto* glyph = EditorIcons::iconLabel(
-                                entity.model ? EditorIcons::BOX : EditorIcons::PANEL, nullptr))
+                        const auto& dragIcon = entity.model ? EditorIcons::BOX
+                                                            : (entity.light ? EditorIcons::SUN : EditorIcons::PANEL);
+                        if (const auto* glyph = EditorIcons::iconLabel(dragIcon, nullptr))
                         {
                             ImGui::TextUnformatted(glyph);
                             ImGui::SameLine();

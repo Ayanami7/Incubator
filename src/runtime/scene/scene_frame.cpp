@@ -21,6 +21,42 @@ namespace Incubator::Scene
         return result;
     }
 
+    Render::Lighting extractSceneLighting(const Scene& scene)
+    {
+        const auto& global = scene.lighting();
+        Render::Lighting result;
+        result.direction = global.direction;
+        result.color = global.color;
+        result.intensity = global.intensity;
+        result.ambient = global.ambient;
+        const size_t count = scene.entityCount();
+        result.localLights.reserve(scene.lightCount());
+        for (size_t i = 0; i < count; ++i)
+        {
+            const auto entity = scene.entityAt(i);
+            if (!entity.light)
+                continue;
+            const auto& light = *entity.light;
+            const glm::mat4 world = scene.worldMatrix(entity);
+            const glm::dquat rotation = scene.worldRotation(entity);
+            const glm::dvec3 direction = glm::normalize(rotation * glm::dvec3(0.0, 0.0, -1.0));
+
+            Render::LocalLight out;
+            out.type = light.type;
+            out.enabled = entity.visible && light.enabled;
+            out.position = glm::vec3(world[3]);
+            out.direction = glm::vec3(direction);
+            out.color = light.color;
+            out.intensity = light.intensity;
+            out.range = light.range;
+            out.innerConeAngle = light.innerConeAngle;
+            out.outerConeAngle = light.outerConeAngle;
+            out.castShadow = light.castShadow;
+            result.localLights.push_back(out);
+        }
+        return result;
+    }
+
     std::optional<SceneFrame> extractSceneFrame(const Scene& scene, Render::FrameExtent extent, bool frustumCulling,
                                                 const Render::ShadowSettings& shadows, bool iblEnabled,
                                                 EntityId selectedEntity)
@@ -44,9 +80,10 @@ namespace Incubator::Scene
             return std::nullopt;
 
         const auto camera = scene.camera().matrices(extent);
+        Render::Lighting frameLighting = extractSceneLighting(scene);
         // 先校验启用的阴影配置与方向，有效时再按投射物边界或级联视锥更新具体矩阵。
-        auto shadow = Render::makeShadowFrame(shadows, scene.lighting().direction);
-        const bool collectShadowDraws = shadow.has_value() || Render::hasActiveSpotShadow(scene.lighting());
+        auto shadow = Render::makeShadowFrame(shadows, frameLighting.direction);
+        const bool collectShadowDraws = shadow.has_value() || Render::hasActiveSpotShadow(frameLighting);
         const Frustum frustum(camera);
         const glm::dmat4 view(camera.view);
 
@@ -179,12 +216,12 @@ namespace Incubator::Scene
             const auto& perspective = scene.camera().perspective();
             if (shadows.cascadeCount > 1u)
             {
-                shadow = Render::makeCascadedShadowFrame(shadows, scene.lighting().direction, camera,
+                shadow = Render::makeCascadedShadowFrame(shadows, frameLighting.direction, camera,
                                                          perspective.nearPlane, perspective.farPlane, casterBounds);
             }
             else if (shadows.fitToBounds && casterBounds)
             {
-                shadow = Render::makeShadowFrameForBounds(shadows, scene.lighting().direction, *casterBounds);
+                shadow = Render::makeShadowFrameForBounds(shadows, frameLighting.direction, *casterBounds);
             }
         }
 
@@ -201,7 +238,7 @@ namespace Incubator::Scene
         for (auto& blend : blendDraws)
             draws.push_back(std::move(blend.item));
 
-        return SceneFrame{extent,           camera,     std::move(draws),      scene.lighting(), shadow,
+        return SceneFrame{extent,           camera,     std::move(draws),      std::move(frameLighting), shadow,
                           std::move(shadowDraws), std::move(outlineDraws), scene.display(), iblEnabled,
                           shadows.spotShadowResolution, shadows.spotShadowDepthBias, shadows.spotShadowNormalBias};
     }

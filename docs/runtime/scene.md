@@ -14,7 +14,7 @@ Scene 模块负责管理场景实体及其父子层级、世界空间相机与�
 | `frustum.h` | `Frustum` | 从最终 `projection * view` 提取 6 平面视锥执行保守 AABB 裁剪 |
 | `scene.h` | `Scene`、`PickHit` | 实体容器、父子层级、相机/光照/显示状态与射线拾取 |
 | `scene_description.h` | `SceneDescription`、`EntityDescription`、`captureScene` | 独立于 ID 与 GPU 引用的场景内容快照 |
-| `scene_file.h` | `encodeScene` / `decodeScene`、`readScene` / `writeScene` | UTF-8 JSON（v1.0–1.5）编解码与文件读写 |
+| `scene_file.h` | `encodeScene` / `decodeScene`、`readScene` / `writeScene` | UTF-8 JSON（读 `1.0–1.6`，写 `1.6`）编解码与文件读写 |
 | `scene_rebuild.h` | `rebuildScene`、`RebuiltScene` | 校验快照并通过解析器重建完整运行场景 |
 | `scene_frame.h` | `SceneFrame`、`extractSceneFrame` | 按帧裁剪与展开主绘制、阴影与选中轮廓列表 |
 
@@ -46,7 +46,7 @@ for (size_t i = 0; i < scene.entityCount(); ++i)
 
 ### 实体身份与结构约定
 
-每个 Scene 的私有 [Registry](./ecs.md) 存放三种组件。`EntityMetadata` 记录逻辑 ID、名称、父级与可见性，`Transform` 保存局部变换，`ModelBinding` 持有共享模型和独立材质覆盖。无模型实体保留空绑定。逻辑 ID 映射到当前场景的内部句柄，单独的 ID 列表维护公开顺序。删除实体时组件池可以移动末项，其他实体的公开顺序保持不变。
+每个 Scene 的私有 [Registry](./ecs.md) 为每个实体保存 `EntityMetadata`（逻辑 ID、名称、父级与可见性）和 `Transform`（局部变换），并按需挂载可选的 `ModelBinding`（共享模型与独立材质覆盖）和 `LightComponent`（局部光源参数，总数上限为 `Render::MAX_LOCAL_LIGHTS` = 16，包含隐藏与禁用实体）。无模型实体不创建 `ModelBinding`；位置与朝向仅由实体层级 `Transform` 提供，方向由双精度四元数 `worldRotation` 作用于局部 `-Z` 并归一化（非均匀缩放与镜像不翻转光轴，缩放不改 `range`）。逻辑 ID 映射到当前场景的内部句柄，单独的 ID 列表维护公开顺序。删除实体时组件池可以移动末项，其他实体的公开顺序保持不变。
 
 - **`EntityId`**：进程内单调递增的 64 位非零包装（`0` 为无效值）。常规 `createEntity` / `duplicateEntity` 在删除实体、清空或销毁场景后不复用旧 ID。`restoreEntities` 专用于编辑历史 Undo/Redo 时按快照还原既有 ID 与父子层级，不回退 ID 分配进度。
 - **只读视图与按 ID 修改**。用 `entityAt(index)` 或 `lookup(id)` 获取 `EntityView`。视图按值保存 ID、父级与可见性，借用变换、名称、模型引用和材质覆盖列表。修改统一通过 `Scene` 的 ID 接口完成，写后重新查询。视图依赖所属场景的生命周期，跨帧只保留 ID 或自有快照。
@@ -168,21 +168,22 @@ const bool visible = frustum.intersects(worldBounds);
 
 ### 版本化 JSON 规范（`scene_file.h`）
 
-提供 `encodeScene` / `decodeScene` 与接收 `FileIO` 的 `readScene` / `writeScene`。使用无 BOM 的 UTF-8 JSON，读取兼容 `1.0` 至 `1.5`（读入 `1.0–1.4` 旧文件时保持原有默认生效行为：`shadows = defaultSceneShadows()` 且 `iblEnabled = false`、`fxaaEnabled = false`，不改写原文件），编码时按场景实际用到的最小特性集在 `1.1` 至 `1.5` 之间自动选择最低 `minorVersion`（写出最低版本为 `1.1`；JSON 中 `environmentPath`、`iblEnabled` 与 `fxaaEnabled` 序列化于 `display` 对象下，`shadows` 为根对象成员并保存全部 16 项参数且不写派生矩阵与 GPU 句柄）：
+提供 `encodeScene` / `decodeScene` 与接收 `FileIO` 的 `readScene` / `writeScene`。使用无 BOM 的 UTF-8 JSON，读取兼容 `1.0` 至 `1.6`（读入 `1.0–1.4` 旧文件时保持原有默认生效行为：`shadows = defaultSceneShadows()` 且 `iblEnabled = false`、`fxaaEnabled = false`；读入 `1.0–1.5` 的旧 `lighting.localLights` 时先校验旧父级索引，再按原顺序追加为无父级实体并清空旧数组，不改写原文件），编码时统一写出 `version = 1, minorVersion = 6`（拒绝 `1.6` 同时携带旧 `lighting.localLights`；JSON 中 `environmentPath`、`iblEnabled` 与 `fxaaEnabled` 序列化于 `display` 对象下，`shadows` 为根对象成员并保存全部 16 项参数且不写派生矩阵与 GPU 句柄）：
 
 | 版本 | 新增字段与特性 |
 |---|---|
 | **1.0** | 基础根实体列表（`model` 可为 `null`、`transform` TRS 四元数 `xyzw`、`visible`、`name`）、`camera`（弧度制 `verticalFov`）、方向光 `lighting`、`display`（`off` / `reinhard`、`exposureEv`）、`clearColor` |
 | **1.1** | 实体父级索引 `entities[].parent`（可空整数组索引） |
 | **1.2** | 实体 PBR 材质覆盖 `entities[].materialOverrides` |
-| **1.3** | `lighting.localLights`（最多 16 盏 `"point"` / `"spot"`）、`display.toneMapping: "aces"`、`skyboxEnabled`、`bloomEnabled`、`bloomThreshold`、`bloomIntensity` |
-| **1.4** | `display.environmentPath`（空串代表内置棚拍）、`ssaoEnabled`、`ssaoRadius`、`ssaoBias`、`ssaoIntensity`，以及局部光源 `castShadow` |
+| **1.3** | 旧版 `lighting.localLights`（最多 16 盏 `"point"` / `"spot"`）、`display.toneMapping: "aces"`、`skyboxEnabled`、`bloomEnabled`、`bloomThreshold`、`bloomIntensity` |
+| **1.4** | `display.environmentPath`（空串代表内置棚拍）、`ssaoEnabled`、`ssaoRadius`、`ssaoBias`、`ssaoIntensity`，以及旧局部光源 `castShadow` |
 | **1.5** | `display.iblEnabled`、`display.fxaaEnabled` 以及根 `shadows` 对象（`enabled`、观察体 `center`/`halfExtent`/`nearPlane`/`farPlane`、`resolution`、偏移/拟合、级联 CSM 与聚光灯阴影参数） |
+| **1.6** | 实体可选组件 `entities[].light`（`type`/`enabled`/`color`/`intensity`/`range`/`innerConeAngle`/`outerConeAngle`/`castShadow`，位置与旋转仅存 `transform`）；移除 `lighting.localLights` |
 
 ```json
 {
   "version": 1,
-  "minorVersion": 1,
+  "minorVersion": 6,
   "entities": [{
     "name": "示例模型",
     "parent": null,
