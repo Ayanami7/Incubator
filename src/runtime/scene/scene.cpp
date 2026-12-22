@@ -477,6 +477,33 @@ namespace Incubator::Scene
         return result;
     }
 
+    std::optional<glm::dquat> Scene::worldRotation(EntityId id) const
+    {
+        const auto handle = storage_.handle(id);
+        if (handle == ECS::Entity{})
+            return std::nullopt;
+        return composeWorldRotation(storage_.registry.get<Transform>(handle),
+                                    storage_.registry.get<Detail::EntityMetadata>(handle).parent);
+    }
+
+    glm::dquat Scene::worldRotation(const EntityView& entity) const
+    {
+        return composeWorldRotation(entity.transform, entity.parent);
+    }
+
+    glm::dquat Scene::composeWorldRotation(const Transform& local, EntityId parent) const
+    {
+        glm::dquat rotation = glm::normalize(glm::dquat(local.rotation()));
+        // 设置父级和恢复快照时已验证父链存在且无环。
+        while (parent.valid())
+        {
+            const auto handle = storage_.handle(parent);
+            rotation = glm::normalize(glm::dquat(storage_.registry.get<Transform>(handle).rotation()) * rotation);
+            parent = storage_.registry.get<Detail::EntityMetadata>(handle).parent;
+        }
+        return glm::normalize(rotation);
+    }
+
     bool Scene::destroyEntity(EntityId id)
     {
         const auto found = storage_.handles.find(id.value());

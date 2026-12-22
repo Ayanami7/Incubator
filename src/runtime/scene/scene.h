@@ -117,6 +117,10 @@ namespace Incubator::Scene
         std::optional<glm::mat4> worldMatrix(EntityId id) const;
         /// @brief 复用本场景当前有效视图中的局部变换和父级，计算世界矩阵。
         glm::mat4 worldMatrix(const EntityView& entity) const;
+        /// @brief 按需计算实体含自身的世界旋转（双精度四元数父乘子累乘并归一化）；实体不存在时返回 std::nullopt。
+        std::optional<glm::dquat> worldRotation(EntityId id) const;
+        /// @brief 复用本场景当前有效视图中的局部变换和父级，计算含自身的世界旋转。
+        glm::dquat worldRotation(const EntityView& entity) const;
         /// @brief 删除实体；实体不存在或拥有直接子级时返回 false。
         bool destroyEntity(EntityId id);
         /// @brief 清除实体和模型持有，保留相机、光照、显示设置、阴影、环境路径与渲染开关。
@@ -189,6 +193,7 @@ namespace Incubator::Scene
         };
         EntityId createFromValues(EntitySnapshot entity);
         glm::mat4 composeWorld(const Transform& local, EntityId parent) const;
+        glm::dquat composeWorldRotation(const Transform& local, EntityId parent) const;
         const uint64_t snapshotOwner_;
         EntityStorage storage_;
         Camera camera_;

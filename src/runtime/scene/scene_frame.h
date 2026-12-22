@@ -36,6 +36,10 @@ namespace Incubator::Scene
         Render::FrameInput input() const&& = delete;
     };
 
+    /// @brief 从场景全局光照参数与实体光源组件构建一份自有的 Render::Lighting。
+    /// @note 按 Scene 公开顺序提取，独立于模型、视锥及绘制次数；帧内 enabled 为实体 visible 与组件 enabled 的逻辑与。
+    Render::Lighting extractSceneLighting(const Scene& scene);
+
     /// @brief 从场景提取用于一次渲染提交的帧数据。
     /// @param scene 待提取的场景。
     /// @param extent 实际渲染尺寸。

@@ -96,22 +96,6 @@ namespace Incubator::Editor
             return std::nullopt;
         }
 
-        glm::dquat computeParentWorldRotation(const Scene::Scene& scene, Scene::EntityId parentId) noexcept
-        {
-            glm::dquat rotation(1.0, 0.0, 0.0, 0.0);
-            Scene::EntityId cursor = parentId;
-            const size_t limit = scene.entityCount();
-            for (size_t step = 0; cursor.valid() && step < limit; ++step)
-            {
-                const auto node = scene.lookup(cursor);
-                if (!node)
-                    break;
-                rotation = glm::normalize(glm::dquat(node->transform.rotation()) * rotation);
-                cursor = node->parent;
-            }
-            return glm::normalize(rotation);
-        }
-
         struct ViewportRay
         {
             glm::dvec3 origin{0.0};
@@ -293,15 +277,14 @@ namespace Incubator::Editor
             if (!isFiniteVec3(glm::vec3(position)))
                 return std::nullopt;
             return GizmoDragTarget{id, entity->transform, position, glm::inverse(*parent),
-                                   computeParentWorldRotation(scene, entity->parent)};
+                                   scene.worldRotation(entity->parent).value_or(glm::dquat(1.0, 0.0, 0.0, 0.0))};
         }
 
         glm::dquat groupOrientation(const Scene::Scene& scene, Scene::EntityId primary, GizmoSpace space)
         {
             const auto entity = scene.lookup(primary);
             if (space == GizmoSpace::Local && entity)
-                return glm::normalize(computeParentWorldRotation(scene, entity->parent) *
-                                      glm::dquat(entity->transform.rotation()));
+                return scene.worldRotation(*entity);
             return glm::dquat(1, 0, 0, 0);
         }
     }  // namespace

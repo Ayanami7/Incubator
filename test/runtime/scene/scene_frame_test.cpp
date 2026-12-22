@@ -590,4 +590,132 @@ namespace
         EXPECT_FALSE(disabledFrame->shadow.has_value());
         EXPECT_FALSE(disabledFrame->iblEnabled);
     }
+
+    TEST(SceneFrameCpuTest, ComponentLightingFollowsHierarchyRotationMirrorAndNonUniformScale)
+    {
+        Scene::Scene scene;
+        Render::Lighting global;
+        global.direction = {0.2f, -1.0f, -0.3f};
+        global.color = {0.9f, 0.95f, 1.0f};
+        global.intensity = 2.0f;
+        global.ambient = 0.25f;
+        scene.setLighting(global);
+
+        const glm::quat parentRot = glm::angleAxis(glm::radians(90.0f), glm::vec3(0, 1, 0));
+        const glm::quat childRot = glm::angleAxis(glm::radians(90.0f), glm::vec3(1, 0, 0));
+        const auto root = scene.createEntity({}, Scene::Transform({1, 2, 3}, parentRot, {2.0f, -3.0f, 4.0f}), true, "Root");
+        const auto lamp = scene.createEntity({}, Scene::Transform({0, 1, 2}, childRot, {-5.0f, 0.5f, 2.0f}), true, "Lamp");
+        ASSERT_TRUE(scene.setParent(lamp, root));
+
+        Scene::LightComponent spot;
+        spot.type = Render::LocalLightType::Spot;
+        spot.color = {1.0f, 0.5f, 0.25f};
+        spot.intensity = 8.0f;
+        spot.range = 15.0f;
+        spot.castShadow = true;
+        ASSERT_TRUE(scene.setLight(lamp, spot));
+
+        // 根节点 worldRotation 不重复乘自身旋转；子节点按父乘子组合。
+        const glm::dquat expectedRootRot = glm::normalize(glm::dquat(parentRot));
+        const glm::dquat expectedLampRot = glm::normalize(expectedRootRot * glm::normalize(glm::dquat(childRot)));
+        EXPECT_NEAR(std::abs(glm::dot(*scene.worldRotation(root), expectedRootRot)), 1.0, 1e-6);
+        EXPECT_NEAR(std::abs(glm::dot(*scene.worldRotation(lamp), expectedLampRot)), 1.0, 1e-6);
+        EXPECT_FALSE(scene.worldRotation({}));
+
+        const auto extracted = Scene::extractSceneLighting(scene);
+        EXPECT_EQ(extracted.direction, global.direction);
+        EXPECT_EQ(extracted.color, global.color);
+        EXPECT_EQ(extracted.intensity, global.intensity);
+        EXPECT_EQ(extracted.ambient, global.ambient);
+        ASSERT_EQ(extracted.localLights.size(), 1u);
+
+        const auto& out = extracted.localLights.front();
+        const glm::vec3 expectedPos((*scene.worldMatrix(lamp))[3]);
+        const glm::vec3 expectedDir(glm::normalize(expectedLampRot * glm::dvec3(0.0, 0.0, -1.0)));
+        EXPECT_TRUE(out.enabled);
+        EXPECT_NEAR(glm::length(out.position - expectedPos), 0.0f, 1e-5f);
+        // 镜像与非均匀缩放不翻转光轴，也不改变 range。
+        EXPECT_NEAR(glm::length(out.direction - expectedDir), 0.0f, 1e-5f);
+        EXPECT_FLOAT_EQ(out.range, 15.0f);
+        EXPECT_EQ(out.color, spot.color);
+        EXPECT_FLOAT_EQ(out.intensity, spot.intensity);
+        EXPECT_TRUE(out.castShadow);
+
+        // 修改 Scene 后已提取的光照副本不受影响。
+        ASSERT_TRUE(scene.setTransform(lamp, Scene::Transform({9, 9, 9})));
+        ASSERT_TRUE(scene.setVisible(lamp, false));
+        EXPECT_NEAR(glm::length(extracted.localLights.front().position - expectedPos), 0.0f, 1e-5f);
+        EXPECT_TRUE(extracted.localLights.front().enabled);
+
+        const auto afterHide = Scene::extractSceneLighting(scene);
+        ASSERT_EQ(afterHide.localLights.size(), 1u);
+        EXPECT_FALSE(afterHide.localLights.front().enabled);
+        EXPECT_TRUE(scene.lookup(lamp)->light->enabled);
+    }
+
+    TEST(SceneFrameCpuTest, ComponentLightingPreservesOrderVisibilityAndSpotShadowCandidates)
+    {
+        Scene::Scene scene;
+        const auto addSpot = [&](float idIntensity, bool castShadow, bool componentEnabled, bool visible) {
+            const auto id = scene.createEntity({}, Scene::Transform{}, visible, "Spot");
+            Scene::LightComponent light;
+            light.type = Render::LocalLightType::Spot;
+            light.intensity = idIntensity;
+            light.castShadow = castShadow;
+            light.enabled = componentEnabled;
+            EXPECT_TRUE(scene.setLight(id, light));
+            return id;
+        };
+        const auto addPoint = [&](float idIntensity) {
+            const auto id = scene.createEntity({}, Scene::Transform{}, true, "Point");
+            Scene::LightComponent light;
+            light.type = Render::LocalLightType::Point;
+            light.intensity = idIntensity;
+            light.castShadow = true;
+            EXPECT_TRUE(scene.setLight(id, light));
+            return id;
+        };
+
+        const auto s1 = addSpot(1.0f, true, true, true);
+        (void)addPoint(100.0f);
+        const auto filler = scene.createEntity({}, Scene::Transform{}, true, "Empty");
+        const auto s2 = addSpot(2.0f, true, true, true);
+        (void)addSpot(200.0f, true, false, true);  // 组件禁用
+        const auto s3 = addSpot(3.0f, true, true, true);
+        (void)addSpot(300.0f, false, true, true);  // 不投影
+        (void)addSpot(400.0f, true, true, false);  // 实体隐藏
+        const auto s4 = addSpot(4.0f, true, true, true);
+        const auto s5 = addSpot(5.0f, true, true, true);
+
+        const auto collectCasters = [](const Render::Lighting& lighting) {
+            std::vector<float> intensities;
+            for (const auto& light : lighting.localLights)
+                if (Render::isSpotShadowCaster(light) && intensities.size() < Render::MAX_SPOT_SHADOWS)
+                    intensities.push_back(light.intensity);
+            return intensities;
+        };
+
+        auto lighting = Scene::extractSceneLighting(scene);
+        EXPECT_EQ(lighting.localLights.size(), 9u);
+        EXPECT_EQ(collectCasters(lighting), (std::vector<float>{1.0f, 2.0f, 3.0f, 4.0f}));
+
+        // 删除无关空实体不影响顺序；删除或禁用入选者后第 5 盏顺次递补。
+        ASSERT_TRUE(scene.destroyEntity(filler));
+        lighting = Scene::extractSceneLighting(scene);
+        EXPECT_EQ(collectCasters(lighting), (std::vector<float>{1.0f, 2.0f, 3.0f, 4.0f}));
+
+        ASSERT_TRUE(scene.destroyEntity(s2));
+        lighting = Scene::extractSceneLighting(scene);
+        EXPECT_EQ(collectCasters(lighting), (std::vector<float>{1.0f, 3.0f, 4.0f, 5.0f}));
+
+        auto s1Light = *scene.lookup(s1)->light;
+        s1Light.enabled = false;
+        ASSERT_TRUE(scene.setLight(s1, s1Light));
+        lighting = Scene::extractSceneLighting(scene);
+        EXPECT_EQ(collectCasters(lighting), (std::vector<float>{3.0f, 4.0f, 5.0f}));
+        EXPECT_TRUE(scene.lookup(s1)->visible);
+        (void)s3;
+        (void)s4;
+        (void)s5;
+    }
 }  // namespace
