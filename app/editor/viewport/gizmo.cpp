@@ -530,45 +530,30 @@ namespace Incubator::Editor
                               extent, region, screenLength, space);
     }
 
-    glm::quat localLightOrientation(const Render::LocalLight& light) noexcept
-    {
-        if (light.type != Render::LocalLightType::Spot)
-            return glm::quat(1.0f, 0.0f, 0.0f, 0.0f);
-        const float len = glm::length(light.direction);
-        if (!std::isfinite(len) || len <= 1e-6f)
-            return glm::quat(1.0f, 0.0f, 0.0f, 0.0f);
-        const glm::vec3 forward = light.direction / len;
-        const glm::vec3 localForward(0.0f, 0.0f, -1.0f);
-        const float dot = glm::dot(localForward, forward);
-        if (dot > 1.0f - 1e-6f)
-            return glm::quat(1.0f, 0.0f, 0.0f, 0.0f);
-        if (dot < -1.0f + 1e-6f)
-            return glm::angleAxis(glm::pi<float>(), glm::vec3(0.0f, 1.0f, 0.0f));
-        return glm::normalize(glm::quat(1.0f + dot, glm::cross(localForward, forward)));
-    }
-
-    std::optional<size_t> pickLocalLightMarker(const Scene::Scene& scene, Render::FrameExtent extent,
-                                               const App::ViewportRegion& region, glm::vec2 cursorPosition,
-                                               float tolerance) noexcept
+    Scene::EntityId pickLocalLightMarker(const Scene::Scene& scene, Render::FrameExtent extent,
+                                         const App::ViewportRegion& region, glm::vec2 cursorPosition,
+                                         float tolerance) noexcept
     {
         if (!isValidViewport(extent, region) || !std::isfinite(cursorPosition.x) ||
             !std::isfinite(cursorPosition.y) || !std::isfinite(tolerance) || tolerance < 0.0f)
-            return std::nullopt;
+            return {};
 
         const auto matrices = scene.camera().matrices(extent);
         const glm::dmat4 viewProjection = glm::dmat4(matrices.projection) * glm::dmat4(matrices.view);
-        const auto& lights = scene.lighting().localLights;
 
-        std::optional<size_t> bestIndex;
+        Scene::EntityId bestId;
         double bestDepth = std::numeric_limits<double>::infinity();
         double bestDist = std::numeric_limits<double>::infinity();
-        for (size_t i = 0; i < lights.size(); ++i)
+        const size_t count = scene.entityCount();
+        for (size_t i = 0; i < count; ++i)
         {
-            const auto& light = lights[i];
-            if (!std::isfinite(light.position.x) || !std::isfinite(light.position.y) ||
-                !std::isfinite(light.position.z))
+            const auto entity = scene.entityAt(i);
+            if (!entity.visible || !entity.light)
                 continue;
-            const glm::dvec4 clip = viewProjection * glm::dvec4(light.position, 1.0);
+            const glm::vec3 position(scene.worldMatrix(entity)[3]);
+            if (!std::isfinite(position.x) || !std::isfinite(position.y) || !std::isfinite(position.z))
+                continue;
+            const glm::dvec4 clip = viewProjection * glm::dvec4(position, 1.0);
             if (!std::isfinite(clip.w) || clip.w <= 1e-6)
                 continue;
             const double ndcZ = clip.z / clip.w;
@@ -584,28 +569,10 @@ namespace Incubator::Editor
             {
                 bestDepth = ndcZ;
                 bestDist = dist;
-                bestIndex = i;
+                bestId = entity.id;
             }
         }
-        return bestIndex;
-    }
-
-    ProjectedGizmo projectLocalLightGizmo(const Scene::Scene& scene, size_t lightIndex, GizmoMode mode,
-                                          Render::FrameExtent extent, const App::ViewportRegion& region,
-                                          float screenLength)
-    {
-        const auto& lights = scene.lighting().localLights;
-        if (lightIndex >= lights.size())
-            return {};
-        const auto& light = lights[lightIndex];
-        // 点光源不支持旋转或缩放，统一回退到 Translate Gizmo。
-        const GizmoMode effectiveMode =
-            (light.type == Render::LocalLightType::Spot && mode == GizmoMode::Rotate) ? GizmoMode::Rotate
-                                                                                      : GizmoMode::Translate;
-        const GizmoSpace effectiveSpace = effectiveMode == GizmoMode::Rotate ? GizmoSpace::Local : GizmoSpace::World;
-        const glm::dquat rotation = glm::dquat(localLightOrientation(light));
-        return projectGizmoAt(scene.camera(), light.position, rotation, effectiveMode, extent, region, screenLength,
-                              effectiveSpace);
+        return bestId;
     }
 
     GizmoAxis pickGizmoAxis(glm::vec2 cursorPosition, const ProjectedGizmo& gizmo, float tolerance) noexcept
@@ -781,25 +748,6 @@ namespace Incubator::Editor
     {
         return beginGizmoDragImpl(entity, mode, axis, startTransform, camera, extent, region, cursorPosition,
                                   screenLength, worldOrigin, inverseParentWorld, space, parentWorldRotation, false);
-    }
-
-    GizmoDragState beginLocalLightGizmoDrag(const Scene::Scene& scene, size_t lightIndex, GizmoMode mode,
-                                            GizmoAxis axis, Render::FrameExtent extent,
-                                            const App::ViewportRegion& region, glm::vec2 cursorPosition,
-                                            float screenLength) noexcept
-    {
-        const auto& lights = scene.lighting().localLights;
-        if (lightIndex >= lights.size())
-            return {};
-        const auto& light = lights[lightIndex];
-        const GizmoMode effectiveMode =
-            (light.type == Render::LocalLightType::Spot && mode == GizmoMode::Rotate) ? GizmoMode::Rotate
-                                                                                      : GizmoMode::Translate;
-        const GizmoSpace effectiveSpace = effectiveMode == GizmoMode::Rotate ? GizmoSpace::Local : GizmoSpace::World;
-        const Scene::Transform startTransform(light.position, localLightOrientation(light));
-        return beginGizmoDragImpl(Scene::EntityId{}, effectiveMode, axis, startTransform, scene.camera(), extent,
-                                  region, cursorPosition, screenLength, light.position, glm::dmat4(1.0),
-                                  effectiveSpace, glm::dquat(1.0, 0.0, 0.0, 0.0), true);
     }
 
     GizmoDragState beginSelectionGizmoDrag(const Scene::Scene& scene, std::span<const Scene::EntityId> selection,

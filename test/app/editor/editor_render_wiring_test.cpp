@@ -108,7 +108,7 @@ namespace
                              savedShadows.depthBias = 0.002f;
                              ASSERT_TRUE(editor->controller().setShadows(app, savedShadows));
                              ASSERT_TRUE(editor->controller().save(app, "shadow-saved.json"));
-                             { std::ifstream file("shadow-saved.json"); const std::string json((std::istreambuf_iterator<char>(file)), {}); EXPECT_NE(json.find("\"minorVersion\": 5"), std::string::npos); EXPECT_NE(json.find("\"shadows\""), std::string::npos); }
+                             { std::ifstream file("shadow-saved.json"); const std::string json((std::istreambuf_iterator<char>(file)), {}); EXPECT_NE(json.find("\"minorVersion\": 6"), std::string::npos); EXPECT_NE(json.find("\"shadows\""), std::string::npos); }
                              ASSERT_TRUE(editor->controller().load(app, "assets/scenes/mixed.json"));
                              EXPECT_TRUE(app.shadowSettings().enabled && app.shadowSettings().depthBias == 0.003f);
                              ASSERT_TRUE(editor->controller().load(app, "shadow-saved.json"));
@@ -449,7 +449,7 @@ namespace
                              ASSERT_TRUE(editor.controller().save(app, "fxaa-saved.json"));
                              std::ifstream savedFile("fxaa-saved.json");
                              const std::string json((std::istreambuf_iterator<char>(savedFile)), {});
-                             EXPECT_NE(json.find("\"minorVersion\": 5"), std::string::npos);
+                             EXPECT_NE(json.find("\"minorVersion\": 6"), std::string::npos);
                              EXPECT_NE(json.find("\"fxaaEnabled\": true"), std::string::npos);
 
                              glfwSetWindowSize(handle, 960, 560);
@@ -586,10 +586,11 @@ namespace
                      editor.initialize(app, "assets/scenes/mixed.json");
                      auto lighting = app.scene().lighting();
                      lighting.intensity = 0.0f;
-                     Render::LocalLight spot;
+                     Scene::LightComponent spot;
                      spot.type = Render::LocalLightType::Spot;
                      spot.castShadow = true;
-                     lighting.localLights = {spot};
+                     const auto spotId = app.scene().createEntity({}, Scene::Transform{}, true, "Spot");
+                     ASSERT_TRUE(app.scene().setLight(spotId, spot));
                      app.scene().setLighting(lighting);
                      auto shadows = app.scene().shadows();
                      shadows.enabled = false;
@@ -840,7 +841,7 @@ namespace
                              ASSERT_TRUE(editor.controller().undo(app));
                              EXPECT_EQ(app.scene().display().toneMapping, Render::ToneMappingMode::Reinhard);
                              ASSERT_TRUE(editor.controller().undo(app));
-                             EXPECT_EQ(app.scene().lighting().localLights.size(), 1u);
+                             EXPECT_EQ(app.scene().lightCount(), 1u);
                              EXPECT_TRUE(app.wireframeEnabled());
                              EXPECT_TRUE(editor.debugOptions().showShadowBounds);
                              done = true;

@@ -80,9 +80,10 @@ namespace Incubator::Scene
             return std::nullopt;
 
         const auto camera = scene.camera().matrices(extent);
+        Render::Lighting frameLighting = extractSceneLighting(scene);
         // 先校验启用的阴影配置与方向，有效时再按投射物边界或级联视锥更新具体矩阵。
-        auto shadow = Render::makeShadowFrame(shadows, scene.lighting().direction);
-        const bool collectShadowDraws = shadow.has_value() || Render::hasActiveSpotShadow(scene.lighting());
+        auto shadow = Render::makeShadowFrame(shadows, frameLighting.direction);
+        const bool collectShadowDraws = shadow.has_value() || Render::hasActiveSpotShadow(frameLighting);
         const Frustum frustum(camera);
         const glm::dmat4 view(camera.view);
 
@@ -215,12 +216,12 @@ namespace Incubator::Scene
             const auto& perspective = scene.camera().perspective();
             if (shadows.cascadeCount > 1u)
             {
-                shadow = Render::makeCascadedShadowFrame(shadows, scene.lighting().direction, camera,
+                shadow = Render::makeCascadedShadowFrame(shadows, frameLighting.direction, camera,
                                                          perspective.nearPlane, perspective.farPlane, casterBounds);
             }
             else if (shadows.fitToBounds && casterBounds)
             {
-                shadow = Render::makeShadowFrameForBounds(shadows, scene.lighting().direction, *casterBounds);
+                shadow = Render::makeShadowFrameForBounds(shadows, frameLighting.direction, *casterBounds);
             }
         }
 
@@ -237,7 +238,7 @@ namespace Incubator::Scene
         for (auto& blend : blendDraws)
             draws.push_back(std::move(blend.item));
 
-        return SceneFrame{extent,           camera,     std::move(draws),      scene.lighting(), shadow,
+        return SceneFrame{extent,           camera,     std::move(draws),      std::move(frameLighting), shadow,
                           std::move(shadowDraws), std::move(outlineDraws), scene.display(), iblEnabled,
                           shadows.spotShadowResolution, shadows.spotShadowDepthBias, shadows.spotShadowNormalBias};
     }

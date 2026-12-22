@@ -85,7 +85,7 @@ namespace Incubator::Editor
         registerCommands(app);
         app.setDebugLineBuilder([this, &app](const Scene::SceneFrame& frame, std::vector<Render::DebugLine>& out) {
             out = buildViewportDebugLinesForSelection(app.scene(), controller_.selectedEntities(), debugOptions_,
-                                                      frame.shadow, controller_.selectedLocalLight());
+                                                      frame.shadow);
         });
         app.setSelectedEntitiesProvider([this]() -> std::span<const Scene::EntityId> {
             return debugOptions_.showSelectionOutline ? controller_.selectedEntities() : std::span<const Scene::EntityId>{};
@@ -208,7 +208,6 @@ namespace Incubator::Editor
     void EditorView::ui(Editor::EditorApp& app)
     {
         controller_.operations().pruneMissing(app.scene());
-        controller_.pruneSelectedLocalLight(app.scene());
         objects(app);
         assets(app);
         properties(app);

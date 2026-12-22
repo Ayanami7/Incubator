@@ -186,7 +186,7 @@ namespace Incubator::Editor
         std::array<uint64_t, 4> materialPreviews_{};
         Scene::EntityId lastObjectEntity_;
         Scene::EntityId lastMaterialEntity_;
-        std::optional<size_t> lastRevealedLocalLight_;
+        Scene::EntityId lastRevealedLocalLight_;
         Scene::EntityId rotationDraftEntity_;
         glm::quat rotationDraftQuat_{1.0f, 0.0f, 0.0f, 0.0f};
         glm::vec3 rotationDraftDegrees_{0.0f};

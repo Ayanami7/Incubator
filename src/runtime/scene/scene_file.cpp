@@ -220,6 +220,9 @@ namespace Incubator::Scene
             throw Error::Exception(Error::Code::CONFIG, shadowErr);
         if (!d.valid())
             throw Error::Exception(Error::Code::CONFIG, "Invalid scene lighting, clearColor or entity name");
+        if (!d.lighting.localLights.empty())
+            throw Error::Exception(Error::Code::CONFIG,
+                                   "Scene version 1.6 cannot encode legacy lighting.localLights; use entity light components");
         for (const auto& entity : d.entities)
         {
             if (!entity.model)
@@ -235,24 +238,7 @@ namespace Incubator::Scene
                                        fmt::format("Invalid scene model reference: {}", e.message()));
             }
         }
-        const bool hasMaterialOverrides =
-            std::ranges::any_of(d.entities, [](const auto& e) { return !e.materialOverrides.empty(); });
-        const Render::DisplaySettings defaultDisplay{};
-        const bool hasV13Features =
-            !d.lighting.localLights.empty() || d.display.toneMapping == Render::ToneMappingMode::AcesFilmic ||
-            d.display.skyboxEnabled != defaultDisplay.skyboxEnabled ||
-            d.display.bloomEnabled != defaultDisplay.bloomEnabled ||
-            d.display.bloomThreshold != defaultDisplay.bloomThreshold ||
-            d.display.bloomIntensity != defaultDisplay.bloomIntensity;
-        const bool hasV14Features = !d.environmentPath.empty() || d.display.ssaoEnabled ||
-                                    d.display.ssaoRadius != defaultDisplay.ssaoRadius ||
-                                    d.display.ssaoBias != defaultDisplay.ssaoBias ||
-                                    d.display.ssaoIntensity != defaultDisplay.ssaoIntensity ||
-                                    std::ranges::any_of(d.lighting.localLights, &Render::LocalLight::castShadow);
-        const bool hasV15Features =
-            d.iblEnabled || d.fxaaEnabled || !(d.shadows == defaultSceneShadows());
-        const int minorVersion =
-            hasV15Features ? 5 : (hasV14Features ? 4 : (hasV13Features ? 3 : (hasMaterialOverrides ? 2 : 1)));
+        constexpr int minorVersion = 6;
         rapidjson::StringBuffer buffer;
         Writer w(buffer);
         w.StartObject();
@@ -314,7 +300,7 @@ namespace Incubator::Scene
             w.EndObject();
             key(w, "visible");
             w.Bool(e.visible);
-            if (hasMaterialOverrides && !e.materialOverrides.empty())
+            if (!e.materialOverrides.empty())
             {
                 key(w, "materialOverrides");
                 w.StartArray();
@@ -347,6 +333,11 @@ namespace Incubator::Scene
                 }
                 w.EndArray();
             }
+            if (e.light.has_value())
+            {
+                key(w, "light");
+                writeEntityLight(w, *e.light);
+            }
             w.EndObject();
         }
         w.EndArray();
@@ -376,40 +367,6 @@ namespace Incubator::Scene
         w.Double(d.lighting.intensity);
         key(w, "ambient");
         w.Double(d.lighting.ambient);
-        if (minorVersion >= 3)
-        {
-            key(w, "localLights");
-            w.StartArray();
-            for (const auto& light : d.lighting.localLights)
-            {
-                w.StartObject();
-                key(w, "type");
-                text(w, light.type == Render::LocalLightType::Spot ? "spot" : "point");
-                key(w, "enabled");
-                w.Bool(light.enabled);
-                key(w, "position");
-                vec(w, light.position);
-                key(w, "direction");
-                vec(w, light.direction);
-                key(w, "color");
-                vec(w, light.color);
-                key(w, "intensity");
-                w.Double(light.intensity);
-                key(w, "range");
-                w.Double(light.range);
-                key(w, "innerConeAngle");
-                w.Double(light.innerConeAngle);
-                key(w, "outerConeAngle");
-                w.Double(light.outerConeAngle);
-                if (minorVersion >= 4)
-                {
-                    key(w, "castShadow");
-                    w.Bool(light.castShadow);
-                }
-                w.EndObject();
-            }
-            w.EndArray();
-        }
         w.EndObject();
         key(w, "display");
         w.StartObject();
@@ -518,8 +475,8 @@ namespace Incubator::Scene
         int minorVersion = 0;
         if (const auto minorIt = doc.FindMember("minorVersion"); minorIt != doc.MemberEnd())
         {
-            if (!minorIt->value.IsInt() || minorIt->value.GetInt() < 0 || minorIt->value.GetInt() > 5)
-                fail("minorVersion", "expected integer in [0, 5]");
+            if (!minorIt->value.IsInt() || minorIt->value.GetInt() < 0 || minorIt->value.GetInt() > 6)
+                fail("minorVersion", "expected integer in [0, 6]");
             minorVersion = minorIt->value.GetInt();
         }
         const auto& entities = member(doc, "entities", "root");
@@ -616,6 +573,11 @@ namespace Incubator::Scene
                     std::ranges::sort(item.materialOverrides, {}, &MaterialOverride::materialSlot);
                 }
             }
+            if (minorVersion >= 6)
+            {
+                if (const auto lightIt = e.FindMember("light"); lightIt != e.MemberEnd())
+                    item.light = readEntityLight(lightIt->value, p + ".light");
+            }
             result.entities.push_back(std::move(item));
         }
         if (const auto hierarchyError = findInvalidParentHierarchy(result.entities))
@@ -634,7 +596,12 @@ namespace Incubator::Scene
                            vec3(member(l, "color", "lighting"), "lighting.color"),
                            number(member(l, "intensity", "lighting"), "lighting.intensity"),
                            number(member(l, "ambient", "lighting"), "lighting.ambient")};
-        if (minorVersion >= 3)
+        if (minorVersion >= 6)
+        {
+            if (l.FindMember("localLights") != l.MemberEnd())
+                fail("lighting.localLights", "localLights is not supported in scene version 1.6");
+        }
+        else if (minorVersion >= 3)
         {
             if (const auto lightsIt = l.FindMember("localLights"); lightsIt != l.MemberEnd())
             {
@@ -668,6 +635,8 @@ namespace Incubator::Scene
                 }
             }
         }
+        if (!result.lighting.localLights.empty())
+            Detail::convertLegacyLocalLightsToEntities(result);
         if (!result.lighting.valid())
             fail("lighting", "invalid value");
         const auto& disp = member(doc, "display", "root");

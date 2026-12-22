@@ -1,4 +1,6 @@
 #include "app/editor/ui/editor_view.h"
+#include "runtime/scene/detail/scene_file_lights.h"
+#include "runtime/scene/scene_frame.h"
 
 #include <imgui.h>
 #include <imgui_internal.h>
@@ -45,8 +47,6 @@ namespace Incubator::Editor
     {
         controller_.syncPanelTransactionState();
         auto visiblePage = InspectorPage::None;
-        const bool keepLightDragTransaction =
-            controller_.lightGizmoDragging() && controller_.activePanelTransaction() == PanelTransactionKind::Lighting;
         if (propertiesOpen_)
         {
             if (ImGui::Begin("Properties", &propertiesOpen_) && propertiesOpen_ && ImGui::BeginTabBar("##inspector-tabs"))
@@ -55,8 +55,7 @@ namespace Incubator::Editor
                     visiblePage = page;
                     if (inspectorPage_ != page)
                     {
-                        if (!keepLightDragTransaction)
-                            controller_.commitPanelTransactions(app);
+                        controller_.commitPanelTransactions(app);
                         ImGui::SetScrollY(0.0f);
                     }
                     inspectorPage_ = page;
@@ -79,7 +78,7 @@ namespace Incubator::Editor
             ImGui::End();
         }
 
-        if (visiblePage == InspectorPage::None && !keepLightDragTransaction)
+        if (visiblePage == InspectorPage::None)
             controller_.commitPanelTransactions(app);
         if (visiblePage != InspectorPage::Object)
         {
@@ -392,10 +391,14 @@ namespace Incubator::Editor
                 controller_.setShadows(app, shadows);
         }
 
-        const auto selectedLight = controller_.selectedLocalLight();
+        const auto selectedEntity = controller_.selected();
+        const bool selectedHasLight =
+            selectedEntity.valid() && app.scene().lookup(selectedEntity).has_value() &&
+            app.scene().lookup(selectedEntity)->light.has_value();
+        const Scene::EntityId selectedLight = selectedHasLight ? selectedEntity : Scene::EntityId{};
         if (selectedLight != lastRevealedLocalLight_)
         {
-            if (selectedLight.has_value())
+            if (selectedLight.valid())
                 ImGui::SetNextItemOpen(true);
             lastRevealedLocalLight_ = selectedLight;
         }
@@ -409,53 +412,79 @@ namespace Incubator::Editor
             bool localChanged = dirPadState.changed;
             bool localActive = dirPadState.active && windowFocused;
             bool discreteLightEdit = false;
-            std::optional<size_t> removeLightIdx;
-            std::optional<size_t> selectLightIdx;
+            Scene::EntityId removeLightId;
+            Scene::EntityId selectLightId;
+            struct PendingLightEdit
+            {
+                Scene::EntityId id;
+                Scene::LightComponent light;
+                std::optional<Scene::Transform> transform;
+            };
+            std::vector<PendingLightEdit> pendingLightEdits;
+            std::vector<PendingLightEdit> discreteLightEdits;
+
+            std::vector<Scene::EntityId> lightEntities;
+            for (size_t i = 0; i < app.scene().entityCount(); ++i)
+            {
+                const auto e = app.scene().entityAt(i);
+                if (e.light.has_value())
+                    lightEntities.push_back(e.id);
+            }
 
             ImGui::Spacing();
-            ImGui::Text("Local Lights (%zu / %zu)", lighting.localLights.size(), Render::MAX_LOCAL_LIGHTS);
-            const bool canAddLight = lighting.localLights.size() < Render::MAX_LOCAL_LIGHTS;
+            ImGui::Text("Local Lights (%zu / %zu)", lightEntities.size(), Render::MAX_LOCAL_LIGHTS);
+            const bool canAddLight = app.scene().canAddLights(1);
             ImGui::BeginDisabled(!canAddLight);
             if (ImGui::Button("Add Point##local-light-add-point", {halfWidth, 0.0f}))
-            {
-                if (controller_.addLocalLight(app, Render::LocalLightType::Point))
-                    lighting = app.scene().lighting();
-            }
+                controller_.addLocalLight(app, Render::LocalLightType::Point);
             ImGui::SameLine();
             if (ImGui::Button("Add Spot##local-light-add-spot", {halfWidth, 0.0f}))
-            {
-                if (controller_.addLocalLight(app, Render::LocalLightType::Spot))
-                    lighting = app.scene().lighting();
-            }
+                controller_.addLocalLight(app, Render::LocalLightType::Spot);
             ImGui::EndDisabled();
 
-            for (size_t i = 0; i < lighting.localLights.size(); ++i)
+            bool hasSpotLight = false;
+            for (size_t i = 0; i < lightEntities.size(); ++i)
             {
-                auto& light = lighting.localLights[i];
-                const bool isSelectedLight = selectedLight == i;
-                ImGui::PushID(static_cast<int>(i));
+                const auto entityOpt = app.scene().lookup(lightEntities[i]);
+                if (!entityOpt || !entityOpt->light)
+                    continue;
+                const auto entityId = entityOpt->id;
+                auto light = *entityOpt->light;
+                auto transform = entityOpt->transform;
+                bool entityLightChanged = false;
+                bool entityTransformChanged = false;
+                bool entityDiscreteChanged = false;
+                if (light.type == Render::LocalLightType::Spot)
+                    hasSpotLight = true;
+                const bool isSelectedLight = selectedLight == entityId;
+                ImGui::PushID(static_cast<int>(entityId.value()));
                 ImGui::BeginGroup();
                 const char* headerLabel = light.type == Render::LocalLightType::Spot ? "Spot" : "Point";
                 if (ImGui::Checkbox("##local-enabled", &light.enabled))
-                    discreteLightEdit = true;
+                    entityDiscreteChanged = true;
                 ImGui::SameLine();
                 EditorWidgets::badgePill(fmt::format("{} #{}", headerLabel, i + 1u).c_str(),
                                          isSelectedLight ? EditorTheme::warningColor() : EditorTheme::infoColor());
                 ImGui::SameLine();
                 if (ImGui::SmallButton(isSelectedLight ? "Selected##local-select" : "Select##local-select"))
-                    selectLightIdx = i;
+                    selectLightId = entityId;
                 ImGui::SameLine();
                 if (ImGui::SmallButton("Remove##local-remove"))
-                    removeLightIdx = i;
+                    removeLightId = entityId;
 
+                glm::vec3 pos = transform.position();
                 ImGui::TextUnformatted("Position");
-                localChanged |= EditorWidgets::vec3Control("##local-pos", light.position,
-                                                           {.step = 0.05f, .format = "%.2f", .min = -25.0f, .max = 25.0f});
+                if (EditorWidgets::vec3Control("##local-pos", pos,
+                                               {.step = 0.05f, .format = "%.2f", .min = -25.0f, .max = 25.0f}))
+                {
+                    transform.setPosition(pos);
+                    entityTransformChanged = true;
+                }
                 localActive |= ImGui::IsItemActive() && windowFocused;
 
                 rows.label("Color");
-                localChanged |= ImGui::ColorEdit3("##local-color", &light.color.x,
-                                                  ImGuiColorEditFlags_Float | ImGuiColorEditFlags_NoInputs);
+                entityLightChanged |= ImGui::ColorEdit3("##local-color", &light.color.x,
+                                                        ImGuiColorEditFlags_Float | ImGuiColorEditFlags_NoInputs);
                 ImGui::PushID("##local-color");
                 const bool localPickerOpen = ImGui::IsPopupOpen("picker");
                 ImGui::PopID();
@@ -463,44 +492,59 @@ namespace Incubator::Editor
 
                 rows.label("Intensity");
                 ImGui::SetNextItemWidth(rows.controlWidth);
-                localChanged |=
+                entityLightChanged |=
                     ImGui::SliderFloat("##local-intensity", &light.intensity, 0.0f, 50.0f, "%.2f",
                                        ImGuiSliderFlags_AlwaysClamp);
                 localActive |= ImGui::IsItemActive() && windowFocused;
 
                 rows.label("Range");
                 ImGui::SetNextItemWidth(rows.controlWidth);
-                localChanged |= ImGui::SliderFloat("##local-range", &light.range, 0.5f, 50.0f, "%.2f",
-                                                   ImGuiSliderFlags_AlwaysClamp);
+                entityLightChanged |= ImGui::SliderFloat("##local-range", &light.range, 0.5f, 50.0f, "%.2f",
+                                                         ImGuiSliderFlags_AlwaysClamp);
                 localActive |= ImGui::IsItemActive() && windowFocused;
 
                 if (light.type == Render::LocalLightType::Spot)
                 {
                     rows.label("Cast shadow");
                     if (ImGui::Checkbox("##local-cast-shadow", &light.castShadow))
-                        discreteLightEdit = true;
+                        entityDiscreteChanged = true;
+                    glm::vec3 dir = transform.rotation() * glm::vec3(0.0f, 0.0f, -1.0f);
                     ImGui::TextUnformatted("Direction");
-                    if (EditorWidgets::vec3Control("##local-dir", light.direction,
+                    if (EditorWidgets::vec3Control("##local-dir", dir,
                                                    {.step = 0.01f, .format = "%.2f", .resetValue = {0.0f, -1.0f, 0.0f},
                                                     .min = -1.0f, .max = 1.0f}))
                     {
-                        if (light.direction.x == 0.0f && light.direction.y == 0.0f && light.direction.z == 0.0f)
-                            light.direction = {0.0f, -1.0f, 0.0f};
-                        localChanged = true;
+                        if (dir.x == 0.0f && dir.y == 0.0f && dir.z == 0.0f)
+                            dir = {0.0f, -1.0f, 0.0f};
+                        transform.setRotation(Scene::Detail::rotationFromNegativeZ(dir));
+                        entityTransformChanged = true;
                     }
                     localActive |= ImGui::IsItemActive() && windowFocused;
 
                     rows.label("Inner angle");
                     ImGui::SetNextItemWidth(rows.controlWidth);
-                    localChanged |= ImGui::SliderFloat("##local-inner", &light.innerConeAngle, 0.0f,
-                                                       light.outerConeAngle, "%.2f rad", ImGuiSliderFlags_AlwaysClamp);
+                    entityLightChanged |= ImGui::SliderFloat("##local-inner", &light.innerConeAngle, 0.0f,
+                                                             light.outerConeAngle, "%.2f rad",
+                                                             ImGuiSliderFlags_AlwaysClamp);
                     localActive |= ImGui::IsItemActive() && windowFocused;
 
                     rows.label("Outer angle");
                     ImGui::SetNextItemWidth(rows.controlWidth);
-                    localChanged |= ImGui::SliderFloat("##local-outer", &light.outerConeAngle, light.innerConeAngle,
-                                                       1.50f, "%.2f rad", ImGuiSliderFlags_AlwaysClamp);
+                    entityLightChanged |= ImGui::SliderFloat("##local-outer", &light.outerConeAngle,
+                                                             light.innerConeAngle, 1.50f, "%.2f rad",
+                                                             ImGuiSliderFlags_AlwaysClamp);
                     localActive |= ImGui::IsItemActive() && windowFocused;
+                }
+                if (entityLightChanged || entityTransformChanged)
+                {
+                    localChanged = true;
+                    pendingLightEdits.push_back(
+                        {entityId, light, entityTransformChanged ? std::optional(transform) : std::nullopt});
+                }
+                if (entityDiscreteChanged)
+                {
+                    discreteLightEdit = true;
+                    discreteLightEdits.push_back({entityId, light, std::nullopt});
                 }
                 ImGui::EndGroup();
                 if (isSelectedLight)
@@ -513,27 +557,36 @@ namespace Incubator::Editor
                 }
                 ImGui::PopID();
             }
-            if (std::ranges::count_if(lighting.localLights, Render::isSpotShadowCaster) > Render::MAX_SPOT_SHADOWS)
+            const auto extractedLighting = Scene::extractSceneLighting(app.scene());
+            if (std::ranges::count_if(extractedLighting.localLights, Render::isSpotShadowCaster) >
+                Render::MAX_SPOT_SHADOWS)
                 ImGui::TextWrapped("Only the first %u eligible spot lights cast shadows.", Render::MAX_SPOT_SHADOWS);
 
             const bool anyLightingActive = (lightingState.active && windowFocused) || localActive;
             if (anyLightingActive && controller_.activePanelTransaction() != PanelTransactionKind::Lighting)
                 controller_.beginPanelTransaction(app, PanelTransactionKind::Lighting);
-            if (lightingState.changed || localChanged)
+            if (lightingState.changed || dirPadState.changed)
                 operations.setLighting(app.scene(), app.clearColor(), lighting);
-            if (!anyLightingActive && !controller_.lightGizmoDragging() &&
-                controller_.activePanelTransaction() == PanelTransactionKind::Lighting)
+            for (const auto& edit : pendingLightEdits)
+            {
+                if (edit.transform)
+                    app.scene().setTransform(edit.id, *edit.transform);
+                operations.setEntityLight(app.scene(), app.clearColor(), edit.id, edit.light);
+            }
+            if (!anyLightingActive && controller_.activePanelTransaction() == PanelTransactionKind::Lighting)
                 controller_.commitPanelTransactions(app);
             if (discreteLightEdit)
-                controller_.setLighting(app, lighting);
-            if (selectLightIdx.has_value())
-                controller_.selectLocalLight(app, *selectLightIdx);
-            if (removeLightIdx.has_value())
-                controller_.removeLocalLight(app, *removeLightIdx);
+            {
+                for (const auto& edit : discreteLightEdits)
+                    operations.setEntityLight(app.scene(), app.clearColor(), edit.id, edit.light);
+            }
+            if (selectLightId.valid())
+                controller_.select(app, selectLightId);
+            if (removeLightId.valid())
+                controller_.removeLightEntity(app, removeLightId);
+            (void)localChanged;
 
-            if (std::ranges::any_of(lighting.localLights, [](const auto& light) {
-                    return light.type == Render::LocalLightType::Spot;
-                }))
+            if (hasSpotLight)
             {
                 auto spotShadows = app.scene().shadows();
                 rows.label("Spot shadow size");
@@ -681,8 +734,7 @@ namespace Incubator::Editor
 
         if (controller_.activePanelTransaction() == PanelTransactionKind::Shadows && !shadowsOpen)
             controller_.commitPanelTransactions(app);
-        if (controller_.activePanelTransaction() == PanelTransactionKind::Lighting && !lightingOpen &&
-            !controller_.lightGizmoDragging())
+        if (controller_.activePanelTransaction() == PanelTransactionKind::Lighting && !lightingOpen)
             controller_.commitPanelTransactions(app);
         if (controller_.activePanelTransaction() == PanelTransactionKind::Display && !displayOpen)
             controller_.commitPanelTransactions(app);

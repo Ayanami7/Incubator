@@ -860,9 +860,10 @@ namespace
         Scene::Scene scene;
         std::array<float, 4> clearColor{0.1f, 0.1f, 0.1f, 1.0f};
         Editor::EditorController controller;
-        auto lighting = scene.lighting();
-        lighting.localLights.emplace_back().type = Render::LocalLightType::Spot;
-        scene.setLighting(lighting);
+        const auto spotEntity = scene.createEntity({}, Scene::Transform{}, true, "Spot");
+        Scene::LightComponent spotLight;
+        spotLight.type = Render::LocalLightType::Spot;
+        ASSERT_TRUE(scene.setLight(spotEntity, spotLight));
         auto io = FileIO::createPlatformFileIO();
         const auto saved = "cpu-scene14-history.json";
         ASSERT_TRUE(controller.operations().save(*io, scene, clearColor, saved));
@@ -875,10 +876,10 @@ namespace
         display.ssaoBias = 0.05f;
         display.ssaoIntensity = 2.0f;
         ASSERT_TRUE(controller.setDisplay(scene, clearColor, display));
-        lighting.localLights[0].castShadow = true;
-        ASSERT_TRUE(controller.setLighting(scene, clearColor, lighting));
+        spotLight.castShadow = true;
+        ASSERT_TRUE(controller.operations().setEntityLight(scene, clearColor, spotEntity, spotLight));
         ASSERT_TRUE(controller.undo(scene, clearColor));
-        EXPECT_FALSE(scene.lighting().localLights[0].castShadow);
+        EXPECT_FALSE(scene.lookup(spotEntity)->light->castShadow);
         ASSERT_TRUE(controller.undo(scene, clearColor));
         EXPECT_EQ(scene.display(), Render::DisplaySettings{});
         ASSERT_TRUE(controller.undo(scene, clearColor));
@@ -888,7 +889,7 @@ namespace
         ASSERT_TRUE(controller.redo(scene, clearColor));
         ASSERT_TRUE(controller.redo(scene, clearColor));
         EXPECT_TRUE(controller.isDirty());
-        EXPECT_EQ(scene.lighting(), lighting);
+        EXPECT_EQ(scene.lookup(spotEntity)->light, spotLight);
         EXPECT_EQ(scene.display(), display);
         EXPECT_EQ(scene.environmentPath(), "sky/studio.hdr");
         std::filesystem::remove(saved);
@@ -906,45 +907,48 @@ namespace
         EXPECT_FALSE(controller.isDirty());
 
         ASSERT_TRUE(controller.addLocalLight(scene, clearColor, Render::LocalLightType::Point));
+        const auto pointId = controller.selected();
         ASSERT_TRUE(controller.addLocalLight(scene, clearColor, Render::LocalLightType::Spot));
-        EXPECT_EQ(scene.lighting().localLights.size(), 2u);
-        EXPECT_EQ(scene.lighting().localLights[0].type, Render::LocalLightType::Point);
-        EXPECT_EQ(scene.lighting().localLights[1].type, Render::LocalLightType::Spot);
+        const auto spotId = controller.selected();
+        EXPECT_EQ(scene.lightCount(), 2u);
+        EXPECT_EQ(scene.lookup(pointId)->light->type, Render::LocalLightType::Point);
+        EXPECT_EQ(scene.lookup(spotId)->light->type, Render::LocalLightType::Spot);
         EXPECT_TRUE(controller.isDirty());
 
         // 连续面板滑块事务编辑折叠为 1 步撤销。
         ASSERT_TRUE(controller.beginPanelTransaction(scene, clearColor, Editor::PanelTransactionKind::Lighting));
-        auto edited = scene.lighting();
-        edited.localLights[0].intensity = 14.0f;
-        ASSERT_TRUE(controller.operations().setLighting(scene, clearColor, edited));
-        edited.localLights[0].intensity = 22.0f;
-        ASSERT_TRUE(controller.operations().setLighting(scene, clearColor, edited));
+        auto edited = *scene.lookup(pointId)->light;
+        edited.intensity = 14.0f;
+        ASSERT_TRUE(controller.operations().setEntityLight(scene, clearColor, pointId, edited));
+        edited.intensity = 22.0f;
+        ASSERT_TRUE(controller.operations().setEntityLight(scene, clearColor, pointId, edited));
         controller.commitPanelTransactions(scene, clearColor);
-        EXPECT_FLOAT_EQ(scene.lighting().localLights[0].intensity, 22.0f);
+        EXPECT_FLOAT_EQ(scene.lookup(pointId)->light->intensity, 22.0f);
 
-        ASSERT_TRUE(controller.removeLocalLight(scene, clearColor, 0u));
-        EXPECT_EQ(scene.lighting().localLights.size(), 1u);
-        EXPECT_EQ(scene.lighting().localLights[0].type, Render::LocalLightType::Spot);
+        ASSERT_TRUE(controller.removeLightEntity(scene, clearColor, pointId));
+        EXPECT_EQ(scene.lightCount(), 1u);
+        EXPECT_FALSE(scene.lookup(pointId)->light);
+        EXPECT_EQ(scene.lookup(spotId)->light->type, Render::LocalLightType::Spot);
 
         ASSERT_TRUE(controller.undo(scene, clearColor));
-        EXPECT_EQ(scene.lighting().localLights.size(), 2u);
-        EXPECT_FLOAT_EQ(scene.lighting().localLights[0].intensity, 22.0f);
+        EXPECT_EQ(scene.lightCount(), 2u);
+        EXPECT_FLOAT_EQ(scene.lookup(pointId)->light->intensity, 22.0f);
         ASSERT_TRUE(controller.undo(scene, clearColor));
-        EXPECT_FLOAT_EQ(scene.lighting().localLights[0].intensity, 5.0f);
+        EXPECT_FLOAT_EQ(scene.lookup(pointId)->light->intensity, 5.0f);
         ASSERT_TRUE(controller.undo(scene, clearColor));
-        EXPECT_EQ(scene.lighting().localLights.size(), 1u);
+        EXPECT_EQ(scene.lightCount(), 1u);
         ASSERT_TRUE(controller.undo(scene, clearColor));
-        EXPECT_TRUE(scene.lighting().localLights.empty());
+        EXPECT_EQ(scene.lightCount(), 0u);
         EXPECT_FALSE(controller.isDirty());
 
         ASSERT_TRUE(controller.redo(scene, clearColor));
-        EXPECT_EQ(scene.lighting().localLights.size(), 1u);
+        EXPECT_EQ(scene.lightCount(), 1u);
         EXPECT_TRUE(controller.isDirty());
 
         // 达到 MAX_LOCAL_LIGHTS = 16 上限后继续添加返回 false。
         for (size_t i = 1; i < Render::MAX_LOCAL_LIGHTS; ++i)
             ASSERT_TRUE(controller.addLocalLight(scene, clearColor, Render::LocalLightType::Point));
-        EXPECT_EQ(scene.lighting().localLights.size(), Render::MAX_LOCAL_LIGHTS);
+        EXPECT_EQ(scene.lightCount(), Render::MAX_LOCAL_LIGHTS);
         EXPECT_FALSE(controller.addLocalLight(scene, clearColor, Render::LocalLightType::Point));
         std::filesystem::remove(savedPath);
 

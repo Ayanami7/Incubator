@@ -585,7 +585,10 @@ namespace Incubator::Scene
             throw Error::Exception(Error::Code::CONFIG,
                                    "Scene lighting requires a finite nonzero direction, RGB and "
                                    "ambient in [0, 1], and nonnegative finite intensity");
-        lighting_ = lighting;
+        if (!lighting.localLights.empty())
+            throw Error::Exception(Error::Code::CONFIG,
+                                   "Scene global lighting cannot contain local lights; attach LightComponent to entities");
+        lighting_ = std::move(lighting);
     }
 
     const Render::DisplaySettings& Scene::display() const

@@ -1049,16 +1049,16 @@ f 1 4 5 6
             auto io = FileIO::createPlatformFileIO();
             Scene::Scene initial;
             initial.setCamera(Scene::Camera({0.0f, 0.0f, 8.0f}));
-            Render::Lighting lighting;
-            Render::LocalLight point;
-            point.type = Render::LocalLightType::Point;
-            point.position = {-6.0f, 0.0f, 0.0f};
-            Render::LocalLight spot;
-            spot.type = Render::LocalLightType::Spot;
-            spot.position = {6.0f, 0.0f, 0.0f};
-            spot.direction = {0.0f, -1.0f, 0.0f};
-            lighting.localLights = {point, spot};
-            initial.setLighting(lighting);
+            const auto pointId = initial.createEntity({}, Scene::Transform({-6.0f, 0.0f, 0.0f}), true, "Point");
+            const auto spotId = initial.createEntity(
+                {}, Scene::Transform({6.0f, 0.0f, 0.0f}, glm::angleAxis(-glm::half_pi<float>(), glm::vec3(1, 0, 0))),
+                true, "Spot");
+            Scene::LightComponent pointLight;
+            pointLight.type = Render::LocalLightType::Point;
+            Scene::LightComponent spotLight;
+            spotLight.type = Render::LocalLightType::Spot;
+            ASSERT_TRUE(initial.setLight(pointId, pointLight));
+            ASSERT_TRUE(initial.setLight(spotId, spotLight));
             const std::array<float, 4> clearColor{0.1f, 0.1f, 0.1f, 1.0f};
             Scene::writeScene(*io, Utils::Utf8::toUtf8String(projectRoot / "scenes/main.json"),
                               Scene::captureScene(initial, clearColor));
@@ -1102,8 +1102,11 @@ f 1 4 5 6
                                          static_cast<float>((clip.y / clip.w + 1.0) * 0.5 * region.size.y)};
                              };
 
-                             // 1. 视口点击点光源图标选中。
-                             const glm::vec3 startPointPos = app.scene().lighting().localLights[0].position;
+                             const auto pointEntityId = app.scene().entityAt(0).id;
+                             const auto spotEntityId = app.scene().entityAt(1).id;
+
+                             // 1. 视口点击点光源图标选中对应 EntityId。
+                             const glm::vec3 startPointPos = app.scene().lookup(pointEntityId)->transform.position();
                              const glm::vec2 pointLocal = projectLocal(startPointPos);
                              App::UiInput down{};
                              down.position = {pointLocal.x, pointLocal.y};
@@ -1116,13 +1119,13 @@ f 1 4 5 6
                              up.select.pressed = false;
                              up.select.released = true;
                              editor.controller().input(app, extent, up);
-                             ASSERT_EQ(editor.controller().selectedLocalLight(), 0u);
-                             EXPECT_FALSE(editor.controller().selected().valid());
+                             ASSERT_EQ(editor.controller().selected(), pointEntityId);
 
-                             // 2. 沿 X 轴拖拽点光源，松键后折叠为单步 Undo/Redo。
+                             // 2. 沿 X 轴拖拽点光源实体，松键后折叠为单步 Undo/Redo。
                              editor.controller().setGizmoMode(Editor::GizmoMode::Translate);
-                             const auto pointGizmo = Editor::projectLocalLightGizmo(
-                                 app.scene(), 0u, Editor::GizmoMode::Translate, extent, region, 90.0f * scale);
+                             const auto pointGizmo = Editor::projectGizmo(
+                                 app.scene(), pointEntityId, Editor::GizmoMode::Translate, extent, region,
+                                 90.0f * scale, Editor::GizmoSpace::World);
                              ASSERT_TRUE(pointGizmo.visible);
                              glm::vec2 xStart{};
                              glm::vec2 xTip{};
@@ -1143,7 +1146,7 @@ f 1 4 5 6
                              gDown.select.down = true;
                              gDown.select.pressed = true;
                              editor.controller().input(app, extent, gDown);
-                             ASSERT_TRUE(editor.controller().lightGizmoDragging());
+                             ASSERT_TRUE(editor.controller().gizmoDragging());
 
                              App::UiInput gMove = gDown;
                              gMove.select.pressed = false;
@@ -1154,21 +1157,27 @@ f 1 4 5 6
                              gUp.select.down = false;
                              gUp.select.released = true;
                              editor.controller().input(app, extent, gUp);
-                             EXPECT_FALSE(editor.controller().lightGizmoDragging());
+                             EXPECT_FALSE(editor.controller().gizmoDragging());
 
-                             const glm::vec3 movedPos = app.scene().lighting().localLights[0].position;
+                             const glm::vec3 movedPos = app.scene().lookup(pointEntityId)->transform.position();
                              EXPECT_GT(movedPos.x, startPointPos.x + 0.1f);
                              EXPECT_NEAR(movedPos.y, startPointPos.y, 1e-3f);
                              EXPECT_NEAR(movedPos.z, startPointPos.z, 1e-3f);
 
                              ASSERT_TRUE(editor.controller().undo(app));
-                             EXPECT_NEAR(app.scene().lighting().localLights[0].position.x, startPointPos.x, 1e-4f);
+                             EXPECT_NEAR(app.scene().lookup(pointEntityId)->transform.position().x, startPointPos.x,
+                                         1e-4f);
                              ASSERT_TRUE(editor.controller().redo(app));
-                             EXPECT_NEAR(app.scene().lighting().localLights[0].position.x, movedPos.x, 1e-4f);
+                             EXPECT_NEAR(app.scene().lookup(pointEntityId)->transform.position().x, movedPos.x, 1e-4f);
 
-                             // 3. 选中聚光灯并切换 Rotate，拖拽后方向归一化并支持单步 Undo/Redo。
-                             const glm::vec3 startSpotDir = app.scene().lighting().localLights[1].direction;
-                             const glm::vec2 spotLocal = projectLocal(app.scene().lighting().localLights[1].position);
+                             // 3. 选中聚光灯并切换 Rotate，拖拽后方向随实体旋转改变并支持单步 Undo/Redo。
+                             const auto lightDir = [&](Scene::EntityId id) {
+                                 return glm::vec3(glm::normalize(
+                                     app.scene().worldRotation(id).value() * glm::dvec3(0.0, 0.0, -1.0)));
+                             };
+                             const glm::vec3 startSpotDir = lightDir(spotEntityId);
+                             const glm::vec2 spotLocal =
+                                 projectLocal(app.scene().lookup(spotEntityId)->transform.position());
                              App::UiInput sDown{};
                              sDown.position = {spotLocal.x, spotLocal.y};
                              sDown.select.down = true;
@@ -1179,11 +1188,12 @@ f 1 4 5 6
                              sUp.select.pressed = false;
                              sUp.select.released = true;
                              editor.controller().input(app, extent, sUp);
-                             ASSERT_EQ(editor.controller().selectedLocalLight(), 1u);
+                             ASSERT_EQ(editor.controller().selected(), spotEntityId);
 
                              editor.controller().setGizmoMode(Editor::GizmoMode::Rotate);
-                             const auto spotGizmo = Editor::projectLocalLightGizmo(
-                                 app.scene(), 1u, Editor::GizmoMode::Rotate, extent, region, 90.0f * scale);
+                             const auto spotGizmo = Editor::projectGizmo(
+                                 app.scene(), spotEntityId, Editor::GizmoMode::Rotate, extent, region,
+                                 90.0f * scale, Editor::GizmoSpace::Local);
                              ASSERT_TRUE(spotGizmo.visible);
                              const glm::vec2 rStart =
                                  spotGizmo.screenOrigin + glm::vec2(25.0f * scale, -10.0f * scale);
@@ -1194,7 +1204,7 @@ f 1 4 5 6
                              rgDown.select.down = true;
                              rgDown.select.pressed = true;
                              editor.controller().input(app, extent, rgDown);
-                             ASSERT_TRUE(editor.controller().lightGizmoDragging());
+                             ASSERT_TRUE(editor.controller().gizmoDragging());
 
                              App::UiInput rgMove = rgDown;
                              rgMove.select.pressed = false;
@@ -1206,48 +1216,25 @@ f 1 4 5 6
                              rgUp.select.released = true;
                              editor.controller().input(app, extent, rgUp);
 
-                             const glm::vec3 movedDir = app.scene().lighting().localLights[1].direction;
+                             const glm::vec3 movedDir = lightDir(spotEntityId);
                              EXPECT_NEAR(glm::length(movedDir), 1.0f, 1e-4f);
                              EXPECT_GT(glm::distance(movedDir, startSpotDir), 0.1f);
 
                              ASSERT_TRUE(editor.controller().undo(app));
-                             EXPECT_NEAR(glm::distance(app.scene().lighting().localLights[1].direction, startSpotDir),
-                                         0.0f, 1e-4f);
+                             EXPECT_NEAR(glm::distance(lightDir(spotEntityId), startSpotDir), 0.0f, 1e-4f);
                              ASSERT_TRUE(editor.controller().redo(app));
-                             EXPECT_NEAR(glm::distance(app.scene().lighting().localLights[1].direction, movedDir), 0.0f,
-                                         1e-4f);
+                             EXPECT_NEAR(glm::distance(lightDir(spotEntityId), movedDir), 0.0f, 1e-4f);
 
                              // 4. 拖拽期间失焦（cancelInteraction）自动回滚至起点。
-                             EXPECT_FALSE(editor.controller().selectedLocalLight());
-                             editor.controller().selectLocalLight(app, 1u);
-                             const glm::vec3 beforeCancelDir = app.scene().lighting().localLights[1].direction;
+                             editor.controller().select(app, spotEntityId);
+                             const glm::vec3 beforeCancelDir = lightDir(spotEntityId);
                              editor.controller().input(app, extent, rgDown);
-                             ASSERT_TRUE(editor.controller().lightGizmoDragging());
+                             ASSERT_TRUE(editor.controller().gizmoDragging());
                              editor.controller().input(app, extent, rgMove);
-                             EXPECT_GT(
-                                 glm::distance(app.scene().lighting().localLights[1].direction, beforeCancelDir), 0.1f);
+                             EXPECT_GT(glm::distance(lightDir(spotEntityId), beforeCancelDir), 0.1f);
                              editor.controller().cancelInteraction(app);
-                             EXPECT_FALSE(editor.controller().lightGizmoDragging());
-                             EXPECT_NEAR(
-                                 glm::distance(app.scene().lighting().localLights[1].direction, beforeCancelDir), 0.0f,
-                                 1e-4f);
-
-                             // 5. 拖拽期间按 Esc 自动回滚至起点且不产生脏历史。
-                             const uint64_t revBeforeEsc = editor.controller().operations().currentRevision();
-                             editor.controller().input(app, extent, rgDown);
-                             ASSERT_TRUE(editor.controller().lightGizmoDragging());
-                             editor.controller().input(app, extent, rgMove);
-                             EXPECT_GT(
-                                 glm::distance(app.scene().lighting().localLights[1].direction, beforeCancelDir), 0.1f);
-                             Editor::ShortcutInput esc{};
-                             esc.focused = true;
-                             esc.escapePressed = true;
-                             editor.controller().handleShortcuts(app, esc);
-                             EXPECT_FALSE(editor.controller().lightGizmoDragging());
-                             EXPECT_NEAR(
-                                 glm::distance(app.scene().lighting().localLights[1].direction, beforeCancelDir), 0.0f,
-                                 1e-4f);
-                             EXPECT_EQ(editor.controller().operations().currentRevision(), revBeforeEsc);
+                             EXPECT_FALSE(editor.controller().gizmoDragging());
+                             EXPECT_NEAR(glm::distance(lightDir(spotEntityId), beforeCancelDir), 0.0f, 1e-4f);
 
                              done = true;
                              app.requestExit();

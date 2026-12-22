@@ -36,11 +36,12 @@ namespace
         Scene::Scene scene;
         Render::Lighting lighting;
         lighting.intensity = 0.0f;
-        Render::LocalLight spot;
+        scene.setLighting(lighting);
+        Scene::LightComponent spot;
         spot.type = Render::LocalLightType::Spot;
         spot.castShadow = true;
-        lighting.localLights = {spot};
-        scene.setLighting(lighting);
+        const auto spotId = scene.createEntity({}, Scene::Transform{}, true, "Spot");
+        ASSERT_TRUE(scene.setLight(spotId, spot));
         Render::ShadowSettings settings;
         settings.spotShadowResolution = 256u;
         settings.spotShadowDepthBias = 0.002f;
@@ -488,12 +489,8 @@ namespace
         Scene::Scene scene;
         Render::Lighting customLighting;
         customLighting.localLights = {validPoint, validSpot};
-        scene.setLighting(customLighting);
-        EXPECT_EQ(scene.lighting(), customLighting);
-
-        const auto frame = Scene::extractSceneFrame(scene, {320, 240});
-        ASSERT_TRUE(frame);
-        EXPECT_EQ(frame->lighting, customLighting);
+        // 全局 Scene::setLighting 拒绝旧 localLights 数组，帧提取从实体光源组件读取。
+        EXPECT_THROW(scene.setLighting(customLighting), Error::Exception);
 
         const auto expectRejected = [&](Render::LocalLight badLight) {
             EXPECT_FALSE(badLight.valid());
@@ -501,7 +498,6 @@ namespace
             invalid.localLights = {badLight};
             EXPECT_FALSE(invalid.valid());
             EXPECT_THROW(scene.setLighting(invalid), Error::Exception);
-            EXPECT_EQ(scene.lighting(), customLighting);
         };
 
         auto bad = validSpot;
@@ -553,7 +549,7 @@ namespace
         tooMany.localLights.assign(Render::MAX_LOCAL_LIGHTS + 1u, validPoint);
         EXPECT_FALSE(tooMany.valid());
         EXPECT_THROW(scene.setLighting(tooMany), Error::Exception);
-        EXPECT_EQ(scene.lighting(), customLighting);
+        EXPECT_TRUE(scene.lighting().localLights.empty());
     }
 
     TEST(SceneFrameCpuTest, ExtractSceneFrameOverloadReadsSceneShadowsAndIblEnabled)

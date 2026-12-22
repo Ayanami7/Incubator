@@ -9,6 +9,7 @@
 
 #include "runtime/model/prepared_model.h"
 #include "runtime/scene/scene.h"
+#include "runtime/scene/scene_frame.h"
 
 namespace Incubator::Editor
 {
@@ -93,7 +94,7 @@ namespace Incubator::Editor
 
     std::vector<Render::DebugLine> buildViewportDebugLinesForSelection(
         const Scene::Scene& scene, std::span<const Scene::EntityId> selectedEntities, const ViewportDebugOptions& options,
-        const std::optional<Render::ShadowFrame>& shadow, std::optional<size_t> selectedLocalLight)
+        const std::optional<Render::ShadowFrame>& shadow)
     {
         std::vector<Render::DebugLine> lines;
         if (options.showGrid)
@@ -152,10 +153,16 @@ namespace Incubator::Editor
 
             constexpr int CIRCLE_SEGMENTS = 12;
             constexpr int SPOT_RING_SEGMENTS = 16;
-            for (size_t lightIndex = 0; lightIndex < lighting.localLights.size(); ++lightIndex)
+            const size_t entityCount = scene.entityCount();
+            for (size_t i = 0; i < entityCount; ++i)
             {
-                const auto& light = lighting.localLights[lightIndex];
-                const bool isSelectedLight = selectedLocalLight.has_value() && *selectedLocalLight == lightIndex;
+                const auto entity = scene.entityAt(i);
+                if (!entity.visible || !entity.light)
+                    continue;
+                const auto& light = *entity.light;
+                const glm::vec3 position(scene.worldMatrix(entity)[3]);
+                const glm::vec3 forward(glm::normalize(scene.worldRotation(entity) * glm::dvec3(0.0, 0.0, -1.0)));
+                const bool isSelectedLight = std::ranges::find(selectedEntities, entity.id) != selectedEntities.end();
                 const glm::vec3 baseColor = light.enabled ? glm::clamp(light.color, glm::vec3(0.0f), glm::vec3(0.90f))
                                                           : glm::vec3(0.42f, 0.42f, 0.45f);
                 const glm::vec3 color = isSelectedLight ? glm::vec3(1.0f, 0.94f, 0.35f) : baseColor;
@@ -163,29 +170,22 @@ namespace Incubator::Editor
                 if (light.type == Render::LocalLightType::Point)
                 {
                     constexpr float MARKER_RADIUS = 0.35f;
-                    appendCircle(lines, light.position, {1, 0, 0}, {0, 1, 0}, MARKER_RADIUS, CIRCLE_SEGMENTS, color,
-                                 alpha);
-                    appendCircle(lines, light.position, {1, 0, 0}, {0, 0, 1}, MARKER_RADIUS, CIRCLE_SEGMENTS, color,
-                                 alpha);
-                    appendCircle(lines, light.position, {0, 1, 0}, {0, 0, 1}, MARKER_RADIUS, CIRCLE_SEGMENTS, color,
-                                 alpha);
+                    appendCircle(lines, position, {1, 0, 0}, {0, 1, 0}, MARKER_RADIUS, CIRCLE_SEGMENTS, color, alpha);
+                    appendCircle(lines, position, {1, 0, 0}, {0, 0, 1}, MARKER_RADIUS, CIRCLE_SEGMENTS, color, alpha);
+                    appendCircle(lines, position, {0, 1, 0}, {0, 0, 1}, MARKER_RADIUS, CIRCLE_SEGMENTS, color, alpha);
                 }
                 else
                 {
-                    const float len = glm::length(light.direction);
-                    if (len <= 1e-6f)
-                        continue;
-                    const glm::vec3 forward = light.direction / len;
                     glm::vec3 right{};
                     glm::vec3 up{};
                     buildBasis(forward, right, up);
                     const float coneLen = std::min(light.range, 3.0f);
                     const float coneRadius = coneLen * std::tan(light.outerConeAngle);
-                    const glm::vec3 baseCenter = light.position + forward * coneLen;
-                    lines.push_back({light.position, baseCenter, color, alpha});
+                    const glm::vec3 baseCenter = position + forward * coneLen;
+                    lines.push_back({position, baseCenter, color, alpha});
                     for (const glm::vec3 offset : {right * coneRadius, -right * coneRadius, up * coneRadius,
                                                    -up * coneRadius})
-                        lines.push_back({light.position, baseCenter + offset, color, alpha});
+                        lines.push_back({position, baseCenter + offset, color, alpha});
                     appendCircle(lines, baseCenter, right, up, coneRadius, SPOT_RING_SEGMENTS, color, alpha);
                 }
             }
@@ -203,7 +203,8 @@ namespace Incubator::Editor
             }
 
             uint32_t spots = 0;
-            for (const auto& light : scene.lighting().localLights)
+            const auto frameLighting = Scene::extractSceneLighting(scene);
+            for (const auto& light : frameLighting.localLights)
             {
                 if (!Render::isSpotShadowCaster(light))
                     continue;

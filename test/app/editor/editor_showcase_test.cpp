@@ -209,8 +209,8 @@ namespace
                      cascadeShadows.normalBias = 0.02f;
                      app.scene().setShadows(cascadeShadows);
                      app.scene().setIblEnabled(true);
-                     ASSERT_EQ(app.scene().entityCount(), 4u);
-                     EXPECT_EQ(app.scene().lighting().localLights.size(), 2u);
+                     ASSERT_EQ(app.scene().entityCount(), 6u);
+                     EXPECT_EQ(app.scene().lightCount(), 2u);
                      EXPECT_EQ(app.scene().display().toneMapping, Render::ToneMappingMode::AcesFilmic);
                      EXPECT_TRUE(app.scene().display().skyboxEnabled);
                      EXPECT_TRUE(app.scene().display().bloomEnabled);

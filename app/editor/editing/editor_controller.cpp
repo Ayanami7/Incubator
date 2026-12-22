@@ -264,10 +264,7 @@ namespace Incubator::Editor
     {
         auto mutableColor = clearColor;
         cancelGizmoDrag(scene, mutableColor);
-        const bool added = operations_.addModel(scene, clearColor, path, transform);
-        if (added)
-            selectedLocalLight_.reset();
-        return added;
+        return operations_.addModel(scene, clearColor, path, transform);
     }
 
     bool EditorController::addModel(EditorApp& app, std::string_view path, const Scene::Transform& transform)
@@ -339,7 +336,6 @@ namespace Incubator::Editor
             return false;
         scene = std::move(rebuilt->scene);
         clearColor = rebuilt->clearColor;
-        selectedLocalLight_.reset();
         cancelInteraction(*scene, clearColor, false, true);
         cancelPendingAction();
         orbit_.synchronize(scene->camera());
@@ -367,7 +363,6 @@ namespace Incubator::Editor
             return false;
         app.setScene(std::move(rebuilt->scene));
         app.clearColor() = rebuilt->clearColor;
-        selectedLocalLight_.reset();
         cancelInteraction(app);
         cancelPendingAction();
         orbit_.synchronize(app.scene().camera());
@@ -917,7 +912,6 @@ namespace Incubator::Editor
             return false;
         activePanelTransaction_ = PanelTransactionKind::None;
         marqueeDrag_.reset();
-        selectedLocalLight_.reset();
         orbit_.synchronize(scene.camera());
         return true;
     }
@@ -934,7 +928,6 @@ namespace Incubator::Editor
             return false;
         activePanelTransaction_ = PanelTransactionKind::None;
         marqueeDrag_.reset();
-        selectedLocalLight_.reset();
         orbit_.synchronize(scene.camera());
         return true;
     }
@@ -951,7 +944,6 @@ namespace Incubator::Editor
             return false;
         activePanelTransaction_ = PanelTransactionKind::None;
         marqueeDrag_.reset();
-        selectedLocalLight_.reset();
         orbit_.synchronize(scene.camera());
         return true;
     }
@@ -1118,10 +1110,7 @@ namespace Incubator::Editor
         auto mutableColor = clearColor;
         cancelGizmoDrag(scene, mutableColor);
         commitPanelTransactions(scene, clearColor);
-        const auto id = operations_.createEmpty(scene, clearColor, std::move(name));
-        if (id.valid())
-            selectedLocalLight_.reset();
-        return id;
+        return operations_.createEmpty(scene, clearColor, std::move(name));
     }
 
     Scene::EntityId EditorController::createEmptyObject(EditorApp& app, std::string name)
@@ -1316,9 +1305,7 @@ namespace Incubator::Editor
     {
         cancelGizmoDrag(scene, clearColor);
         commitPanelTransactions(scene, clearColor);
-        const bool ok = operations_.setLighting(scene, clearColor, std::move(lighting));
-        pruneSelectedLocalLight(scene);
-        return ok;
+        return operations_.setLighting(scene, clearColor, std::move(lighting));
     }
 
     bool EditorController::setLighting(EditorApp& app, Render::Lighting lighting)
@@ -1331,13 +1318,7 @@ namespace Incubator::Editor
     {
         cancelGizmoDrag(scene, clearColor);
         commitPanelTransactions(scene, clearColor);
-        auto lighting = scene.lighting();
-        if (lighting.localLights.size() >= Render::MAX_LOCAL_LIGHTS)
-            return false;
-        Render::LocalLight light;
-        light.type = type;
-        lighting.localLights.push_back(light);
-        return operations_.setLighting(scene, clearColor, std::move(lighting));
+        return operations_.createLight(scene, clearColor, type).valid();
     }
 
     bool EditorController::addLocalLight(EditorApp& app, Render::LocalLightType type)
@@ -1345,28 +1326,16 @@ namespace Incubator::Editor
         return addLocalLight(app.scene(), app.clearColor(), type);
     }
 
-    bool EditorController::removeLocalLight(Scene::Scene& scene, std::array<float, 4>& clearColor, size_t index)
+    bool EditorController::removeLightEntity(Scene::Scene& scene, std::array<float, 4>& clearColor, Scene::EntityId id)
     {
         cancelGizmoDrag(scene, clearColor);
         commitPanelTransactions(scene, clearColor);
-        auto lighting = scene.lighting();
-        if (index >= lighting.localLights.size())
-            return false;
-        lighting.localLights.erase(lighting.localLights.begin() + static_cast<ptrdiff_t>(index));
-        const bool ok = operations_.setLighting(scene, clearColor, std::move(lighting));
-        if (ok && selectedLocalLight_)
-        {
-            if (*selectedLocalLight_ == index)
-                selectedLocalLight_.reset();
-            else if (*selectedLocalLight_ > index)
-                --(*selectedLocalLight_);
-        }
-        return ok;
+        return operations_.removeEntityLight(scene, clearColor, id);
     }
 
-    bool EditorController::removeLocalLight(EditorApp& app, size_t index)
+    bool EditorController::removeLightEntity(EditorApp& app, Scene::EntityId id)
     {
-        return removeLocalLight(app.scene(), app.clearColor(), index);
+        return removeLightEntity(app.scene(), app.clearColor(), id);
     }
 
     Scene::EntityId EditorController::duplicateSelected(Scene::Scene& scene, const std::array<float, 4>& clearColor)
@@ -1374,10 +1343,7 @@ namespace Incubator::Editor
         auto mutableColor = clearColor;
         cancelGizmoDrag(scene, mutableColor);
         marqueeDrag_.reset();
-        const auto id = operations_.duplicateSelected(scene, clearColor);
-        if (id.valid())
-            selectedLocalLight_.reset();
-        return id;
+        return operations_.duplicateSelected(scene, clearColor);
     }
 
     Scene::EntityId EditorController::duplicateSelected(EditorApp& app)
@@ -1390,7 +1356,6 @@ namespace Incubator::Editor
         auto mutableColor = clearColor;
         cancelGizmoDrag(scene, mutableColor);
         operations_.clear(scene, clearColor);
-        selectedLocalLight_.reset();
         marqueeDrag_.reset();
     }
 
@@ -1479,7 +1444,6 @@ namespace Incubator::Editor
             case PendingAction::New:
                 operations_.newDocument(scene, clearColor);
                 operationPath("");
-                selectedLocalLight_.reset();
                 marqueeDrag_.reset();
                 resetCamera(scene);
                 cameraBookmarks_.setActiveSceneKey(CameraBookmarkManager::UNSAVED_SCENE_KEY);
@@ -1503,8 +1467,6 @@ namespace Incubator::Editor
         if (operations_.inTransaction())
         {
             gizmoDrag_ = {};
-            lightGizmoDragging_ = false;
-            lightGizmoIndex_ = 0;
             hoveredGizmoAxis_ = GizmoAxis::None;
             activePanelTransaction_ = PanelTransactionKind::None;
             operations_.commitTransaction(scene, clearColor);
