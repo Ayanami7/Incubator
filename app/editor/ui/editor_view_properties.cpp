@@ -260,7 +260,10 @@ namespace Incubator::Editor
                 ImGui::EndDisabled();
                 ImGui::SameLine();
                 if (ImGui::SmallButton("Remove Model##remove-model-component"))
+                {
+                    controller_.commitPanelTransactions(app);
                     operations.setEntityModel(app.scene(), app.clearColor(), entityId, nullptr);
+                }
             }
 
             if (const auto lightOpt = app.scene().lookup(entityId)->light;
@@ -338,17 +341,19 @@ namespace Incubator::Editor
                     ImGui::OpenPopup("AddComponentPopup");
                 if (ImGui::BeginPopup("AddComponentPopup"))
                 {
-                    if (missingModel && ImGui::MenuItem("Model (pick from Assets)"))
+                    if (missingModel && ImGui::MenuItem("Open Assets Panel..."))
                         assetsOpen_ = true;
                     const bool canAddLight = app.scene().canAddLights(1);
                     if (missingLight && ImGui::MenuItem("Point Light", nullptr, false, canAddLight))
                     {
+                        controller_.commitPanelTransactions(app);
                         Scene::LightComponent light;
                         light.type = Render::LocalLightType::Point;
                         operations.setEntityLight(app.scene(), app.clearColor(), entityId, light);
                     }
                     if (missingLight && ImGui::MenuItem("Spot Light", nullptr, false, canAddLight))
                     {
+                        controller_.commitPanelTransactions(app);
                         Scene::LightComponent light;
                         light.type = Render::LocalLightType::Spot;
                         operations.setEntityLight(app.scene(), app.clearColor(), entityId, light);
