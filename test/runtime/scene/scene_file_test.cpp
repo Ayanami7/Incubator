@@ -11,7 +11,9 @@
 #include "runtime/core/error/error.h"
 #include "runtime/core/utils/utf8.h"
 #include "runtime/platform/fileio/fileio.h"
+#include "runtime/scene/detail/scene_file_lights.h"
 #include "runtime/scene/scene.h"
+#include "runtime/scene/scene_frame.h"
 #include "runtime/scene/scene_rebuild.h"
 
 namespace
@@ -938,5 +940,153 @@ namespace
         EXPECT_THROW(Scene::writeScene(*io, targetUtf8, invalidDesc), Error::Exception);
         const std::string savedAfter = Scene::encodeScene(Scene::readScene(*io, targetUtf8));
         EXPECT_EQ(savedAfter, savedBefore);
+    }
+
+    TEST(SceneFileTest, LegacyLocalLightsConvertToRootEntitiesAndMatchExtractedLighting)
+    {
+        auto io = Fio::createPlatformFileIO();
+        const auto fixturesDir = Utils::Utf8::toFsPath(RUNTIME_TEST_ASSET_DIR) / "scenes";
+
+        // 1. 含聚光灯的旧场景（lighting-showcase.json）转换为无父级实体后，提取结果与原灯一致。
+        auto showcase = Scene::readScene(*io, Utils::Utf8::toUtf8String(fixturesDir / "lighting-showcase.json"));
+        const auto originalLights = showcase.lighting.localLights;
+        const size_t originalEntityCount = showcase.entities.size();
+        ASSERT_FALSE(originalLights.empty());
+        const auto originalParents = [&] {
+            std::vector<std::optional<size_t>> parents;
+            for (const auto& e : showcase.entities)
+                parents.push_back(e.parent);
+            return parents;
+        }();
+        Scene::Detail::convertLegacyLocalLightsToEntities(showcase);
+        EXPECT_TRUE(showcase.lighting.localLights.empty());
+        ASSERT_EQ(showcase.entities.size(), originalEntityCount + originalLights.size());
+        for (size_t i = 0; i < originalEntityCount; ++i)
+            EXPECT_EQ(showcase.entities[i].parent, originalParents[i]);
+
+        // 去掉模型引用后直接用 rebuildScene + extractSceneLighting 校验姿态与全部灯光参数。
+        for (auto& e : showcase.entities)
+        {
+            e.model.reset();
+            e.materialOverrides.clear();
+        }
+        const auto rebuilt = Scene::rebuildScene(showcase, {});
+        const auto extracted = Scene::extractSceneLighting(*rebuilt.scene);
+        ASSERT_EQ(extracted.localLights.size(), originalLights.size());
+        for (size_t k = 0; k < originalLights.size(); ++k)
+        {
+            const auto& src = originalLights[k];
+            const auto& dst = extracted.localLights[k];
+            const auto& entity = showcase.entities[originalEntityCount + k];
+            const std::string expectedPrefix =
+                src.type == Render::LocalLightType::Spot ? "Spot Light " : "Point Light ";
+            EXPECT_EQ(entity.name, expectedPrefix + std::to_string(k + 1));
+            EXPECT_FALSE(entity.parent.has_value());
+            EXPECT_EQ(entity.transform.scale(), glm::vec3(1.0f));
+            EXPECT_EQ(dst.type, src.type);
+            EXPECT_EQ(dst.enabled, src.enabled);
+            EXPECT_NEAR(glm::length(dst.position - src.position), 0.0f, 1e-5f);
+            EXPECT_NEAR(glm::length(dst.direction - glm::normalize(src.direction)), 0.0f, 1e-5f);
+            EXPECT_EQ(dst.color, src.color);
+            EXPECT_FLOAT_EQ(dst.intensity, src.intensity);
+            EXPECT_FLOAT_EQ(dst.range, src.range);
+            EXPECT_FLOAT_EQ(dst.innerConeAngle, src.innerConeAngle);
+            EXPECT_FLOAT_EQ(dst.outerConeAngle, src.outerConeAngle);
+            EXPECT_EQ(dst.castShadow, src.castShadow);
+        }
+
+        // 2. 覆盖同向、反向、竖直朝向与斜向。
+        for (const glm::vec3 dir :
+             std::array<glm::vec3, 5>{{{0, 0, -1}, {0, 0, 1}, {0, 1, 0}, {0, -1, 0}, {2, -3, 1}}})
+        {
+            const glm::quat q = Scene::Detail::rotationFromNegativeZ(dir);
+            const glm::vec3 rotated = q * glm::vec3(0, 0, -1);
+            EXPECT_NEAR(glm::length(rotated - glm::normalize(dir)), 0.0f, 1e-5f);
+        }
+
+        // 3. 无灯旧场景（mixed.json）转换后实体数量不变。
+        auto mixed = Scene::readScene(*io, Utils::Utf8::toUtf8String(fixturesDir / "mixed.json"));
+        const size_t mixedCount = mixed.entities.size();
+        Scene::Detail::convertLegacyLocalLightsToEntities(mixed);
+        EXPECT_EQ(mixed.entities.size(), mixedCount);
+        EXPECT_TRUE(mixed.lighting.localLights.empty());
+    }
+
+    TEST(SceneFileTest, EntityLightJsonRoundTripAndLegacyConversionValidation)
+    {
+        // 1. 实体 light JSON 往返不含位置与方向，保留全部字段。
+        Scene::LightComponent spot;
+        spot.type = Render::LocalLightType::Spot;
+        spot.enabled = false;
+        spot.color = {0.25f, 0.5f, 0.75f};
+        spot.intensity = 6.5f;
+        spot.range = 18.0f;
+        spot.innerConeAngle = 0.2f;
+        spot.outerConeAngle = 0.55f;
+        spot.castShadow = true;
+        const std::string json = Scene::Detail::encodeEntityLightJson(spot);
+        EXPECT_NE(json.find("\"spot\""), std::string::npos);
+        EXPECT_EQ(json.find("\"position\""), std::string::npos);
+        EXPECT_EQ(json.find("\"direction\""), std::string::npos);
+        const auto decoded = Scene::Detail::decodeEntityLightJson(json, "entities[0].light");
+        EXPECT_EQ(decoded, spot);
+
+        // 非法 light JSON 报错附带字段路径。
+        try
+        {
+            (void)Scene::Detail::decodeEntityLightJson(
+                R"({"type":"spot","enabled":true,"color":[1,1,1],"intensity":1,"range":0,"innerConeAngle":0.1,"outerConeAngle":0.3})",
+                "entities[2].light");
+            FAIL() << "Expected invalid light JSON to throw";
+        }
+        catch (const Error::Exception& e)
+        {
+            EXPECT_EQ(e.code(), Error::Code::IO);
+            EXPECT_NE(e.message().find("entities[2].light"), std::string::npos);
+        }
+
+        // 2. 先校验旧父级索引，避免越界索引误指新追加的灯光实体。
+        Scene::SceneDescription badParent;
+        badParent.entities.push_back({std::nullopt, Scene::Transform{}, true, "BadChild", 1u});
+        badParent.lighting.localLights.push_back(Render::LocalLight{});
+        try
+        {
+            Scene::Detail::convertLegacyLocalLightsToEntities(badParent);
+            FAIL() << "Expected out-of-range parent index to throw";
+        }
+        catch (const Error::Exception& e)
+        {
+            EXPECT_EQ(e.code(), Error::Code::IO);
+            EXPECT_NE(e.message().find("entities[0].parent"), std::string::npos);
+        }
+        EXPECT_EQ(badParent.entities.size(), 1u);
+
+        // 3. 拒绝超限灯数与无模型材质覆盖。
+        Scene::SceneDescription tooMany;
+        tooMany.entities.push_back({std::nullopt, Scene::Transform{}, true, "Host", std::nullopt, {}, spot});
+        tooMany.lighting.localLights.resize(Render::MAX_LOCAL_LIGHTS);
+        EXPECT_THROW(Scene::Detail::convertLegacyLocalLightsToEntities(tooMany), Error::Exception);
+
+        Scene::SceneDescription badOverride;
+        badOverride.entities.push_back({std::nullopt, Scene::Transform{}, true, "NoModel", std::nullopt,
+                                        {Scene::MaterialOverride{}}});
+        EXPECT_FALSE(badOverride.valid());
+
+        // 4. 空对象、组合对象及带父级灯光经 rebuildScene / captureScene 往返两次无重复灯或父级漂移。
+        Scene::SceneDescription hierarchy;
+        hierarchy.entities.push_back({std::nullopt, Scene::Transform({1, 2, 3}), true, "Rig"});
+        hierarchy.entities.push_back({std::nullopt, Scene::Transform({0, 1, 0}), true, "Lamp", 0u, {}, spot});
+        hierarchy.display.toneMapping = Render::ToneMappingMode::AcesFilmic;
+        hierarchy.environmentPath = "hdri/studio.hdr";
+        const auto firstPass = Scene::rebuildScene(hierarchy, {});
+        const auto firstCap = Scene::captureScene(*firstPass.scene, firstPass.clearColor);
+        const auto secondPass = Scene::rebuildScene(firstCap, {});
+        const auto secondCap = Scene::captureScene(*secondPass.scene, secondPass.clearColor);
+        ASSERT_EQ(secondCap.entities.size(), 2u);
+        EXPECT_TRUE(secondCap.lighting.localLights.empty());
+        EXPECT_EQ(secondCap.entities[1].parent, 0u);
+        EXPECT_EQ(secondCap.entities[1].light, spot);
+        EXPECT_EQ(secondCap.display.toneMapping, Render::ToneMappingMode::AcesFilmic);
+        EXPECT_EQ(secondCap.environmentPath, "hdri/studio.hdr");
     }
 }  // namespace

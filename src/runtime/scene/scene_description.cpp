@@ -65,6 +65,8 @@ namespace Incubator::Scene
                 return false;
             if (!entity.materialOverrides.empty() && !entity.model)
                 return false;
+            if (entity.light && !entity.light->valid())
+                return false;
             for (size_t i = 0; i < entity.materialOverrides.size(); ++i)
             {
                 if (!entity.materialOverrides[i].valid())
@@ -77,7 +79,10 @@ namespace Incubator::Scene
             }
             return true;
         };
-        return lighting.valid() && display.valid() && shadows.valid() && std::ranges::all_of(entities, validEntity) &&
+        const size_t entityLightCount =
+            static_cast<size_t>(std::ranges::count_if(entities, [](const auto& e) { return e.light.has_value(); }));
+        return lighting.valid() && display.valid() && shadows.valid() && entityLightCount <= Render::MAX_LOCAL_LIGHTS &&
+               std::ranges::all_of(entities, validEntity) &&
                std::ranges::all_of(clearColor,
                                    [](float value) { return std::isfinite(value) && value >= 0.0f && value <= 1.0f; }) &&
                !findInvalidParentHierarchy(entities).has_value();
@@ -117,8 +122,8 @@ namespace Incubator::Scene
             for (const auto& entry : entity.materialOverrides)
                 overrides.push_back(entry.value);
             std::ranges::sort(overrides, {}, &MaterialOverride::materialSlot);
-            result.entities.push_back(
-                {std::move(model), entity.transform, entity.visible, entity.name, parentIndex, std::move(overrides)});
+            result.entities.push_back({std::move(model), entity.transform, entity.visible, entity.name, parentIndex,
+                                       std::move(overrides), entity.light});
         }
         return result;
     }

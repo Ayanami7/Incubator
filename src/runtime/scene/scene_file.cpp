@@ -14,6 +14,7 @@
 #include "runtime/core/error/error.h"
 #include "runtime/core/utils/utf8.h"
 #include "runtime/platform/fileio/fileio.h"
+#include "runtime/scene/detail/scene_file_lights.h"
 #include "runtime/scene/entity.h"
 #include "runtime/scene/scene.h"
 
@@ -163,6 +164,47 @@ namespace Incubator::Scene
         void text(Writer& w, std::string_view s)
         {
             w.String(s.data(), static_cast<rapidjson::SizeType>(s.size()));
+        }
+        void writeEntityLight(Writer& w, const LightComponent& light)
+        {
+            w.StartObject();
+            key(w, "type");
+            text(w, light.type == Render::LocalLightType::Spot ? "spot" : "point");
+            key(w, "enabled");
+            w.Bool(light.enabled);
+            key(w, "color");
+            vec(w, light.color);
+            key(w, "intensity");
+            w.Double(light.intensity);
+            key(w, "range");
+            w.Double(light.range);
+            key(w, "innerConeAngle");
+            w.Double(light.innerConeAngle);
+            key(w, "outerConeAngle");
+            w.Double(light.outerConeAngle);
+            key(w, "castShadow");
+            w.Bool(light.castShadow);
+            w.EndObject();
+        }
+        LightComponent readEntityLight(const Value& li, const std::string& lp)
+        {
+            if (!li.IsObject())
+                fail(lp, "expected object");
+            LightComponent light;
+            light.type = choice<Render::LocalLightType>(
+                member(li, "type", lp), lp + ".type",
+                {{"point", Render::LocalLightType::Point}, {"spot", Render::LocalLightType::Spot}});
+            light.enabled = boolean(member(li, "enabled", lp), lp + ".enabled");
+            light.color = vec3(member(li, "color", lp), lp + ".color");
+            light.intensity = number(member(li, "intensity", lp), lp + ".intensity");
+            light.range = number(member(li, "range", lp), lp + ".range");
+            light.innerConeAngle = number(member(li, "innerConeAngle", lp), lp + ".innerConeAngle");
+            light.outerConeAngle = number(member(li, "outerConeAngle", lp), lp + ".outerConeAngle");
+            if (const auto cast = li.FindMember("castShadow"); cast != li.MemberEnd())
+                light.castShadow = boolean(cast->value, lp + ".castShadow");
+            if (!light.valid())
+                fail(lp, "invalid light component parameters");
+            return light;
         }
         std::filesystem::path filePath(std::string_view path)
         {
@@ -788,4 +830,91 @@ namespace Incubator::Scene
             throw Error::Exception(Error::Code::IO, fmt::format("Scene file '{}': {}", path, e.message()));
         }
     }
+
+    namespace Detail
+    {
+        glm::quat rotationFromNegativeZ(glm::vec3 direction)
+        {
+            const glm::dvec3 dir(direction);
+            if (!std::isfinite(dir.x) || !std::isfinite(dir.y) || !std::isfinite(dir.z) ||
+                glm::dot(dir, dir) == 0.0)
+                fail("lighting.localLights.direction", "direction must be finite and nonzero");
+            const glm::dvec3 from(0.0, 0.0, -1.0);
+            const glm::dvec3 to = glm::normalize(dir);
+            const double cosTheta = glm::dot(from, to);
+            if (cosTheta > 1.0 - 1e-12)
+                return glm::quat(1.0f, 0.0f, 0.0f, 0.0f);
+            if (cosTheta < -1.0 + 1e-12)
+                return glm::quat(0.0f, 0.0f, 1.0f, 0.0f);
+            const glm::dvec3 axis = glm::cross(from, to);
+            return glm::quat(glm::normalize(glm::dquat(1.0 + cosTheta, axis.x, axis.y, axis.z)));
+        }
+
+        std::string encodeEntityLightJson(const LightComponent& light)
+        {
+            if (!light.valid())
+                throw Error::Exception(Error::Code::CONFIG, "Invalid light component parameters");
+            rapidjson::StringBuffer buffer;
+            Writer w(buffer);
+            writeEntityLight(w, light);
+            return {buffer.GetString(), buffer.GetSize()};
+        }
+
+        LightComponent decodeEntityLightJson(std::string_view json, std::string_view fieldPath)
+        {
+            const std::string path(fieldPath);
+            if (!Utils::Utf8::isValid(json) || json.find('\0') != std::string_view::npos)
+                fail(path, "invalid UTF-8 or embedded NUL");
+            rapidjson::Document doc;
+            doc.Parse<rapidjson::kParseValidateEncodingFlag>(json.data(), json.size());
+            if (doc.HasParseError())
+                fail(path,
+                     fmt::format("{} at byte {}", rapidjson::GetParseError_En(doc.GetParseError()), doc.GetErrorOffset()));
+            return readEntityLight(doc, path);
+        }
+
+        void convertLegacyLocalLightsToEntities(SceneDescription& description)
+        {
+            // 先校验原有父级索引，避免越界索引误指新追加的灯光实体。
+            if (const auto hierarchyError = findInvalidParentHierarchy(description.entities))
+                fail("entities[" + std::to_string(hierarchyError->entityIndex) + "].parent", hierarchyError->reason);
+            const size_t existingLights = static_cast<size_t>(
+                std::ranges::count_if(description.entities, [](const auto& e) { return e.light.has_value(); }));
+            const auto& legacyLights = description.lighting.localLights;
+            if (existingLights > Render::MAX_LOCAL_LIGHTS ||
+                legacyLights.size() > Render::MAX_LOCAL_LIGHTS - existingLights)
+                fail("lighting.localLights", "local light count exceeds maximum");
+
+            std::vector<EntityDescription> converted;
+            converted.reserve(legacyLights.size());
+            for (size_t k = 0; k < legacyLights.size(); ++k)
+            {
+                const auto& light = legacyLights[k];
+                const std::string lp = "lighting.localLights[" + std::to_string(k) + "]";
+                if (!light.valid())
+                    fail(lp, "invalid local light parameters");
+                EntityDescription item;
+                item.name = (light.type == Render::LocalLightType::Spot ? "Spot Light " : "Point Light ") +
+                            std::to_string(k + 1);
+                item.parent = std::nullopt;
+                item.model = std::nullopt;
+                item.visible = true;
+                item.transform = Transform(light.position, rotationFromNegativeZ(light.direction), glm::vec3(1.0f));
+                item.light = LightComponent{
+                    light.type,
+                    light.enabled,
+                    light.color,
+                    light.intensity,
+                    light.range,
+                    light.innerConeAngle,
+                    light.outerConeAngle,
+                    light.castShadow,
+                };
+                converted.push_back(std::move(item));
+            }
+            for (auto& item : converted)
+                description.entities.push_back(std::move(item));
+            description.lighting.localLights.clear();
+        }
+    }  // namespace Detail
 }  // namespace Incubator::Scene
