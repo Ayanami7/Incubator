@@ -15,25 +15,43 @@ namespace Incubator::Editor
                !projectsModalRequested_ && !saveCameraBookmarkRequested_;
     }
 
+    std::optional<Scene::EntityId> EditorView::selectedRoot(const Scene::Scene& scene) const
+    {
+        const auto selected = controller_.selectedEntities();
+        if (selected.size() != 1)
+            return std::nullopt;
+        const auto entity = scene.lookup(selected.front());
+        if (!entity || entity->parent.valid())
+            return std::nullopt;
+        return entity->id;
+    }
+
     Game::GameSession* EditorView::beginFrame(EditorApp& app)
     {
-        switch (std::exchange(playAction_, PlayAction::None))
+        const auto action = std::exchange(playAction_, PlayAction::None);
+        switch (action)
         {
             case PlayAction::Play:
+            case PlayAction::MoveSelected:
+            {
                 if (!canPlay())
+                    break;
+                const auto target = action == PlayAction::MoveSelected ? selectedRoot(app.scene()) : std::nullopt;
+                if (action == PlayAction::MoveSelected && !target)
                     break;
                 controller_.commitPanelTransactions(app);
                 controller_.cancelInteraction(app.scene(), app.clearColor(), true, true);
                 activeViewportContext_.reset();
                 try
                 {
-                    game_.emplace(app.scene(), app.clearColor());
+                    game_.emplace(app.scene(), app.clearColor(), target);
                 }
                 catch (const Error::Exception& error)
                 {
                     controller_.operations().setStatus("Cannot start Play: " + error.message(), true);
                 }
                 break;
+            }
             case PlayAction::Pause: game_->pause(); break;
             case PlayAction::Resume: game_->resume(); break;
             case PlayAction::Stop: stopGame(); break;

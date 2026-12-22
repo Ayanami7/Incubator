@@ -3,6 +3,8 @@
 #include <array>
 #include <optional>
 
+#include <glm/vec2.hpp>
+
 #include "runtime/scene/scene.h"
 
 namespace Incubator::Game
@@ -11,7 +13,7 @@ namespace Incubator::Game
     class GameSession
     {
     public:
-        /// @brief 从当前内存状态开始，指定目标时将其映射到副本。
+        /// @brief 从当前内存状态开始，移动示例的可选根实体映射到运行副本。
         /// @throws Error::Exception 源场景中不存在指定目标时抛出 CONFIG。
         GameSession(const Scene::Scene& source, std::array<float, 4> clearColor,
                     std::optional<Scene::EntityId> target = std::nullopt);
@@ -32,8 +34,10 @@ namespace Incubator::Game
         /// @brief 已实际推进的游戏秒数。
         double elapsedSeconds() const { return elapsedSeconds_; }
 
-        /// @brief 使用调用方提供的帧间隔推进一次。启动与恢复首帧忽略此前的间隔。
-        void tick(double deltaSeconds);
+        /// @brief 先移动目标再同步相机。启动与恢复首帧只同步相机。
+        /// @param deltaSeconds 当前帧间隔，单位为秒。
+        /// @param movement 世界 X、Z 方向的移动意图，合成长度上限为 1。
+        void tick(double deltaSeconds, glm::vec2 movement = {});
 
     private:
         void syncCamera();

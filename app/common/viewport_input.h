@@ -1,5 +1,7 @@
 #pragma once
 
+#include <glm/vec2.hpp>
+
 #include "runtime/platform/input/input_state.h"
 
 namespace Incubator::App
@@ -20,6 +22,14 @@ namespace Incubator::App
         bool keyA = false;
         bool keyS = false;
         bool keyD = false;
+
+        /// @brief 将视口按键合成为世界 X、Z 方向的意图，相反方向相互抵消。
+        glm::vec2 movement() const
+        {
+            if (captureKeyboard)
+                return {};
+            return {float(keyD) - float(keyA), float(keyS) - float(keyW)};
+        }
     };
 
     /// @brief 当前场景图像在窗口逻辑坐标中的区域及交互状态。

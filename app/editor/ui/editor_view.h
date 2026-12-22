@@ -106,8 +106,9 @@ namespace Incubator::Editor
         void ui(Editor::EditorApp& app);
 
     private:
-        enum class PlayAction { None, Play, Pause, Resume, Stop };
+        enum class PlayAction { None, Play, MoveSelected, Pause, Resume, Stop };
         bool canPlay() const;
+        std::optional<Scene::EntityId> selectedRoot(const Scene::Scene& scene) const;
         void playLayout(EditorApp& app);
         void stopGame();
 

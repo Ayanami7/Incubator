@@ -65,6 +65,19 @@ namespace
         EXPECT_EQ(blocked.scroll, (Input::PointerValue{0.0, 0.0}));
     }
 
+    TEST(ViewportInputTest, CombinesOppositeMovementKeysOnWorldXZ)
+    {
+        App::UiInput input;
+        input.keyW = input.keyA = true;
+        EXPECT_EQ(input.movement(), glm::vec2(-1, -1));
+        input.keyS = input.keyD = true;
+        EXPECT_EQ(input.movement(), glm::vec2(0));
+        input.keyW = input.keyA = false;
+        EXPECT_EQ(input.movement(), glm::vec2(1, 1));
+        input.captureKeyboard = true;
+        EXPECT_EQ(input.movement(), glm::vec2(0));
+    }
+
     TEST(UiInputAdapterTest, MovementRequiresFreshPressAfterCaptureOrCancellation)
     {
         HeadlessImGuiContext context;

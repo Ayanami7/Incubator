@@ -536,7 +536,7 @@ namespace Incubator::App
                     if (callbacks.input)
                         callbacks.input(renderExtent, input);
                     if (game)
-                        game->tick(lastFrameTime_.deltaSeconds());
+                        game->tick(lastFrameTime_.deltaSeconds(), input.movement());
                 }
                 if (callbacks.ui)
                     callbacks.ui();

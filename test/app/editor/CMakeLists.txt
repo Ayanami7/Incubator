@@ -23,6 +23,7 @@ gtest_discover_tests(editor_cpu_test WORKING_DIRECTORY "${CMAKE_BINARY_DIR}" PRO
 add_executable(editor_test
     editor_game_frame_test.cpp
     editor_play_test.cpp
+    editor_movement_test.cpp
     editor_asset_workflow_test.cpp
     editor_command_feedback_test.cpp
     editor_workspace_docs_test.cpp

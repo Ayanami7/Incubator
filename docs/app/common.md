@@ -103,7 +103,7 @@ const auto extent = App::viewportExtent(contentSize.x, contentSize.y, fbScaleX, 
 
 ### UI 输入批处理与中性帧恢复（`UiInputAdapter`）
 
-`sampleViewport()` 只在视口聚焦、窗口和视口有效、没有文本输入、弹窗或组合键时传递 WASD 持有态。按键被屏蔽后需要松开并重新按下，避免从面板切回视口时延续移动。普通键盘占用不暂停游戏时间。
+`sampleViewport()` 只在视口聚焦、窗口和视口有效、没有文本输入、弹窗或组合键时传递 WASD 持有态。按键被屏蔽后需要松开并重新按下，避免从面板切回视口时延续移动。普通键盘占用不暂停游戏时间。`UiInput::movement()` 将按键合成为世界 X、Z 意图 `(D - A, S - W)`，由 `AppSession` 随帧间隔传给运行会话。
 
 `UiInputAdapter` 从当前帧的 ImGui 上下文读取鼠标按键边沿、光标坐标、拖拽距离平方、滚轮增量及捕获标记（`WantCaptureMouse` / `WantCaptureKeyboard`），再由 `viewportInput()` 将光标位置变换为相对场景图像左上角的逻辑坐标，并将鼠标捕获判定收窄到视口图像区域本身（面板标题栏、菜单与其他窗口不计入视口悬停）。
 
