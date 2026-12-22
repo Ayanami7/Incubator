@@ -12,6 +12,7 @@
 #include "runtime/core/log/logger.h"
 #include "runtime/core/path/path.h"
 #include "runtime/core/utils/utf8.h"
+#include "runtime/game/game_session.h"
 #include "runtime/render/integration/imgui_renderer.h"
 #include "runtime/resource/loader/model_loader.h"
 #include "runtime/resource/loader/float_texture_resource.h"
@@ -388,10 +389,10 @@ namespace Incubator::App
         requestedEnvironmentPath_ = std::string(path);
     }
 
-    void AppSession::ensureFrameResources(const Scene::SceneFrame& frame, bool hasLayout)
+    void AppSession::ensureFrameResources(const Scene::SceneFrame& frame, std::string_view environment, bool hasLayout)
     {
         if (frame.iblEnabled || frame.display.skyboxEnabled)
-            ensureEnvironment(scene_->environmentPath());
+            ensureEnvironment(environment);
         if (!hasLayout)
             return;
         if (frame.display.skyboxEnabled && !prepared_.skybox)
@@ -451,7 +452,7 @@ namespace Incubator::App
         sceneExtent_ = App::viewportExtent(size.x, size.y, w > 0 ? double(fw) / w : 0, h > 0 ? double(fh) / h : 0);
         if (sceneExtent_.width && sceneExtent_.height)
         {
-            const bool fxaaEnabled = scene_ && scene_->fxaaEnabled();
+            const bool fxaaEnabled = gameFxaa_ ? *gameFxaa_ : scene_->fxaaEnabled();
             if (fxaaEnabled)
                 ensureFxaaResources();
             sceneOutput_ = renderer_->prepareSceneTarget(sceneExtent_, fxaaEnabled);
@@ -461,7 +462,8 @@ namespace Incubator::App
             if (hovered && (ImGui::IsMouseClicked(0) || ImGui::IsMouseClicked(1) || ImGui::IsMouseClicked(2)))
                 ImGui::SetWindowFocus();
             viewportRegion_ = {{origin.x, origin.y}, {size.x, size.y}, hovered, ImGui::IsWindowFocused()};
-            sceneDrawList_ = ImGui::GetWindowDrawList();
+            if (!gameFxaa_.has_value())
+                sceneDrawList_ = ImGui::GetWindowDrawList();
         }
     }
 
@@ -491,20 +493,24 @@ namespace Incubator::App
                 const FrameTime time{now, now - previous};
                 previous = now;  // 每轮循环都推进时间，包括跳过渲染的循环。
                 lastFrameTime_ = time;
+                auto* game = callbacks.beginFrame ? callbacks.beginFrame() : nullptr;
                 if (callbacks.update)
                     callbacks.update(time);
                 if (exitRequested_ || window_->shouldClose())
                     break;
                 const auto extent = renderer_->beginUiFrame();
-                const bool cancelInput = !extent || !window_->input().focused() || window_->input().focusLost() ||
-                                         (callbacks.layout && sceneChanged_);
+                const bool unavailable = !extent || !window_->input().focused() || window_->input().focusLost();
+                const bool cancelInput = unavailable || (!game && callbacks.layout && sceneChanged_);
                 sceneChanged_ = false;
-                if (cancelInput)
-                {
+                const auto cancelInteraction = [&] {
+                    if (game)
+                        game->pause();
                     inputAdapter.cancel();
                     if (callbacks.cancelInteraction)
                         callbacks.cancelInteraction();
-                }
+                };
+                if (cancelInput)
+                    cancelInteraction();
                 if (!extent)
                 {
                     std::this_thread::sleep_for(std::chrono::milliseconds(10));
@@ -514,20 +520,24 @@ namespace Incubator::App
                 sceneOutput_ = {};
                 viewportRegion_ = {};
                 sceneDrawList_ = nullptr;
+                if (game)
+                    gameFxaa_ = game->scene().fxaaEnabled();
                 if (callbacks.layout)
                     callbacks.layout();
+                gameFxaa_.reset();
                 const auto renderExtent = callbacks.layout ? sceneExtent_ : *extent;
-                if (callbacks.layout && (!renderExtent.width || !renderExtent.height))
+                const bool validViewport = renderExtent.width && renderExtent.height;
+                if (!cancelInput && !validViewport)
+                    cancelInteraction();
+                const auto input = callbacks.layout ? inputAdapter.sampleViewport(window_->input(), viewportRegion_)
+                                                    : inputAdapter.sample(window_->input());
+                if (!cancelInput && validViewport)
                 {
-                    inputAdapter.cancel();
-                    if (callbacks.cancelInteraction)
-                        callbacks.cancelInteraction();
+                    if (callbacks.input)
+                        callbacks.input(renderExtent, input);
+                    if (game)
+                        game->tick(lastFrameTime_.deltaSeconds());
                 }
-                auto input = inputAdapter.sample(window_->input());
-                if (callbacks.layout)
-                    input = App::viewportInput(input, viewportRegion_, ImGui::GetIO().WantTextInput);
-                if (!cancelInput && callbacks.input && renderExtent.width && renderExtent.height)
-                    callbacks.input(renderExtent, input);
                 if (callbacks.ui)
                     callbacks.ui();
                 if (exitRequested_ || window_->shouldClose())
@@ -535,16 +545,20 @@ namespace Incubator::App
                     renderer_->imgui().endFrame();
                     break;
                 }
-                const auto selected = (callbacks.layout && selectedEntitiesProvider_) ? selectedEntitiesProvider_()
-                                                                                     : std::span<const Scene::EntityId>{};
-                const auto frame = Scene::extractSceneFrame(*scene_, renderExtent, true, selected);
+                // 编辑回调可通过 setScene 替换场景，至此才借用编辑来源。
+                const auto& source = game ? game->scene() : *scene_;
+                const auto& background = game ? game->clearColor() : clearColor_;
+                const bool editViewport = callbacks.layout && !game;
+                const auto selected = (editViewport && selectedEntitiesProvider_) ? selectedEntitiesProvider_()
+                                                                                 : std::span<const Scene::EntityId>{};
+                const auto frame = Scene::extractSceneFrame(source, renderExtent, true, selected);
                 renderer_->imgui().endFrame();
                 if (frame)
-                    ensureFrameResources(*frame, static_cast<bool>(callbacks.layout));
+                    ensureFrameResources(*frame, source.environmentPath(), static_cast<bool>(callbacks.layout));
                 if (callbacks.layout && frame && !frame->outlineDraws.empty())
                     ensureOutlineResources();
                 debugLines_.clear();
-                if (callbacks.layout && frame && debugLineBuilder_)
+                if (editViewport && frame && debugLineBuilder_)
                     debugLineBuilder_(*frame, debugLines_);
                 if (callbacks.layout && !debugLines_.empty())
                     ensureDebugLineResources();
@@ -554,21 +568,18 @@ namespace Incubator::App
                 {
                     auto frameInput = frame->input();
                     frameInput.debugLines = debugLines_;
-                    frameInput.wireframe = wireframeEnabled_;
-                    renderer_->drawSceneTarget(sceneOutput_, frameInput, clearColor_, record);
+                    frameInput.wireframe = !game && wireframeEnabled_;
+                    renderer_->drawSceneTarget(sceneOutput_, frameInput, background, record);
                 }
                 else if (callbacks.layout)
-                    renderer_->drawFrame({*extent, {}, {}}, clearColor_, record);
+                    renderer_->drawFrame({*extent, {}, {}}, background, record);
                 else
                 {
                     auto frameInput = frame->input();
-                    frameInput.wireframe = wireframeEnabled_;
-                {
+                    frameInput.wireframe = !game && wireframeEnabled_;
                     // 直接渲染到交换链时不支持离屏阴影Pass，关闭本次帧输入的阴影字段以免越界提交。
-                    auto directInput = frameInput;
-                    directInput.shadow.reset();
-                    renderer_->drawFrame(directInput, clearColor_, record);
-                }
+                    frameInput.shadow.reset();
+                    renderer_->drawFrame(frameInput, background, record);
                 }
             }
             callbacks = {};

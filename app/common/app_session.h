@@ -20,6 +20,11 @@
 
 struct ImDrawList;
 
+namespace Incubator::Game
+{
+    class GameSession;
+}
+
 namespace Incubator::Scene
 {
     struct SceneFrame;
@@ -50,6 +55,9 @@ namespace Incubator::App
         std::function<void(Application&)> layout;
         /// @brief 窗口收到关闭请求时触发；回调可调用 window().setShouldClose(false) 拦截退出。
         std::function<void(Application&)> closeRequested;
+        /// @brief 在 update 前处理切换，返回本帧借用的运行会话，空指针沿用编辑场景。
+        /// @note 本帧结束前不得销毁返回的会话。由 AppSession 在输入后统一推进。
+        std::function<Game::GameSession*(Application&)> beginFrame;
     };
 
     /// @brief 管理单窗口、主线程的应用会话，并独占所有 Loader 路由。
@@ -69,7 +77,7 @@ namespace Incubator::App
                 bind(app, std::move(callbacks.initialize)),     bind(app, std::move(callbacks.update)),
                 bind(app, std::move(callbacks.ui)),             bind(app, std::move(callbacks.cancelInteraction)),
                 bind(app, std::move(callbacks.input)),          bind(app, std::move(callbacks.layout)),
-                bind(app, std::move(callbacks.closeRequested)),
+                bind(app, std::move(callbacks.closeRequested)), bind(app, std::move(callbacks.beginFrame)),
             };
             callbacks = {};
             run(frame);
@@ -164,21 +172,24 @@ namespace Incubator::App
             std::function<void(Render::FrameExtent, const UiInput&)> input;
             std::function<void()> layout;
             std::function<void()> closeRequested;
+            std::function<Game::GameSession*()> beginFrame;
         };
 
-        template <class Application, class... Args>
-        static std::function<void(Args...)> bind(Application& app, std::function<void(Application&, Args...)> callback)
+        template <class Application, class Result, class... Args>
+        static std::function<Result(Args...)> bind(Application& app, std::function<Result(Application&, Args...)> callback)
         {
             if (!callback)
                 return {};
-            return [&app, callback = std::move(callback)](Args... args) { callback(app, std::forward<Args>(args)...); };
+            return [&app, callback = std::move(callback)](Args... args) {
+                return callback(app, std::forward<Args>(args)...);
+            };
         }
 
         void run(FrameCallbacks& callbacks);
         void ensureFxaaResources();
         void ensureDebugLineResources();
         void ensureOutlineResources();
-        void ensureFrameResources(const Scene::SceneFrame& frame, bool hasLayout);
+        void ensureFrameResources(const Scene::SceneFrame& frame, std::string_view environment, bool hasLayout);
         void ensureEnvironment(std::string_view path);
         void registerDefaultLoaders();
         void close() noexcept;
@@ -212,6 +223,7 @@ namespace Incubator::App
         std::unique_ptr<Scene::Scene> scene_;
         std::array<float, 4> clearColor_;
         bool wireframeEnabled_ = false;
+        std::optional<bool> gameFxaa_;  ///< 仅布局时需要运行场景的 FXAA 值，不持有场景引用。
         PreparedResources prepared_{};
         std::function<void(const Scene::SceneFrame&, std::vector<Render::DebugLine>&)> debugLineBuilder_;
         std::function<void()> gpuCleanup_;

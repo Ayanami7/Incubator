@@ -199,8 +199,6 @@ namespace Incubator::Editor
         controller_.setLightGizmoEnabled(debugOptions_.showLightGizmos);
         const auto& io = ImGui::GetIO();
         auto viewportInput = input;
-        viewportInput.keyShift = io.KeyShift;
-        viewportInput.keyCtrl = io.KeyCtrl;
         viewportInput.captureMouse |= viewportAssetDropped_ || ImGui::GetDragDropPayload() != nullptr;
         controller_.input(app, extent, viewportInput, io.MouseDragThreshold);
     }
@@ -335,7 +333,7 @@ namespace Incubator::Editor
 
     void EditorView::drawOrientationGizmo(Editor::EditorApp& app) const
     {
-        if (!viewportOpen_)
+        if (!viewportOpen_ || !app.sceneDrawList())
             return;
         const auto& region = app.viewportRegion();
         const float rawScale = app.window().getContentScale();

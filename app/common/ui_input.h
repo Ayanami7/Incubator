@@ -16,6 +16,7 @@ namespace Incubator::App
         void cancel()
         {
             suspended_ = true;
+            forward_ = left_ = back_ = right_ = false;
         }
 
         /// @brief 采样当前帧经 ImGui 消费判定后的输入状态。
@@ -32,9 +33,12 @@ namespace Incubator::App
                     !raw.mouseButton(Input::MouseButton::Right).down &&
                     !raw.mouseButton(Input::MouseButton::Middle).down && !raw.key(Input::KeyCode::F).down &&
                     !raw.key(Input::KeyCode::W).down && !raw.key(Input::KeyCode::E).down &&
+                    !raw.key(Input::KeyCode::A).down && !raw.key(Input::KeyCode::S).down &&
+                    !raw.key(Input::KeyCode::D).down &&
                     !raw.key(Input::KeyCode::R).down && !raw.key(Input::KeyCode::Z).down &&
                     !raw.key(Input::KeyCode::Y).down && !ImGui::IsMouseDown(0) && !ImGui::IsMouseDown(1) &&
                     !ImGui::IsMouseDown(2) && !ImGui::IsKeyDown(ImGuiKey_F) && !ImGui::IsKeyDown(ImGuiKey_W) &&
+                    !ImGui::IsKeyDown(ImGuiKey_A) && !ImGui::IsKeyDown(ImGuiKey_S) && !ImGui::IsKeyDown(ImGuiKey_D) &&
                     !ImGui::IsKeyDown(ImGuiKey_E) && !ImGui::IsKeyDown(ImGuiKey_R) && !ImGui::IsKeyDown(ImGuiKey_Z) &&
                     !ImGui::IsKeyDown(ImGuiKey_Y))
                     suspended_ = false;
@@ -44,19 +48,44 @@ namespace Incubator::App
                 return Input::ButtonState{ImGui::IsMouseDown(index), ImGui::IsMouseClicked(index, false),
                                           ImGui::IsMouseReleased(index)};
             };
-            return {button(1),
-                    button(2),
-                    {io.MousePos.x, io.MousePos.y},
-                    {io.MouseDelta.x, io.MouseDelta.y},
-                    {io.MouseWheelH, io.MouseWheel},
-                    ImGui::IsKeyPressed(ImGuiKey_F, false),
-                    io.WantCaptureMouse,
-                    io.WantCaptureKeyboard,
-                    button(0),
-                    io.MouseDragMaxDistanceSqr[0]};
+            return {.rotate = button(1),
+                    .pan = button(2),
+                    .position = {io.MousePos.x, io.MousePos.y},
+                    .delta = {io.MouseDelta.x, io.MouseDelta.y},
+                    .scroll = {io.MouseWheelH, io.MouseWheel},
+                    .focusPressed = ImGui::IsKeyPressed(ImGuiKey_F, false),
+                    .captureMouse = io.WantCaptureMouse,
+                    .captureKeyboard = io.WantCaptureKeyboard,
+                    .select = button(0),
+                    .selectDragDistanceSquared = io.MouseDragMaxDistanceSqr[0],
+                    .keyShift = io.KeyShift,
+                    .keyCtrl = io.KeyCtrl,
+                    .keyW = ImGui::IsKeyDown(ImGuiKey_W),
+                    .keyA = ImGui::IsKeyDown(ImGuiKey_A),
+                    .keyS = ImGui::IsKeyDown(ImGuiKey_S),
+                    .keyD = ImGui::IsKeyDown(ImGuiKey_D)};
+        }
+
+        /// @brief 仅允许在视口中开始的移动按键持续生效，键盘归属变化后须重新按下。
+        UiInput sampleViewport(const Input::InputState& raw, const ViewportRegion& region)
+        {
+            const auto& io = ImGui::GetIO();
+            const bool popup = ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId | ImGuiPopupFlags_AnyPopupLevel);
+            auto input = viewportInput(sample(raw), region, io.WantTextInput || popup);
+            const bool enabled = raw.focused() && !raw.focusLost() && !input.captureKeyboard &&
+                                 region.size.x > 0 && region.size.y > 0 && !io.KeyMods;
+            const auto held = [enabled](bool down, ImGuiKey key, bool previous) {
+                return enabled && down && (previous || ImGui::IsKeyPressed(key, false));
+            };
+            input.keyW = forward_ = held(input.keyW, ImGuiKey_W, forward_);
+            input.keyA = left_ = held(input.keyA, ImGuiKey_A, left_);
+            input.keyS = back_ = held(input.keyS, ImGuiKey_S, back_);
+            input.keyD = right_ = held(input.keyD, ImGuiKey_D, right_);
+            return input;
         }
 
     private:
         bool suspended_ = false;
+        bool forward_ = false, left_ = false, back_ = false, right_ = false;
     };
 }  // namespace Incubator::App
