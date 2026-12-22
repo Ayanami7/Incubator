@@ -95,7 +95,7 @@ namespace Incubator::Scene
         EntityId id;
         const Transform& transform;
         bool visible;
-        const std::shared_ptr<const Model::PreparedModel>& model;
+        std::shared_ptr<const Model::PreparedModel> model;
         const std::string& name;
         EntityId parent;
         std::span<const EntityMaterialOverride> materialOverrides;

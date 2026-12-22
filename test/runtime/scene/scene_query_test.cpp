@@ -21,7 +21,7 @@ namespace
     static_assert(std::is_same_v<decltype(EntityView::visible), bool>);
     static_assert(std::is_same_v<decltype(EntityView::transform), const Transform&>);
     static_assert(std::is_same_v<decltype(EntityView::name), const std::string&>);
-    static_assert(std::is_same_v<decltype(EntityView::model), const std::shared_ptr<const Incubator::Model::PreparedModel>&>);
+    static_assert(std::is_same_v<decltype(EntityView::model), std::shared_ptr<const Incubator::Model::PreparedModel>>);
     static_assert(std::is_same_v<decltype(EntityView::materialOverrides), std::span<const EntityMaterialOverride>>);
 
     TEST(SceneQueryTest, DistinguishesMissingEntityFromEntityWithoutModel)
@@ -51,7 +51,7 @@ namespace
             ASSERT_TRUE(found);
             const auto indexed = scene.entityAt(i);
             EXPECT_EQ(&indexed.transform, &found->transform);
-            EXPECT_EQ(&indexed.model, &found->model);
+            EXPECT_EQ(indexed.model, found->model);
             EXPECT_EQ(&indexed.name, &found->name);
             for (const auto& view : {indexed, *found})
             {

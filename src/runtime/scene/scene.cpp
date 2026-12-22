@@ -82,8 +82,9 @@ namespace Incubator::Scene
             registry.emplace<Detail::EntityMetadata>(
                 handle, Detail::EntityMetadata{entity.id, std::move(entity.name), entity.parent, entity.visible});
             registry.emplace<Transform>(handle, std::move(entity.transform));
-            registry.emplace<Detail::ModelBinding>(
-                handle, Detail::ModelBinding{std::move(entity.model), std::move(entity.materialOverrides)});
+            if (entity.model)
+                registry.emplace<Detail::ModelBinding>(
+                    handle, Detail::ModelBinding{std::move(entity.model), std::move(entity.materialOverrides)});
             handles.emplace(entity.id.value(), handle);
             order.push_back(entity.id);
         }
@@ -105,9 +106,12 @@ namespace Incubator::Scene
     EntityView Scene::EntityStorage::read(ECS::Entity handle) const
     {
         const auto& metadata = registry.get<Detail::EntityMetadata>(handle);
-        const auto& binding = registry.get<Detail::ModelBinding>(handle);
-        return {metadata.id, registry.get<Transform>(handle), metadata.visible, binding.model, metadata.name,
-                metadata.parent, binding.materialOverrides};
+        const auto* binding = registry.tryGet<Detail::ModelBinding>(handle);
+        if (binding)
+            return {metadata.id, registry.get<Transform>(handle), metadata.visible, binding->model, metadata.name,
+                    metadata.parent, binding->materialOverrides};
+        return {metadata.id, registry.get<Transform>(handle), metadata.visible, {}, metadata.name,
+                metadata.parent, {}};
     }
 
     EntityId Scene::createEntity(std::shared_ptr<const Model::PreparedModel> model, Transform transform, bool visible,
@@ -275,12 +279,24 @@ namespace Incubator::Scene
 
     bool Scene::setModel(EntityId id, std::shared_ptr<const Model::PreparedModel> model)
     {
-        auto* binding = storage_.registry.tryGet<Detail::ModelBinding>(storage_.handle(id));
-        if (!binding)
+        const auto handle = storage_.handle(id);
+        if (handle == ECS::Entity{})
             return false;
-        if (binding->model != model)
-            binding->materialOverrides.clear();
-        binding->model = std::move(model);
+        if (!model)
+        {
+            storage_.registry.remove<Detail::ModelBinding>(handle);
+            return true;
+        }
+        if (auto* binding = storage_.registry.tryGet<Detail::ModelBinding>(handle))
+        {
+            if (binding->model != model)
+                binding->materialOverrides.clear();
+            binding->model = std::move(model);
+        }
+        else
+        {
+            storage_.registry.emplace<Detail::ModelBinding>(handle, Detail::ModelBinding{std::move(model), {}});
+        }
         return true;
     }
 
@@ -298,12 +314,13 @@ namespace Incubator::Scene
     bool Scene::setMaterialOverride(EntityId id, MaterialOverride overrideValue,
                                     std::shared_ptr<const Model::PreparedMaterialOverride> compiled)
     {
-        auto* binding = storage_.registry.tryGet<Detail::ModelBinding>(storage_.handle(id));
-        if (!binding)
+        const auto handle = storage_.handle(id);
+        if (handle == ECS::Entity{})
             return false;
         if (!overrideValue.valid())
             throw Error::Exception(Error::Code::CONFIG, "Material override parameters are invalid");
-        if (!binding->model)
+        auto* binding = storage_.registry.tryGet<Detail::ModelBinding>(handle);
+        if (!binding || !binding->model)
             throw Error::Exception(Error::Code::CONFIG, "Material override requires an entity model");
         const auto* slot = binding->model->findMaterialSlot(overrideValue.materialSlot);
         if (!slot)

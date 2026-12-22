@@ -85,4 +85,108 @@ namespace
         }
         cleanValidation();
     }
+
+    TEST_F(SceneRegistryIntegrationTest, OptionalModelLifecyclePreservesIdentityOverridesAndPeers)
+    {
+        auto native = window();
+        {
+            Render::Renderer renderer(*native, Render::RendererValidationMode::Required);
+            shaders(renderer);
+            auto model = Model::prepareModel(renderer, Incubator::Test::GLTF, {{}, {}, Render::ShadingMode::Pbr});
+            auto alternate = Model::prepareModel(renderer, Incubator::Test::GLTF, {{}, {}, Render::ShadingMode::Pbr});
+            ASSERT_FALSE(model->draws().empty());
+            const auto drawCount = model->draws().size();
+            const auto& slot = model->materialSlots().at(model->drawMaterialSlots().at(0));
+            Scene::MaterialOverride overrideValue;
+            overrideValue.materialSlot = slot.sourceMaterialIndex;
+            overrideValue.color = {0.2f, 0.6f, 0.4f};
+            auto compiled = Model::prepareMaterialOverride(
+                renderer, *model, overrideValue.materialSlot, overrideValue.color, overrideValue.roughnessMode,
+                overrideValue.roughness, overrideValue.metallicMode, overrideValue.metallic);
+            auto peerCompiled = Model::prepareMaterialOverride(
+                renderer, *model, overrideValue.materialSlot, {0.8f, 0.3f, 0.2f}, overrideValue.roughnessMode,
+                overrideValue.roughness, overrideValue.metallicMode, overrideValue.metallic);
+
+            Scene::Scene scene;
+            const auto parent = scene.createEntity({}, Scene::Transform({2, 0, 0}), true, "Parent");
+            const auto target = scene.createEntity({}, Scene::Transform({0, 1, 0}), true, "Target");
+            const auto peer = scene.createEntity(model, Scene::Transform({10, 0, 0}), true, "Peer");
+            ASSERT_TRUE(scene.setParent(target, parent));
+            ASSERT_TRUE(scene.setMaterialOverride(peer, {overrideValue.materialSlot, {0.8f, 0.3f, 0.2f}},
+                                                  peerCompiled));
+
+            const auto checkMetadata = [&] {
+                ASSERT_EQ(scene.entityCount(), 3u);
+                EXPECT_EQ(scene.entityAt(0).id, parent);
+                EXPECT_EQ(scene.entityAt(1).id, target);
+                EXPECT_EQ(scene.entityAt(2).id, peer);
+                EXPECT_EQ(scene.lookup(target)->parent, parent);
+            };
+            checkMetadata();
+
+            // 空对象未挂模型时不能覆盖材质或走热重载，但可重复卸下。
+            EXPECT_THROW(scene.setMaterialOverride(target, overrideValue, compiled), Error::Exception);
+            EXPECT_FALSE(scene.setReloadedModel(target, model, {}));
+            EXPECT_TRUE(scene.setModel(target, {}));
+
+            // 添加模型 -> 覆盖材质。
+            ASSERT_TRUE(scene.setModel(target, model));
+            ASSERT_TRUE(scene.setMaterialOverride(target, overrideValue, compiled));
+            checkMetadata();
+            ASSERT_EQ(scene.lookup(target)->materialOverrides.size(), 1u);
+            const auto targetWorld = *scene.worldMatrix(target) * model->draws().front().model;
+            const glm::vec3 pickPoint(targetWorld * glm::vec4(-0.6f, 0.1f, 0, 1));
+            const glm::vec3 pickDepth(0, 0, 2);
+            const auto hitWithModel = scene.pick(Math::LineSegment{pickPoint + pickDepth, pickPoint - pickDepth});
+            ASSERT_TRUE(hitWithModel);
+            EXPECT_EQ(hitWithModel->id, target);
+
+            Render::ShadowSettings shadows;
+            shadows.enabled = true;
+            auto frame = Scene::extractSceneFrame(scene, {320, 240}, false, shadows, false, target);
+            ASSERT_TRUE(frame);
+            EXPECT_EQ(frame->draws.size(), 2 * drawCount);
+            EXPECT_EQ(frame->shadowDraws.size(), 2 * drawCount);
+            EXPECT_EQ(frame->outlineDraws.size(), drawCount);
+
+            // 替换为其他模型时清理旧覆盖，再卸下模型后不再参与绘制、拾取和材质编辑。
+            ASSERT_TRUE(scene.setModel(target, alternate));
+            checkMetadata();
+            EXPECT_EQ(scene.lookup(target)->model, alternate);
+            EXPECT_TRUE(scene.lookup(target)->materialOverrides.empty());
+            ASSERT_TRUE(scene.setModel(target, {}));
+            ASSERT_TRUE(scene.setModel(target, {}));
+            checkMetadata();
+            EXPECT_FALSE(scene.lookup(target)->model);
+            EXPECT_TRUE(scene.lookup(target)->materialOverrides.empty());
+            EXPECT_THROW(scene.setMaterialOverride(target, overrideValue, compiled), Error::Exception);
+            EXPECT_FALSE(scene.clearMaterialOverride(target, overrideValue.materialSlot));
+            EXPECT_FALSE(scene.clearMaterialOverrides(target));
+            EXPECT_FALSE(scene.pick(Math::LineSegment{pickPoint + pickDepth, pickPoint - pickDepth}));
+            frame = Scene::extractSceneFrame(scene, {320, 240}, false, shadows, false, target);
+            ASSERT_TRUE(frame);
+            EXPECT_EQ(frame->draws.size(), drawCount);
+            EXPECT_EQ(frame->shadowDraws.size(), drawCount);
+            EXPECT_TRUE(frame->outlineDraws.empty());
+
+            // 同模型 peer 不受影响，热重载仍可正常更新 peer。
+            ASSERT_EQ(scene.lookup(peer)->model, model);
+            ASSERT_EQ(scene.lookup(peer)->materialOverrides.size(), 1u);
+            ASSERT_TRUE(scene.setReloadedModel(peer, alternate, {}));
+            EXPECT_EQ(scene.lookup(peer)->model, alternate);
+            EXPECT_TRUE(scene.lookup(peer)->materialOverrides.empty());
+
+            // 重新添加模型时旧覆盖不会复活，历史恢复仍保持空/有模型组合。
+            const auto withoutTargetModel = scene.captureEntities();
+            ASSERT_TRUE(scene.setModel(target, model));
+            checkMetadata();
+            EXPECT_EQ(scene.lookup(target)->model, model);
+            EXPECT_TRUE(scene.lookup(target)->materialOverrides.empty());
+            scene.restoreEntities(withoutTargetModel);
+            checkMetadata();
+            EXPECT_FALSE(scene.lookup(target)->model);
+            EXPECT_EQ(scene.lookup(peer)->model, alternate);
+        }
+        cleanValidation();
+    }
 }  // namespace

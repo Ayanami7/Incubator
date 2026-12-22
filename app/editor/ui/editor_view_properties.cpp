@@ -240,7 +240,7 @@ namespace Incubator::Editor
 
             if (EditorWidgets::sectionHeader("Model", &EditorIcons::BOX))
             {
-                const auto& model = app.scene().lookup(entityId)->model;
+                const auto model = app.scene().lookup(entityId)->model;
                 const std::string modelPath = model ? model->source().path() : std::string{};
                 ImGui::TextWrapped("%s", modelPath.empty() ? "No model assigned" : modelPath.c_str());
                 if (model)

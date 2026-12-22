@@ -118,4 +118,42 @@ namespace
             EXPECT_FALSE(scene.lookup(id));
         EXPECT_TRUE(other.lookup(external));
     }
+
+    TEST(SceneEcsTest, EmptyEntitySupportsRepeatedDetachAndHierarchyRoundTrip)
+    {
+        Scene scene;
+        const auto parent = scene.createEntity({}, Transform({1, 2, 3}), true, "EmptyParent");
+        const auto child = scene.createEntity({}, Transform({4, 5, 6}), true, "EmptyChild");
+        ASSERT_TRUE(scene.setParent(child, parent));
+        EXPECT_TRUE(scene.setModel(parent, {}));
+        EXPECT_TRUE(scene.setModel(parent, {}));
+        EXPECT_FALSE(scene.setModel({}, {}));
+        EXPECT_FALSE(scene.clearMaterialOverride(parent, 0));
+        EXPECT_FALSE(scene.clearMaterialOverrides(parent));
+        EXPECT_FALSE(scene.setReloadedModel(parent, {}, {}));
+        EXPECT_THROW(scene.setMaterialOverride(parent, {}), Incubator::Error::Exception);
+
+        const auto parentCopy = scene.duplicateEntity(parent);
+        ASSERT_TRUE(scene.lookup(parentCopy));
+        EXPECT_EQ(scene.lookup(parentCopy)->name, "EmptyParent");
+        EXPECT_FALSE(scene.lookup(parentCopy)->model);
+        EXPECT_TRUE(scene.lookup(parentCopy)->materialOverrides.empty());
+        ASSERT_TRUE(scene.setTransform(parent, Transform({10, 0, 0})));
+        EXPECT_EQ(glm::vec3((*scene.worldMatrix(child))[3]), glm::vec3(14, 5, 6));
+
+        const auto file = Incubator::Scene::captureScene(scene, {0, 0, 0, 1});
+        ASSERT_EQ(file.entities.size(), 3u);
+        EXPECT_FALSE(file.entities[0].model);
+        EXPECT_EQ(file.entities[1].parent, 0u);
+        const auto snapshot = scene.captureEntities();
+        scene.clear();
+        scene.restoreEntities(snapshot);
+        ASSERT_EQ(scene.entityCount(), 3u);
+        EXPECT_EQ(scene.entityAt(0).id, parent);
+        EXPECT_EQ(scene.entityAt(1).id, child);
+        EXPECT_EQ(scene.entityAt(2).id, parentCopy);
+        EXPECT_EQ(scene.lookup(child)->parent, parent);
+        EXPECT_FALSE(scene.lookup(parent)->model);
+        EXPECT_TRUE(scene.lookup(parent)->materialOverrides.empty());
+    }
 }  // namespace
