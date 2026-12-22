@@ -23,6 +23,7 @@ namespace
     static_assert(std::is_same_v<decltype(EntityView::name), const std::string&>);
     static_assert(std::is_same_v<decltype(EntityView::model), std::shared_ptr<const Incubator::Model::PreparedModel>>);
     static_assert(std::is_same_v<decltype(EntityView::materialOverrides), std::span<const EntityMaterialOverride>>);
+    static_assert(std::is_same_v<decltype(EntityView::light), std::optional<Incubator::Scene::LightComponent>>);
 
     TEST(SceneQueryTest, DistinguishesMissingEntityFromEntityWithoutModel)
     {

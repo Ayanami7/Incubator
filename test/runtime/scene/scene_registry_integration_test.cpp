@@ -189,4 +189,59 @@ namespace
         }
         cleanValidation();
     }
+
+    TEST_F(SceneRegistryIntegrationTest, FourComponentCombinationsRoundTripIndependently)
+    {
+        auto native = window();
+        {
+            Render::Renderer renderer(*native, Render::RendererValidationMode::Required);
+            shaders(renderer);
+            auto model = Model::prepareModel(renderer, Incubator::Test::GLTF, {{}, {}, Render::ShadingMode::Pbr});
+            Scene::Scene scene;
+            Scene::LightComponent spot;
+            spot.type = Render::LocalLightType::Spot;
+            spot.color = {1.0f, 0.8f, 0.6f};
+            spot.intensity = 7.5f;
+            spot.castShadow = true;
+
+            const auto empty = scene.createEntity({}, Scene::Transform({0, 0, 0}), true, "Empty");
+            const auto modelOnly = scene.createEntity(model, Scene::Transform({1, 0, 0}), true, "ModelOnly");
+            const auto lightOnly = scene.createEntity({}, Scene::Transform({2, 0, 0}), true, "LightOnly");
+            const auto combined = scene.createEntity(model, Scene::Transform({3, 0, 0}), true, "Combined");
+            ASSERT_TRUE(scene.setLight(lightOnly, spot));
+            ASSERT_TRUE(scene.setLight(combined, spot));
+            ASSERT_EQ(scene.lightCount(), 2u);
+
+            const auto copyCombined = scene.duplicateEntity(combined);
+            ASSERT_TRUE(scene.lookup(copyCombined));
+            EXPECT_EQ(scene.lookup(copyCombined)->model, model);
+            EXPECT_EQ(scene.lookup(copyCombined)->light, spot);
+            EXPECT_EQ(scene.lightCount(), 3u);
+
+            // 移除其中一种组件不改变另一种。
+            ASSERT_TRUE(scene.setModel(copyCombined, {}));
+            EXPECT_FALSE(scene.lookup(copyCombined)->model);
+            EXPECT_EQ(scene.lookup(copyCombined)->light, spot);
+            ASSERT_TRUE(scene.removeLight(combined));
+            EXPECT_EQ(scene.lookup(combined)->model, model);
+            EXPECT_FALSE(scene.lookup(combined)->light);
+            EXPECT_EQ(scene.lightCount(), 2u);
+
+            const auto snapshot = scene.captureEntities();
+            scene.clear();
+            scene.restoreEntities(snapshot);
+            EXPECT_FALSE(scene.lookup(empty)->model);
+            EXPECT_FALSE(scene.lookup(empty)->light);
+            EXPECT_EQ(scene.lookup(modelOnly)->model, model);
+            EXPECT_FALSE(scene.lookup(modelOnly)->light);
+            EXPECT_FALSE(scene.lookup(lightOnly)->model);
+            EXPECT_EQ(scene.lookup(lightOnly)->light, spot);
+            EXPECT_EQ(scene.lookup(combined)->model, model);
+            EXPECT_FALSE(scene.lookup(combined)->light);
+            EXPECT_FALSE(scene.lookup(copyCombined)->model);
+            EXPECT_EQ(scene.lookup(copyCombined)->light, spot);
+            EXPECT_EQ(scene.lightCount(), 2u);
+        }
+        cleanValidation();
+    }
 }  // namespace

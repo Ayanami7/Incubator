@@ -100,6 +100,14 @@ namespace Incubator::Scene
         bool clearMaterialOverride(EntityId id, uint32_t materialSlot);
         /// @brief 清除实体的全部材质覆盖。
         bool clearMaterialOverrides(EntityId id);
+        /// @brief 返回当前已挂载的局部光源组件数量（包含隐藏与禁用实体）。
+        size_t lightCount() const noexcept;
+        /// @brief 判断当前场景是否还能再挂载指定数量的局部光源组件。
+        bool canAddLights(size_t count) const noexcept;
+        /// @brief 为实体挂载或更新局部光源组件；无效 ID 返回 false，参数非法或超限抛 CONFIG 并保留原状态。
+        bool setLight(EntityId id, LightComponent light);
+        /// @brief 移除实体的局部光源组件；无效 ID 或未挂载时返回 false，不影响模型与实体层级。
+        bool removeLight(EntityId id);
         /// @brief 设置或解除实体的父级（传入无效 EntityId 表示解除挂接），保留局部 Transform。
         /// @return 实体或非空父级不存在、自挂接或形成循环时返回 false 且保持原关系；重复设置同一父级返回 true。
         bool setParent(EntityId id, EntityId parent);

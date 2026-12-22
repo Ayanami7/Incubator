@@ -11,6 +11,7 @@
 #include <vector>
 
 #include "runtime/core/utils/utf8.h"
+#include "runtime/render/lighting.h"
 #include "runtime/render/material.h"
 #include "runtime/scene/transform.h"
 
@@ -88,7 +89,38 @@ namespace Incubator::Scene
         uint64_t value_ = 0;
     };
 
-    /// @brief 实体的只读视图，按值保存身份、父级与可见性，其余字段借用场景数据。
+    /// @brief 挂载在实体上的局部光源组件；位置与朝向由实体层级 Transform 提供。
+    struct LightComponent
+    {
+        Render::LocalLightType type = Render::LocalLightType::Point;
+        bool enabled = true;
+        glm::vec3 color{1.0f, 1.0f, 1.0f};  ///< 有限的线性 RGB，各分量位于 [0, 1]。
+        float intensity = 5.0f;             ///< 有限非负辐射强度。
+        float range = 10.0f;                ///< 有限正衰减半径（> 0）。
+        float innerConeAngle = 0.35f;       ///< 聚光灯内半角（弧度），位于 [0, outerConeAngle]。
+        float outerConeAngle = 0.6f;        ///< 聚光灯外半角（弧度），位于 [innerConeAngle, pi/2)。
+        bool castShadow = false;            ///< 聚光灯是否投射阴影，点光源保留此值但投影时忽略。
+
+        /// @brief 检查光源类型、颜色、强度、范围与锥角是否满足渲染输入约定。
+        bool valid() const noexcept
+        {
+            const Render::LocalLight probe{
+                .type = type,
+                .enabled = enabled,
+                .color = color,
+                .intensity = intensity,
+                .range = range,
+                .innerConeAngle = innerConeAngle,
+                .outerConeAngle = outerConeAngle,
+                .castShadow = castShadow,
+            };
+            return probe.valid();
+        }
+
+        bool operator==(const LightComponent&) const = default;
+    };
+
+    /// @brief 实体的只读视图，按值保存身份、父级、可见性与可选组件状态，其余字段借用场景数据。
     /// @note 仅在所属场景存活且数据未修改时使用。写入后重新查询，跨帧保存 ID 或快照。
     struct EntityView
     {
@@ -99,10 +131,11 @@ namespace Incubator::Scene
         const std::string& name;
         EntityId parent;
         std::span<const EntityMaterialOverride> materialOverrides;
+        std::optional<LightComponent> light;
     };
 
     /// @brief 编辑历史持有的实体快照，保留逻辑身份与局部状态。
-    /// @note 名称和覆盖列表按值复制，模型与已准备的覆盖材质共享只读资源。
+    /// @note 名称、覆盖列表与灯光组件按值复制，模型与已准备的覆盖材质共享只读资源。
     struct EntitySnapshot
     {
         EntityId id;
@@ -112,6 +145,7 @@ namespace Incubator::Scene
         std::string name;
         EntityId parent;
         std::vector<EntityMaterialOverride> materialOverrides;
+        std::optional<LightComponent> light;
 
     private:
         friend class Scene;
