@@ -83,6 +83,20 @@ namespace Incubator::Editor
         /// @brief 创建一个无模型的空节点并选中，压入一条撤销记录。
         Scene::EntityId createEmpty(Scene::Scene& scene, const std::array<float, 4>& clearColor,
                                     std::string name = "Empty Object");
+        /// @brief 创建一个带局部光源组件的实体并选中；满额时在创建前拒绝且不改状态。
+        Scene::EntityId createLight(Scene::Scene& scene, const std::array<float, 4>& clearColor,
+                                    Render::LocalLightType type, std::string name = {});
+        /// @brief 为指定实体添加、替换或卸下（传入 nullptr）模型组件；等值不入栈。
+        bool setEntityModel(Scene::Scene& scene, const std::array<float, 4>& clearColor, Scene::EntityId id,
+                            std::shared_ptr<const Model::PreparedModel> model);
+        /// @brief 从资产路径准备模型并挂载/替换至指定实体；准备失败时不修改场景或历史。
+        bool setEntityModelFromPath(Scene::Scene& scene, const std::array<float, 4>& clearColor, Scene::EntityId id,
+                                    std::string_view path, Model::PrepareOptions options = PREVIEW_OPTIONS);
+        /// @brief 为指定实体挂载或编辑局部光源组件；参数非法或超限拒绝且不改状态，等值不入栈。
+        bool setEntityLight(Scene::Scene& scene, const std::array<float, 4>& clearColor, Scene::EntityId id,
+                            const Scene::LightComponent& light);
+        /// @brief 移除指定实体的局部光源组件，保留实体、模型与层级。
+        bool removeEntityLight(Scene::Scene& scene, const std::array<float, 4>& clearColor, Scene::EntityId id);
         bool rename(Scene::Scene& scene, const std::array<float, 4>& clearColor, std::string name);
         bool setVisible(Scene::Scene& scene, const std::array<float, 4>& clearColor, bool visible);
         /// @brief 统一设置选中实体的可见性，有实际修改时记为一次编辑。
