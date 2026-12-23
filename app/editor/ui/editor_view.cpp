@@ -62,6 +62,7 @@ namespace Incubator::Editor
                                           app.userConfig().projectsRootWritable, configuredProjectsRoot);
         controller_.setBeforeProjectSwitchCallback([this](EditorApp& currentApp) {
             clearMaterialPreviews(currentApp);
+            resetNewScriptDialog();
         });
         const auto defaultStudioRoot = !launch.defaultStudioRoot.empty()
                                            ? launch.defaultStudioRoot
@@ -232,6 +233,7 @@ namespace Incubator::Editor
         documentDialogs(app);
         createStudioCopyDialog(app);
         newProjectDialog(app);
+        newScriptDialog(app);
         projectsDialog(app);
         saveCameraBookmarkDialog(app);
         aboutDialog(app);

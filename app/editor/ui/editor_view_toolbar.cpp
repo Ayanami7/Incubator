@@ -184,7 +184,7 @@ namespace Incubator::Editor
         if (ImGui::BeginViewportSideBar("##toolbar", ImGui::GetMainViewport(), ImGuiDir_Up, barHeight, flags))
         {
             ImGui::BeginDisabled(!canPlay());
-            if (ImGui::Button("Play"))
+            if (ImGui::Button("Play") && canPlay())
                 playAction_ = PlayAction::Play;
             ImGui::SetItemTooltip("Run a copy of the current scene");
             ImGui::EndDisabled();

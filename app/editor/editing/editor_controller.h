@@ -270,6 +270,12 @@ namespace Incubator::Editor
         std::optional<std::string> importExternalModel(Resource::AssetSource& assetSource,
                                                        const std::filesystem::path& externalPath);
         std::optional<std::string> importExternalModel(EditorApp& app, const std::filesystem::path& externalPath);
+        /// @brief 在当前活动项目的 assets/scripts/ 下独占新建默认 Lua 脚本并刷新聚焦。
+        /// @note 文件操作不改变场景选择、脏状态或 Undo/Redo 历史；刷新失败时仍返回已创建路径。
+        std::optional<std::string> createScript(Resource::AssetSource& assetSource, std::string_view rawName,
+                                                std::string* outError = nullptr);
+        std::optional<std::string> createScript(EditorApp& app, std::string_view rawName,
+                                                std::string* outError = nullptr);
         /// @brief 返回当前目录中最近导入并定位的模型路径，空串表示没有定位项。
         const std::string& focusedAssetPath() const noexcept
         {

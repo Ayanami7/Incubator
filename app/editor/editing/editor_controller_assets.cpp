@@ -6,6 +6,7 @@
 #include <utility>
 
 #include "app/editor/assets/editor_primitives.h"
+#include "app/editor/assets/editor_script_creation.h"
 #include "app/editor/editor_app.h"
 #include "runtime/core/error/error.h"
 #include "runtime/core/log/logger.h"
@@ -138,6 +139,58 @@ namespace Incubator::Editor
                                                                     const std::filesystem::path& externalPath)
     {
         return importExternalModel(app.assetSource(), externalPath);
+    }
+
+    std::optional<std::string> EditorController::createScript(Resource::AssetSource& assetSource,
+                                                              std::string_view rawName, std::string* outError)
+    {
+        if (outError)
+            outError->clear();
+        if (!projectRoot_)
+        {
+            const std::string msg = "Open or create a project before creating a script.";
+            if (outError)
+                *outError = msg;
+            operations_.setStatus(msg, true);
+            Log::Registry::get("editor").error("{}", msg);
+            return std::nullopt;
+        }
+
+        std::string virtualPath;
+        try
+        {
+            virtualPath = createProjectScript(assetSource, rawName);
+        }
+        catch (const Error::Exception& error)
+        {
+            if (outError)
+                *outError = error.message();
+            operations_.setStatus(error.message(), true);
+            Log::Registry::get("editor").error("{}", error.message());
+            return std::nullopt;
+        }
+
+        if (browseDirectory(DEFAULT_SCRIPT_DIRECTORY, &assetSource))
+        {
+            focusedAssetPath_ = virtualPath;
+            operations_.setStatus("Created script: " + virtualPath, NoticeLevel::Success);
+        }
+        else
+        {
+            const std::string warning = fmt::format(
+                "Created script '{}', but failed to refresh assets: {}", virtualPath, assetError_);
+            if (outError)
+                *outError = warning;
+            operations_.setStatus(warning, NoticeLevel::Warning);
+            Log::Registry::get("editor").warn("{}", warning);
+        }
+        return virtualPath;
+    }
+
+    std::optional<std::string> EditorController::createScript(EditorApp& app, std::string_view rawName,
+                                                              std::string* outError)
+    {
+        return createScript(app.assetSource(), rawName, outError);
     }
 
     bool EditorController::reloadAsset(Scene::Scene& scene, std::string_view virtualPath)

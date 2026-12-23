@@ -11,6 +11,7 @@ add_executable(editor_cpu_test
     editor_user_data_cpu_test.cpp
     editor_studio_recovery_cpu_test.cpp
     editor_primitives_cpu_test.cpp
+    editor_script_creation_cpu_test.cpp
     editor_alignment_cpu_test.cpp
     camera_bookmarks_cpu_test.cpp
     orientation_gizmo_cpu_test.cpp
@@ -25,6 +26,7 @@ add_executable(editor_test
     editor_play_test.cpp
     editor_movement_test.cpp
     editor_asset_workflow_test.cpp
+    editor_script_creation_test.cpp
     editor_command_feedback_test.cpp
     editor_workspace_docs_test.cpp
     editor_workspace_layout_test.cpp

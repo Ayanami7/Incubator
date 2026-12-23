@@ -120,6 +120,8 @@ namespace Incubator::Editor
         void documentDialogs(EditorApp& app);
         void createStudioCopyDialog(EditorApp& app);
         void newProjectDialog(EditorApp& app);
+        void newScriptDialog(EditorApp& app);
+        void resetNewScriptDialog() noexcept;
         void projectsDialog(EditorApp& app);
         void saveCameraBookmarkDialog(EditorApp& app);
         void openProjectWithPicker(EditorApp& app);
@@ -213,6 +215,12 @@ namespace Incubator::Editor
         DocumentDialog documentDialog_ = DocumentDialog::None;
         bool studioCopyModalOpen_ = false;
         bool newProjectModalOpen_ = false;
+        bool newScriptModalRequested_ = false;
+        bool newScriptModalOpen_ = false;
+        bool revealCreatedScript_ = false;
+        std::array<char, 128> newScriptName_{};
+        std::string newScriptError_;
+        std::optional<std::filesystem::path> newScriptProjectRoot_;
         bool projectsModalRequested_ = false;
         FocusViewportState focusViewport_{};
         bool saveCameraBookmarkRequested_ = false;

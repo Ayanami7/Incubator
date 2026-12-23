@@ -6,6 +6,7 @@
 #include <imgui_internal.h>
 #include <utility>
 
+#include "app/editor/assets/editor_script_creation.h"
 #include "app/editor/editor_resources.h"
 #include "app/editor/ui/editor_theme.h"
 #include "app/editor/ui/editor_widgets.h"
@@ -537,6 +538,110 @@ namespace Incubator::Editor
             controller_.cancelNewProject();
         if (!open || !controller_.isNewProjectOpen())
             newProjectModalOpen_ = false;
+    }
+
+    void EditorView::resetNewScriptDialog() noexcept
+    {
+        newScriptModalRequested_ = false;
+        newScriptModalOpen_ = false;
+        newScriptName_.fill('\0');
+        newScriptError_.clear();
+        newScriptProjectRoot_.reset();
+    }
+
+    void EditorView::newScriptDialog(EditorApp& app)
+    {
+        constexpr auto TITLE = "New Script";
+        if (newScriptModalOpen_ || newScriptModalRequested_)
+        {
+            if (!controller_.projectRoot().has_value() || newScriptProjectRoot_ != controller_.projectRoot())
+            {
+                if (newScriptModalOpen_ && ImGui::IsPopupOpen(TITLE) && beginCenteredModal(TITLE, 28.0f))
+                {
+                    ImGui::CloseCurrentPopup();
+                    ImGui::EndPopup();
+                }
+                resetNewScriptDialog();
+                return;
+            }
+        }
+        if (std::exchange(newScriptModalRequested_, false))
+        {
+            newScriptModalOpen_ = true;
+            ImGui::OpenPopup(TITLE);
+        }
+        if (!newScriptModalOpen_)
+            return;
+        if (!ImGui::IsPopupOpen(TITLE))
+        {
+            resetNewScriptDialog();
+            return;
+        }
+
+        bool open = true;
+        if (beginCenteredModal(TITLE, 28.0f, &open))
+        {
+            if (ImGui::IsWindowAppearing())
+                ImGui::SetKeyboardFocusHere();
+            ImGui::TextDisabled("Folder: assets/%s/", DEFAULT_SCRIPT_DIRECTORY.data());
+            ImGui::Spacing();
+            ImGui::TextUnformatted("Script name");
+            ImGui::SetNextItemWidth(-1);
+            const bool enter = ImGui::InputText("##new-script-name", newScriptName_.data(), newScriptName_.size(),
+                                                ImGuiInputTextFlags_EnterReturnsTrue);
+
+            const std::string_view rawName(newScriptName_.data());
+            if (!rawName.empty())
+            {
+                try
+                {
+                    const std::string preview = normalizeNewScriptPath(rawName);
+                    ImGui::TextDisabled("Target: assets/%s", preview.c_str());
+                }
+                catch (const Error::Exception& error)
+                {
+                    ImGui::PushTextWrapPos();
+                    ImGui::TextColored(EditorTheme::errorColor(), "%s", error.message().c_str());
+                    ImGui::PopTextWrapPos();
+                }
+            }
+            else
+            {
+                ImGui::TextDisabled("Target: assets/%s/<name>.lua", DEFAULT_SCRIPT_DIRECTORY.data());
+            }
+
+            if (!newScriptError_.empty())
+            {
+                ImGui::PushTextWrapPos();
+                ImGui::TextColored(EditorTheme::errorColor(), "%s", newScriptError_.c_str());
+                ImGui::PopTextWrapPos();
+            }
+
+            ImGui::Separator();
+            const bool escape = ImGui::IsKeyPressed(ImGuiKey_Escape, false);
+            if (ImGui::Button("Cancel") || escape)
+            {
+                open = false;
+            }
+            else if (confirmButton("Create") || enter)
+            {
+                std::string error;
+                if (controller_.createScript(app, rawName, &error))
+                {
+                    revealCreatedScript_ = true;
+                    open = false;
+                }
+                else
+                {
+                    newScriptError_ = std::move(error);
+                }
+            }
+            if (!open)
+                ImGui::CloseCurrentPopup();
+            ImGui::EndPopup();
+        }
+        if (!open)
+            resetNewScriptDialog();
     }
 
     void EditorView::projectsDialog(EditorApp& app)

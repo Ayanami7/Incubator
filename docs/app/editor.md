@@ -23,9 +23,9 @@
 
 控件请求在下一帧起始时生效。Play 启动时通过当前项目的 `AssetSource` 读取并执行已挂载的 Lua 5.5.1 实体脚本（无脚本场景不创建 VM）；运行与停止均不影响原场景选择、历史和文件。
 
-### 挂载与运行 Lua 实体脚本
+### 创建、挂载与运行 Lua 实体脚本
 
-1. 在项目 `assets/scripts/` 下使用外部编辑器创建 `.lua` 脚本（如 `player.lua`、`spin.lua`，完整示例见 [Game 文档](../runtime/game.md#完整示例)）。
+1. 在活动项目的 Edit 状态下，点击 `Assets` 工具栏的 `New Script`（无活动项目或 Play / Pause 期间不可用）。输入文件名（允许省略一个不区分大小写的 `.lua` 后缀，首字符须为 ASCII 字母或下划线，其余为 ASCII 字母、数字或下划线，拒绝路径、空白、重复扩展名及 Windows 保留设备名），点击 `Create` 或按 `Enter` 在 `assets/scripts/` 下独占新建默认行为模板（UTF-8 无 BOM、LF、末尾换行，不会覆盖同名文件）。创建成功后自动刷新并聚焦新条目，但不自动打开、执行、选中实体或挂载；**文件创建属于磁盘操作，不随场景 Undo/Redo 撤销**。也可以继续在外部编辑器中创建 `.lua` 脚本（包括已有中文路径）。
 2. 在 `Objects` 单选目标实体，点击 `Assets` 面板中 `.lua` 文件行的 `Attach Script`（已有脚本时显示 `Replace Script`）；也可以通过 `Properties → Object → Add Component → Script` 跳转至 `Assets` 面板。多选或无选中时挂载按钮禁用。
 3. `Properties → Object` 的 `Script` 区块显示规范化相对路径，并提供 `Replace` 与 `Remove`。添加、替换、移除均记入 Undo/Redo 历史；缺失脚本文件不影响场景打开、保存与修复。
 4. 无需选中任何对象，直接点击顶部 `Play` 即可同时运行所有挂载了脚本的实体。停止后在外部修改脚本（例如调整移动速度），再次点击 `Play` 立即生效，无需重新编译 C++。

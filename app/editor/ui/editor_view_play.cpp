@@ -13,6 +13,7 @@ namespace Incubator::Editor
     {
         return requestedDocumentDialog() == DocumentDialog::None && documentDialog_ == DocumentDialog::None &&
                !controller_.isCreateStudioCopyOpen() && !controller_.isNewProjectOpen() &&
+               !newScriptModalRequested_ && !newScriptModalOpen_ &&
                !projectsModalRequested_ && !saveCameraBookmarkRequested_;
     }
 
