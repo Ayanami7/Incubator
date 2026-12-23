@@ -21,16 +21,17 @@
 2. 运行期间单视口占用工作区，顶部显示状态、运行秒数和对象数。使用 `Pause` 暂停、`Resume` 继续。失焦、最小化或视口尺寸无效时自动暂停，恢复窗口后须手动继续。
 3. 点击 `Stop` 返回编辑。运行和暂停期间不处理编辑、文件、项目、资产与书签操作。运行改动随副本释放，原选择、历史和文件关联保留。关闭窗口会先结束运行，再检查编辑文档的未保存改动，取消关闭后回到编辑模式。
 
-控件请求在下一帧起始时生效。普通 Play 只预览场景，没有默认玩家或移动绑定。
+控件请求在下一帧起始时生效。Play 启动时通过当前项目的 `AssetSource` 读取并执行已挂载的 Lua 5.5.1 实体脚本（无脚本场景不创建 VM）；运行与停止均不影响原场景选择、历史和文件。
 
-### 运行选中对象移动示例
+### 挂载与运行 Lua 实体脚本
 
-1. 创建一个根对象（例如 Cube 或 Empty Object），再在附近放置一个独立的方块作为静止参照。
-2. 创建 Camera，将它拖到根对象下，勾选 `Primary camera`。将相机局部位置设为 `(0, 2, 5)`，局部旋转设为 `(-20°, 0°, 0°)`，让它略微向下看。
-3. 单选根对象，点击 Play 旁的 `Move selected (WASD)`。空选、多选和选中子对象时该按钮不可用。
-4. 在聚焦的运行视口中按 W/S 沿世界 −Z/+Z 移动，A/D 沿 −X/+X 移动。速度为每秒 3 个世界单位，斜向移动不会加速。子相机通过父子层级跟随；没有主相机时仍从开局观察视角观看。
+1. 在项目 `assets/scripts/` 下使用外部编辑器创建 `.lua` 脚本（如 `player.lua`、`spin.lua`，完整示例见 [Game 文档](../runtime/game.md#完整示例)）。
+2. 在 `Objects` 单选目标实体，点击 `Assets` 面板中 `.lua` 文件行的 `Attach Script`（已有脚本时显示 `Replace Script`）；也可以通过 `Properties → Object → Add Component → Script` 跳转至 `Assets` 面板。多选或无选中时挂载按钮禁用。
+3. `Properties → Object` 的 `Script` 区块显示规范化相对路径，并提供 `Replace` 与 `Remove`。添加、替换、移除均记入 Undo/Redo 历史；缺失脚本文件不影响场景打开、保存与修复。
+4. 无需选中任何对象，直接点击顶部 `Play` 即可同时运行所有挂载了脚本的实体。停止后在外部修改脚本（例如调整移动速度），再次点击 `Play` 立即生效，无需重新编译 C++。
+5. 文本输入、弹窗、组合键或视口失去键盘焦点时，`Input.movement()` 返回 `(0, 0)`。装载或 `start` 失败会阻止启动并显示 `Cannot start Play`；`update` 失败会立即停止剩余回调，并在下一帧退回编辑模式，保留未保存修改和撤销栈，错误信息显示在状态栏与 `Console`。
 
-文本输入、弹窗、组合键或视口失去键盘焦点时，移动输入会被屏蔽，返回视口后需重新按键。停止后，编辑对象保留原位置。再次启动示例时，目标由当前选择确定。
+> 仅运行用户主动 Play 的本地受信任项目脚本；打开项目、载入场景、浏览资产、缩略图生成与 Demo 均不执行脚本。
 
 ## 构建与启动
 
@@ -122,7 +123,7 @@
 
 ### 5. 文件工作流、快捷键与截图
 
-- **持久化、项目切换与安全写盘**：`File` 菜单提供卡片化 `Projects...` 管理弹窗（集中展示当前活动项目、默认项目根目录与可一键更改按钮、`New Project...`/`Open Project...` 入口以及带 `Ready`/`Missing` 徽章与单项 `Open`/`Remove` 操作的最近项目卡片列表），并保留 `New Project...`（可选 `Studio` / `Blank` 模板并支持勾选设为默认项目根目录写回 `projects_root.txt`）、`Open Project...`、`Open Recent`（跨项目自动安全换绑 `AssetSource` 并清空缩略图与旧 HDRI 缓存，含 `Clear Recent`）、`Open Scene...`、`Save`（`Ctrl+S`）、`Save As...` 与 `Create Studio Copy from Template...`。未保存修改会在切换/新建项目、打开、清空与退出前弹出确认框。保存先写同目录临时文件、刷盘关闭后再原子替换目标，有实体相机时写出 JSON `1.7`，否则写出 `1.6`（读取兼容 `1.0`–`1.5` 并一次性转换旧 `localLights` 为实体）。
+- **持久化、项目切换与安全写盘**：`File` 菜单提供卡片化 `Projects...` 管理弹窗（集中展示当前活动项目、默认项目根目录与可一键更改按钮、`New Project...`/`Open Project...` 入口以及带 `Ready`/`Missing` 徽章与单项 `Open`/`Remove` 操作的最近项目卡片列表），并保留 `New Project...`（可选 `Studio` / `Blank` 模板并支持勾选设为默认项目根目录写回 `projects_root.txt`）、`Open Project...`、`Open Recent`（跨项目自动安全换绑 `AssetSource` 并清空缩略图与旧 HDRI 缓存，含 `Clear Recent`）、`Open Scene...`、`Save`（`Ctrl+S`）、`Save As...` 与 `Create Studio Copy from Template...`。未保存修改会在切换/新建项目、打开、清空与退出前弹出确认框。保存先写同目录临时文件、刷盘关闭后再原子替换目标，有脚本组件时写出 JSON `1.8`，否则有实体相机时写出 `1.7`，其余写出 `1.6`（读取兼容 `1.0`–`1.7` 并一次性转换旧 `localLights` 为实体）。
   > **构建副本提示**：从 `build/<配置>/bin/` 运行且未指定 `--project` / `--scene` 时，默认编辑 `<默认项目根目录>/Studio/` 下的工作副本（优先由 `%LOCALAPPDATA%/Incubator/projects_root.txt` 指定，未配置时回退至 `Documents/Incubator/Studio/`；模板更新与增量构建不覆盖）；如需修改内置模板源资产，应编辑仓库 `assets/templates/studio/` 并登记部署规则。
 - **顶部工具栏**：提供新建、打开、保存、另存、导入，以及带具体操作名悬浮提示的 Undo/Redo 按钮和历史下拉列表（可高亮当前步、标识已保存修订并点击任意历史步骤直接跳转）。新建后开启未命名文档并清空文档历史。
 - **未保存保护**：状态栏圆点表示文档存在未保存修改。此时新建、打开、清空或退出会弹出居中确认框，提供 `Save`、`Discard` 与 `Cancel`。文件对话框和确认框均可用 `Esc` 取消。
