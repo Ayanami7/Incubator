@@ -9,34 +9,11 @@
 
 namespace Incubator::Editor
 {
-    namespace
-    {
-        bool sceneHasScript(const Scene::Scene& scene) noexcept
-        {
-            for (size_t i = 0; i < scene.entityCount(); ++i)
-            {
-                if (scene.entityAt(i).script.has_value())
-                    return true;
-            }
-            return false;
-        }
-    }  // namespace
     bool EditorView::canPlay() const
     {
         return requestedDocumentDialog() == DocumentDialog::None && documentDialog_ == DocumentDialog::None &&
                !controller_.isCreateStudioCopyOpen() && !controller_.isNewProjectOpen() &&
                !projectsModalRequested_ && !saveCameraBookmarkRequested_;
-    }
-
-    std::optional<Scene::EntityId> EditorView::selectedRoot(const Scene::Scene& scene) const
-    {
-        const auto selected = controller_.selectedEntities();
-        if (selected.size() != 1)
-            return std::nullopt;
-        const auto entity = scene.lookup(selected.front());
-        if (!entity || entity->parent.valid())
-            return std::nullopt;
-        return entity->id;
     }
 
     Game::GameSession* EditorView::beginFrame(EditorApp& app)
@@ -56,29 +33,15 @@ namespace Incubator::Editor
         switch (action)
         {
             case PlayAction::Play:
-            case PlayAction::MoveSelected:
             {
                 if (!canPlay())
-                    break;
-                const bool hasScripts = sceneHasScript(app.scene());
-                if (action == PlayAction::MoveSelected && hasScripts)
-                {
-                    controller_.operations().setStatus("MoveSelected is disabled when the scene contains scripts",
-                                                       true);
-                    break;
-                }
-                const auto target = action == PlayAction::MoveSelected ? selectedRoot(app.scene()) : std::nullopt;
-                if (action == PlayAction::MoveSelected && !target)
                     break;
                 controller_.commitPanelTransactions(app);
                 controller_.cancelInteraction(app.scene(), app.clearColor(), true, true);
                 activeViewportContext_.reset();
                 try
                 {
-                    if (action == PlayAction::Play)
-                        game_.emplace(app.scene(), app.clearColor(), app.assetSource());
-                    else
-                        game_.emplace(app.scene(), app.clearColor(), target);
+                    game_.emplace(app.scene(), app.clearColor(), app.assetSource());
                 }
                 catch (const Error::Exception& error)
                 {

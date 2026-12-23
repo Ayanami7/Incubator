@@ -12,6 +12,7 @@
 
 #include "runtime/core/log/logger.h"
 #include "runtime/core/utils/utf8.h"
+#include "test/support/script_fixture.h"
 
 namespace
 {
@@ -36,6 +37,19 @@ namespace
         check(controller.setMaterialOverride(app, material), "Material override failed");
         auto& edits = controller.operations();
         check(edits.setEntityLight(app.scene(), app.clearColor(), cube, {}), "Light attachment failed");
+        Incubator::Test::writeTestScript(app.assetSource().root(), "scripts/player.lua", R"lua(
+local Player = {}
+function Player:start(entity)
+    self.speed = 3
+end
+function Player:update(dt)
+    local x, z = Input.movement()
+    self.entity:translate(x * self.speed * dt, 0, z * self.speed * dt)
+end
+return Player
+)lua");
+        check(edits.setEntityScript(app.scene(), app.clearColor(), cube, "scripts/player.lua"),
+              "Script attachment failed");
         const auto camera = edits.createCamera(app.scene(), app.clearColor());
         check(controller.setParent(app, camera, cube), "Camera parenting failed");
         check(edits.setTransform(app.scene(), app.clearColor(), LOCAL_CAMERA), "Camera transform failed");
@@ -191,7 +205,7 @@ namespace
         };
         callbacks.layout = [&](auto& session) {
             if (frame == 3 || frame == 11 || frame == 21)
-                press("##toolbar", "Move selected (WASD)");
+                press("##toolbar", "Play");
             if (frame == 6)
                 press("##play", "Pause");
             if (frame == 8)

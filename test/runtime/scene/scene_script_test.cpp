@@ -82,11 +82,11 @@ namespace Incubator::Scene
 
         // cloneForPlay 保留脚本引用且与源场景隔离。
         const auto playCopy = scene.cloneForPlay();
-        ASSERT_NE(playCopy.scene, nullptr);
-        ASSERT_EQ(playCopy.scene->entityCount(), scene.entityCount());
-        ASSERT_TRUE(playCopy.scene->entityAt(1).script.has_value());
-        EXPECT_EQ(playCopy.scene->entityAt(1).script->path, "scripts/player.lua");
-        ASSERT_TRUE(playCopy.scene->setScriptComponent(playCopy.scene->entityAt(1).id, "scripts/play_only.lua"));
+        ASSERT_NE(playCopy, nullptr);
+        ASSERT_EQ(playCopy->entityCount(), scene.entityCount());
+        ASSERT_TRUE(playCopy->entityAt(1).script.has_value());
+        EXPECT_EQ(playCopy->entityAt(1).script->path, "scripts/player.lua");
+        ASSERT_TRUE(playCopy->setScriptComponent(playCopy->entityAt(1).id, "scripts/play_only.lua"));
         EXPECT_EQ(scene.lookup(child)->script->path, "scripts/player.lua");
 
         // 移除脚本不影响实体和相机组件。

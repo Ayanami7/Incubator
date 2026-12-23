@@ -48,9 +48,10 @@ namespace
             ASSERT_EQ(saved.entities.front().materialOverrides.size(), 1u);
             EXPECT_EQ(saved.entities.front().materialOverrides.front(), value);
 
-            auto [copy, target] = source.cloneForPlay(lamp);
+            auto copy = source.cloneForPlay();
+            const auto copyLamp = copy->entityAt(0).id;
             {
-                const auto entity = copy->lookup(target);
+                const auto entity = copy->lookup(copyLamp);
                 ASSERT_TRUE(entity);
                 EXPECT_EQ(entity->model, modelRef.lock());
                 EXPECT_EQ(entity->light, source.lookup(lamp)->light);
@@ -77,11 +78,11 @@ namespace
                 renderer.drawFrame(frame->input(), {0, 0, 0, 1});
             };
             drawScene(*copy);
-            ASSERT_TRUE(copy->setModel(target, {}));
-            EXPECT_TRUE(copy->lookup(target)->materialOverrides.empty());
-            EXPECT_TRUE(copy->lookup(target)->light);
+            ASSERT_TRUE(copy->setModel(copyLamp, {}));
+            EXPECT_TRUE(copy->lookup(copyLamp)->materialOverrides.empty());
+            EXPECT_TRUE(copy->lookup(copyLamp)->light);
             EXPECT_TRUE(copy->primaryCamera());
-            ASSERT_TRUE(copy->destroyEntity(target));
+            ASSERT_TRUE(copy->destroyEntity(copyLamp));
             copy.reset();
 
             ASSERT_FALSE(modelRef.expired());
@@ -89,8 +90,8 @@ namespace
             drawScene(source);
             auto second = source.cloneForPlay();
             source.clear();
-            drawScene(*second.scene);
-            second.scene.reset();
+            drawScene(*second);
+            second.reset();
             EXPECT_TRUE(modelRef.expired());
             EXPECT_TRUE(materialRef.expired());
         }

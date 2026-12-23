@@ -2,7 +2,6 @@
 
 #include <array>
 #include <memory>
-#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -25,9 +24,7 @@ namespace Incubator::Game
     {
     public:
         /// @brief 从当前内存状态开始（无资产源）；源场景含脚本组件时抛出 CONFIG。
-        /// @throws Error::Exception 源场景中不存在指定目标，或源场景含脚本但未提供资产源时抛出 CONFIG。
-        GameSession(const Scene::Scene& source, std::array<float, 4> clearColor,
-                    std::optional<Scene::EntityId> target = std::nullopt);
+        GameSession(const Scene::Scene& source, std::array<float, 4> clearColor);
 
         /// @brief 从当前内存状态与项目资产源开始，若存在脚本则创建 VM 并在构造内完成装载与 start。
         /// @note 仅在构造阶段读取资产源，构造完成后不保留借用。
@@ -42,8 +39,8 @@ namespace Incubator::Game
         GameSession& operator=(GameSession&&) noexcept;
 
         /// @brief 借用本次运行独占的场景。
-        Scene::Scene& scene() { return *copy_.scene; }
-        const Scene::Scene& scene() const { return *copy_.scene; }
+        Scene::Scene& scene() { return *scene_; }
+        const Scene::Scene& scene() const { return *scene_; }
 
         /// @brief 借用独立的运行背景色。
         std::array<float, 4>& clearColor() { return clearColor_; }
@@ -60,17 +57,16 @@ namespace Incubator::Game
         /// @brief 返回首个 update 阶段脚本错误的只读视图；空串表示运行正常。
         std::string_view scriptError() const noexcept { return scriptError_; }
 
-        /// @brief 先执行移动或脚本 update，再同步相机。启动与恢复首帧只同步相机。
+        /// @brief 先执行脚本 update，再同步相机。启动与恢复首帧只同步相机。
         /// @param deltaSeconds 当前帧间隔，单位为秒；零、负值及非有限值不推进。
         /// @param movement 世界 X、Z 方向的移动意图，合成长度上限为 1。
         void tick(double deltaSeconds, glm::vec2 movement = {});
 
     private:
         void syncCamera();
-        bool hasScripts() const noexcept;
 
-        Scene::PlaySceneCopy copy_;
-        // scripts_ 声明在 copy_ 之后，保证析构时先释放脚本状态再销毁运行副本。
+        std::unique_ptr<Scene::Scene> scene_;
+        // scripts_ 声明在 scene_ 之后，保证析构时先释放脚本状态再销毁运行副本。
         std::unique_ptr<ScriptRuntime> scripts_;
         std::vector<size_t> scriptInstances_;
         std::array<float, 4> clearColor_;

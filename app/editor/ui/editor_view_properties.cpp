@@ -371,17 +371,34 @@ namespace Incubator::Editor
                 }
             }
 
+            if (auto script = app.scene().lookup(entityId)->script;
+                script && EditorWidgets::sectionHeader("Script", &EditorIcons::FILE))
+            {
+                ImGui::TextWrapped("%s", script->path.c_str());
+                if (ImGui::SmallButton("Replace##replace-script-component"))
+                    assetsOpen_ = true;
+                ImGui::SameLine();
+                if (ImGui::SmallButton("Remove##remove-script-component"))
+                {
+                    controller_.commitPanelTransactions(app);
+                    operations.setEntityScript(app.scene(), app.clearColor(), entityId, std::nullopt);
+                }
+            }
+
             const auto latestEntity = app.scene().lookup(entityId);
             const bool missingModel = latestEntity && !latestEntity->model;
             const bool missingLight = latestEntity && !latestEntity->light;
             const bool missingCamera = latestEntity && !latestEntity->camera;
-            if (missingModel || missingLight || missingCamera)
+            const bool missingScript = latestEntity && !latestEntity->script;
+            if (missingModel || missingLight || missingCamera || missingScript)
             {
                 if (ImGui::Button("Add Component##add-component-btn", {-1.0f, 0.0f}))
                     ImGui::OpenPopup("AddComponentPopup");
                 if (ImGui::BeginPopup("AddComponentPopup"))
                 {
                     if (missingModel && ImGui::MenuItem("Open Assets Panel..."))
+                        assetsOpen_ = true;
+                    if (missingScript && ImGui::MenuItem("Script"))
                         assetsOpen_ = true;
                     if (missingCamera && ImGui::MenuItem("Camera"))
                     {

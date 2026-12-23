@@ -1,5 +1,8 @@
 #include "app/editor/editing/editor_operations.h"
 
+#include "runtime/core/error/error.h"
+#include "runtime/resource/script_source.h"
+
 namespace Incubator::Editor
 {
     namespace
@@ -49,6 +52,42 @@ namespace Incubator::Editor
         else
             scene.removeCameraComponent(id);
         pushUndoSnapshot(std::move(before), adding ? "Add camera" : camera ? "Edit camera" : "Remove camera");
+        return true;
+    }
+
+    bool EditorOperations::setEntityScript(Scene::Scene& scene, const std::array<float, 4>& clearColor,
+                                           Scene::EntityId id, std::optional<std::string_view> path)
+    {
+        const auto entity = scene.lookup(id);
+        if (!entity)
+            return false;
+
+        std::optional<std::string> normalized;
+        if (path)
+        {
+            try
+            {
+                normalized = Resource::normalizeScriptPath(*path);
+            }
+            catch (const Error::Exception& error)
+            {
+                setStatus("Cannot attach script: " + error.message(), true);
+                return false;
+            }
+        }
+
+        const bool hadScript = entity->script.has_value();
+        if ((!hadScript && !normalized) || (hadScript && normalized && entity->script->path == *normalized))
+            return true;
+
+        commitTransaction(scene, clearColor);
+        auto before = captureSnapshot(scene, clearColor, currentRevision_);
+        if (normalized)
+            scene.setScriptComponent(id, *normalized);
+        else
+            scene.removeScriptComponent(id);
+        const char* label = !hadScript ? "Attach script" : normalized ? "Replace script" : "Remove script";
+        pushUndoSnapshot(std::move(before), label);
         return true;
     }
 }  // namespace Incubator::Editor

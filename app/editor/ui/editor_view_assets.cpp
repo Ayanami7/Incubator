@@ -356,6 +356,20 @@ namespace Incubator::Editor
                     sceneToOpen = entry.path;
                 if (type == AssetType::Hdri && ImGui::MenuItem("Apply as Environment"))
                     controller_.setEnvironmentPath(app, entry.path);
+                if (entry.kind == Resource::AssetKind::Script)
+                {
+                    const auto selected = controller_.selectedEntities();
+                    const auto singleEntity =
+                        selected.size() == 1 ? app.scene().lookup(selected.front()) : std::nullopt;
+                    const char* scriptLabel =
+                        (singleEntity && singleEntity->script) ? "Replace Script" : "Attach Script";
+                    if (ImGui::MenuItem(scriptLabel, nullptr, false, singleEntity.has_value()))
+                    {
+                        controller_.commitPanelTransactions(app);
+                        controller_.operations().setEntityScript(app.scene(), app.clearColor(), singleEntity->id,
+                                                                 entry.path);
+                    }
+                }
                 if (ImGui::MenuItem("Copy Virtual Path"))
                     ImGui::SetClipboardText(entry.path.c_str());
                 ImGui::EndPopup();
@@ -371,6 +385,20 @@ namespace Incubator::Editor
                 ImGui::SameLine();
                 if (ImGui::Button("Reload"))
                     controller_.reloadAsset(app, entry.path);
+            }
+            if (entry.kind == Resource::AssetKind::Script)
+            {
+                const auto selected = controller_.selectedEntities();
+                const auto singleEntity = selected.size() == 1 ? app.scene().lookup(selected.front()) : std::nullopt;
+                const char* scriptLabel = (singleEntity && singleEntity->script) ? "Replace Script" : "Attach Script";
+                ImGui::BeginDisabled(!singleEntity.has_value());
+                if (ImGui::Button(scriptLabel))
+                {
+                    controller_.commitPanelTransactions(app);
+                    controller_.operations().setEntityScript(app.scene(), app.clearColor(), singleEntity->id,
+                                                             entry.path);
+                }
+                ImGui::EndDisabled();
             }
         };
         const ImGuiTableFlags tableFlags = ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersInnerH |

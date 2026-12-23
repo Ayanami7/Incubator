@@ -78,11 +78,8 @@ namespace Incubator::Scene
 
     Scene::Scene() : snapshotOwner_(gNextSnapshotOwner++) {}
 
-    PlaySceneCopy Scene::cloneForPlay(std::optional<EntityId> target) const
+    std::unique_ptr<Scene> Scene::cloneForPlay() const
     {
-        if (target && !storage_.handles.contains(target->value()))
-            throw Error::Exception(Error::Code::CONFIG, "Play target does not exist in the source scene");
-
         auto copy = std::make_unique<Scene>();
         copy->camera_ = camera_;
         copy->lighting_ = lighting_;
@@ -105,7 +102,7 @@ namespace Incubator::Scene
             if (meta.parent.valid())
                 meta.parent = ids.at(meta.parent.value());
         });
-        return {std::move(copy), target ? ids.at(target->value()) : EntityId{}};
+        return copy;
     }
 
     void Scene::EntityStorage::append(EntitySnapshot entity)

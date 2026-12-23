@@ -112,76 +112,15 @@ namespace
     TEST(GameSessionTest, FailedStartLeavesNoSessionAndCanRetry)
     {
         Scene::Scene source;
-        const auto stale = source.createEntity();
-        ASSERT_TRUE(source.destroyEntity(stale));
-        std::optional<Game::GameSession> game;
-        EXPECT_THROW(game.emplace(source, BACKGROUND, stale), Error::Exception);
-        EXPECT_FALSE(game);
         const auto live = source.createEntity();
-        game.emplace(source, BACKGROUND, live);
+        ASSERT_TRUE(source.setScriptComponent(live, "scripts/missing.lua"));
+        std::optional<Game::GameSession> game;
+        EXPECT_THROW(game.emplace(source, BACKGROUND), Error::Exception);
+        EXPECT_FALSE(game);
+        ASSERT_TRUE(source.removeScriptComponent(live));
+        game.emplace(source, BACKGROUND);
         EXPECT_TRUE(game);
         EXPECT_TRUE(source.lookup(live));
-    }
-
-    TEST(GameSessionTest, MovesOnlyMappedRootAtConstantWorldSpeedAcrossFrameRates)
-    {
-        Scene::Scene source;
-        const auto rotation = glm::angleAxis(0.7f, glm::vec3(0, 1, 0));
-        const Scene::Transform start({1, 2, 3}, rotation, {-1, 2, 3});
-        source.createEntity({}, start, true, "Twin");
-        const auto target = source.createEntity({}, start, true, "Twin");
-        for (const int fps : {30, 60, 144})
-        {
-            Game::GameSession game(source, BACKGROUND, target);
-            game.tick(3, {1, 1});
-            for (int i = 0; i < fps; ++i)
-                game.tick(1.0 / fps, {1, -1});
-            const auto& scene = game.scene();
-            const auto moved = scene.entityAt(1).transform;
-            const auto offset = moved.position() - start.position();
-            EXPECT_NEAR(glm::length(offset), 3.0f, 0.0001f);
-            EXPECT_NEAR(offset.x, 3.0f / std::sqrt(2.0f), 0.0001f);
-            EXPECT_NEAR(offset.z, -offset.x, 0.0001f);
-            EXPECT_EQ(offset.y, 0.0f);
-            EXPECT_EQ(moved.rotation(), start.rotation());
-            EXPECT_EQ(moved.scale(), start.scale());
-            EXPECT_EQ(scene.entityAt(0).transform.matrix(), start.matrix());
-        }
-        EXPECT_EQ(source.lookup(target)->transform.matrix(), start.matrix());
-    }
-
-    TEST(GameSessionTest, MovementPrecedesCameraSyncAndSkipsIdleIntervals)
-    {
-        Scene::Scene source;
-        const auto root = source.createEntity();
-        const Scene::Transform local({0, 2, 5}, glm::angleAxis(-0.3f, glm::vec3(1, 0, 0)));
-        const auto camera = source.createEntity({}, local);
-        ASSERT_TRUE(source.setParent(camera, root));
-        ASSERT_TRUE(source.setCameraComponent(camera, {{}, true}));
-        Game::GameSession game(source, BACKGROUND, root);
-        game.tick(42, {1, 0});
-        game.tick(0.5, {0, -1});
-        EXPECT_EQ(game.scene().camera().position(), glm::vec3(0, 2, 3.5f));
-        game.pause();
-        game.tick(120, {-1, 0});
-        game.resume();
-        game.tick(120, {0, 1});
-        game.tick(2);
-        EXPECT_EQ(game.scene().entityAt(0).transform.position(), glm::vec3(0, 0, -1.5f));
-        game.tick(1, {0.5f, 0});
-        EXPECT_EQ(game.scene().camera().position(), glm::vec3(1.5f, 2, 3.5f));
-        EXPECT_EQ(game.scene().entityAt(1).transform.matrix(), local.matrix());
-        ASSERT_TRUE(game.scene().destroyEntity(game.scene().entityAt(1).id));
-        ASSERT_TRUE(game.scene().destroyEntity(game.scene().entityAt(0).id));
-        const auto replacement = game.scene().createEntity();
-        game.tick(1, {1, 0});
-        EXPECT_EQ(game.scene().lookup(replacement)->transform.position(), glm::vec3(0));
-
-        Game::GameSession preview(source, BACKGROUND);
-        preview.tick(0);
-        preview.tick(1, {0, 1});
-        EXPECT_EQ(preview.scene().entityAt(0).transform.position(), glm::vec3(0));
-        EXPECT_EQ(preview.scene().camera().position(), local.position());
     }
 
     TEST(GameSessionTest, InvalidIntervalsDoNotCorruptElapsedTime)

@@ -1,7 +1,6 @@
 #include "runtime/game/game_session.h"
 
 #include <cmath>
-#include <glm/geometric.hpp>
 
 #include "runtime/core/error/error.h"
 #include "runtime/game/script/script_runtime.h"
@@ -11,24 +10,6 @@ namespace Incubator::Game
 {
     namespace
     {
-        void moveRoot(Scene::Scene& scene, Scene::EntityId target, glm::vec2 movement, double seconds)
-        {
-            if (!target.valid() || movement == glm::vec2(0))
-                return;
-            const auto entity = scene.lookup(target);
-            if (!entity || entity->parent.valid())
-                return;
-
-            constexpr float SPEED = 3.0f;
-            const float length = glm::length(movement);
-            if (length > 1.0f)
-                movement /= length;
-            auto transform = entity->transform;
-            const glm::vec3 direction{movement.x, 0, movement.y};
-            transform.setPosition(transform.position() + direction * SPEED * static_cast<float>(seconds));
-            scene.setTransform(target, transform);
-        }
-
         bool sceneContainsScript(const Scene::Scene& scene) noexcept
         {
             const size_t count = scene.entityCount();
@@ -41,24 +22,23 @@ namespace Incubator::Game
         }
     }  // namespace
 
-    GameSession::GameSession(const Scene::Scene& source, std::array<float, 4> clearColor,
-                             std::optional<Scene::EntityId> target)
-        : copy_(source.cloneForPlay(target)), clearColor_(clearColor), fallbackCamera_(source.camera())
+    GameSession::GameSession(const Scene::Scene& source, std::array<float, 4> clearColor)
+        : scene_(source.cloneForPlay()), clearColor_(clearColor), fallbackCamera_(source.camera())
     {
-        if (sceneContainsScript(*copy_.scene))
+        if (sceneContainsScript(*scene_))
             throw Error::Exception(Error::Code::CONFIG, "Cannot start Play with scripts without an asset source");
         syncCamera();
     }
 
     GameSession::GameSession(const Scene::Scene& source, std::array<float, 4> clearColor,
                              const Resource::AssetSource& assets)
-        : copy_(source.cloneForPlay(std::nullopt)), clearColor_(clearColor), fallbackCamera_(source.camera())
+        : scene_(source.cloneForPlay()), clearColor_(clearColor), fallbackCamera_(source.camera())
     {
         // 按实体顺序一次扫描并装载全部脚本，无脚本时不创建 VM。
-        const size_t count = copy_.scene->entityCount();
+        const size_t count = scene_->entityCount();
         for (size_t i = 0; i < count; ++i)
         {
-            const auto entity = copy_.scene->entityAt(i);
+            const auto entity = scene_->entityAt(i);
             if (!entity.script.has_value())
                 continue;
 
@@ -68,7 +48,7 @@ namespace Incubator::Game
                 scripts_ = std::make_unique<ScriptRuntime>();
 
             size_t instanceId = 0;
-            const auto loadResult = scripts_->loadInstance(*copy_.scene, entity.id, sourceText, path, instanceId);
+            const auto loadResult = scripts_->loadInstance(*scene_, entity.id, sourceText, path, instanceId);
             if (!loadResult.ok)
             {
                 scripts_.reset();
@@ -101,11 +81,6 @@ namespace Incubator::Game
     GameSession::GameSession(GameSession&&) noexcept = default;
     GameSession& GameSession::operator=(GameSession&&) noexcept = default;
 
-    bool GameSession::hasScripts() const noexcept
-    {
-        return scripts_ != nullptr && !scriptInstances_.empty();
-    }
-
     void GameSession::resume()
     {
         if (paused_)
@@ -122,7 +97,7 @@ namespace Incubator::Game
 
         if (!firstFrame_ && deltaSeconds > 0.0 && std::isfinite(deltaSeconds))
         {
-            if (hasScripts())
+            if (scripts_)
             {
                 for (const size_t instanceId : scriptInstances_)
                 {
@@ -134,10 +109,6 @@ namespace Incubator::Game
                     }
                 }
             }
-            else
-            {
-                moveRoot(scene(), copy_.target, movement, deltaSeconds);
-            }
             elapsedSeconds_ += deltaSeconds;
         }
         firstFrame_ = false;
@@ -146,6 +117,6 @@ namespace Incubator::Game
 
     void GameSession::syncCamera()
     {
-        scene().setCamera(scene().primaryCamera().value_or(fallbackCamera_));
+        scene_->setCamera(scene_->primaryCamera().value_or(fallbackCamera_));
     }
 }  // namespace Incubator::Game
