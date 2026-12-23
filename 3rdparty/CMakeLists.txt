@@ -103,3 +103,20 @@ if(NOT TARGET utf8::utf8cpp)
     add_subdirectory(utfcpp)
     set_target_properties(utf8cpp PROPERTIES FOLDER ${THIRD_PARTY_FOLDER}/utfcpp)
 endif()
+
+# Lua 5.5.1 (官方源码 C 静态库，私有给 IncubatorRuntime；详见 lua-5.5.1/SOURCE.md)
+if(NOT TARGET IncubatorLua)
+    set(LUA_DIR "${CMAKE_CURRENT_SOURCE_DIR}/lua-5.5.1/src")
+    file(GLOB LUA_SOURCES CONFIGURE_DEPENDS "${LUA_DIR}/*.c")
+    list(REMOVE_ITEM LUA_SOURCES
+        "${LUA_DIR}/lua.c"
+        "${LUA_DIR}/luac.c"
+    )
+    add_library(IncubatorLua STATIC ${LUA_SOURCES})
+    target_include_directories(IncubatorLua PUBLIC "${LUA_DIR}")
+    set_target_properties(IncubatorLua PROPERTIES
+        FOLDER "${THIRD_PARTY_FOLDER}/lua"
+        C_STANDARD 99
+        C_STANDARD_REQUIRED ON
+    )
+endif()
