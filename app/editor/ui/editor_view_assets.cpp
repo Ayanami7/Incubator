@@ -128,6 +128,25 @@ namespace Incubator::Editor
         const auto buttonWidth = [&](const char* label) {
             return ImGui::CalcTextSize(label).x + 2.0f * style.FramePadding.x;
         };
+        const bool hasProject = controller_.projectRoot().has_value();
+        const float newScriptWidth = buttonWidth("New Script");
+        if (right - ImGui::GetItemRectMax().x >= newScriptWidth + style.ItemSpacing.x)
+        {
+            ImGui::SameLine();
+            const float slack = right - ImGui::GetCursorScreenPos().x - newScriptWidth;
+            if (slack > 0.0f)
+                ImGui::SetCursorScreenPos({right - newScriptWidth, ImGui::GetCursorScreenPos().y});
+        }
+        ImGui::BeginDisabled(!hasProject);
+        if (ImGui::SmallButton("New Script"))
+        {
+            newScriptName_.fill('\0');
+            newScriptError_.clear();
+            newScriptProjectRoot_ = controller_.projectRoot();
+            newScriptModalRequested_ = true;
+        }
+        ImGui::EndDisabled();
+
         const bool hasParent = !controller_.assetDirectory().empty();
         const float viewWidth = ImGui::CalcTextSize("List").x + ImGui::CalcTextSize("Grid").x +
                                 2.0f * (ImGui::GetFrameHeight() + style.ItemInnerSpacing.x);
@@ -234,7 +253,8 @@ namespace Incubator::Editor
             ImGui::SameLine();
         EditorWidgets::searchInput("asset-search", "Filter assets...", assetSearch_);
 
-        const bool reveal = revealImported || revealLocated;
+        const bool revealCreated = std::exchange(revealCreatedScript_, false);
+        const bool reveal = revealImported || revealLocated || revealCreated;
         const auto entries = controller_.assetEntries();
         const auto focusedEntry = std::ranges::find(entries, controller_.focusedAssetPath(), &Resource::AssetEntry::path);
         if (reveal && focusedEntry != entries.end() && !matchesAssetFilter(*focusedEntry, assetFilter_, assetSearch_.data()))
@@ -249,6 +269,9 @@ namespace Incubator::Editor
 
         std::string enter;
         std::string sceneToOpen;
+        std::string scriptToOpen;
+        std::string scriptToReveal;
+        std::string scriptToCheck;
         const auto drawAsset = [&](const Resource::AssetEntry& entry, bool card) {
             const auto type = assetType(entry);
             const auto visual = appearance(type);
@@ -261,8 +284,13 @@ namespace Incubator::Editor
             if (ImGui::Selectable("##asset-item", false, ImGuiSelectableFlags_AllowDoubleClick, {width, height}))
             {
                 controller_.focusAsset(entry.path);
-                if (type == AssetType::Directory && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left))
-                    enter = entry.path;
+                if (ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left))
+                {
+                    if (type == AssetType::Directory)
+                        enter = entry.path;
+                    else if (entry.kind == Resource::AssetKind::Script && hasProject)
+                        scriptToOpen = entry.path;
+                }
             }
             const auto min = ImGui::GetItemRectMin();
             const auto max = ImGui::GetItemRectMax();
@@ -358,6 +386,13 @@ namespace Incubator::Editor
                     controller_.setEnvironmentPath(app, entry.path);
                 if (entry.kind == Resource::AssetKind::Script)
                 {
+                    if (ImGui::MenuItem("Open Script", nullptr, false, hasProject))
+                        scriptToOpen = entry.path;
+                    if (ImGui::MenuItem("Reveal in Explorer", nullptr, false, hasProject))
+                        scriptToReveal = entry.path;
+                    if (ImGui::MenuItem("Check Syntax", nullptr, false, hasProject))
+                        scriptToCheck = entry.path;
+                    ImGui::Separator();
                     const auto selected = controller_.selectedEntities();
                     const auto singleEntity =
                         selected.size() == 1 ? app.scene().lookup(selected.front()) : std::nullopt;
@@ -449,6 +484,12 @@ namespace Incubator::Editor
             controller_.browseDirectory(enter);
         if (!sceneToOpen.empty())
             controller_.requestOpenPath(app, Utils::Utf8::toUtf8String(app.assetSource().resolve(sceneToOpen)));
+        if (!scriptToOpen.empty())
+            controller_.openScript(app, scriptToOpen);
+        if (!scriptToReveal.empty())
+            controller_.revealScript(app, scriptToReveal);
+        if (!scriptToCheck.empty())
+            runScriptSyntaxCheck(app, scriptToCheck);
         ImGui::End();
     }
 }  // namespace Incubator::Editor

@@ -120,6 +120,11 @@ namespace Incubator::Editor
         void documentDialogs(EditorApp& app);
         void createStudioCopyDialog(EditorApp& app);
         void newProjectDialog(EditorApp& app);
+        void newScriptDialog(EditorApp& app);
+        void resetNewScriptDialog() noexcept;
+        void luaDefinitionsOverwriteDialog(EditorApp& app);
+        void requestGenerateLuaDefinitions(EditorApp& app);
+        void resetLuaDefinitionsDialog() noexcept;
         void projectsDialog(EditorApp& app);
         void saveCameraBookmarkDialog(EditorApp& app);
         void openProjectWithPicker(EditorApp& app);
@@ -130,6 +135,11 @@ namespace Incubator::Editor
         void drawOrientationGizmo(Editor::EditorApp& app) const;
         /// @brief 打开资产面板并显示已定位的资产。
         void revealLocatedAsset() noexcept;
+        /// @brief 清除最近一次脚本检查或 Play 失败的顶部导航信息。
+        void clearScriptDiagnostic() noexcept;
+        /// @brief 对指定脚本执行手动语法检查并同步 Console 导航条。
+        void runScriptSyntaxCheck(EditorApp& app, std::string_view virtualPath);
+        void syncScriptDiagnosticDocument() noexcept;
         void viewportContextMenu(Editor::EditorApp& app);
         void updateSmoothedFrameStats(double deltaSeconds) noexcept;
         void drawStatsOverlay(Editor::EditorApp& app);
@@ -160,7 +170,7 @@ namespace Incubator::Editor
 
         bool selectionSummary(Editor::EditorApp& app);
 
-        void consolePanel();
+        void consolePanel(EditorApp& app);
 
         EditorController controller_;
         std::optional<Game::GameSession> game_;
@@ -193,6 +203,18 @@ namespace Incubator::Editor
         ConsoleFilter consoleLevels_;
         uint64_t lastConsoleSequence_ = 0;
         uint64_t expandedConsoleEntry_ = 0;
+        struct ScriptDiagnosticBanner
+        {
+            std::string source;
+            std::string virtualPath;
+            std::optional<uint32_t> line;
+            std::string error;
+            std::optional<std::filesystem::path> projectRoot;
+            bool fileExists = false;
+            double lastFileCheckTime = -1.0;
+        };
+        std::optional<ScriptDiagnosticBanner> lastScriptDiagnostic_;
+        uint64_t lastObservedDocumentGeneration_ = 0;
         std::array<char, 128> consoleFilter_{};
         enum class InspectorPage { None, Object, Scene };
         InspectorPage inspectorPage_ = InspectorPage::None;
@@ -213,6 +235,16 @@ namespace Incubator::Editor
         DocumentDialog documentDialog_ = DocumentDialog::None;
         bool studioCopyModalOpen_ = false;
         bool newProjectModalOpen_ = false;
+        bool newScriptModalRequested_ = false;
+        bool newScriptModalOpen_ = false;
+        bool revealCreatedScript_ = false;
+        std::array<char, 128> newScriptName_{};
+        std::string newScriptError_;
+        std::optional<std::filesystem::path> newScriptProjectRoot_;
+        bool luaDefsConfirmRequested_ = false;
+        bool luaDefsConfirmOpen_ = false;
+        std::string luaDefsConfirmTargetPath_;
+        std::optional<std::filesystem::path> luaDefsConfirmProjectRoot_;
         bool projectsModalRequested_ = false;
         FocusViewportState focusViewport_{};
         bool saveCameraBookmarkRequested_ = false;

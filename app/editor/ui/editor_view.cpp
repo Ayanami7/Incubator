@@ -62,6 +62,9 @@ namespace Incubator::Editor
                                           app.userConfig().projectsRootWritable, configuredProjectsRoot);
         controller_.setBeforeProjectSwitchCallback([this](EditorApp& currentApp) {
             clearMaterialPreviews(currentApp);
+            resetNewScriptDialog();
+            resetLuaDefinitionsDialog();
+            clearScriptDiagnostic();
         });
         const auto defaultStudioRoot = !launch.defaultStudioRoot.empty()
                                            ? launch.defaultStudioRoot
@@ -214,11 +217,12 @@ namespace Incubator::Editor
     {
         if (game_)
             return;
+        syncScriptDiagnosticDocument();
         controller_.operations().pruneMissing(app.scene());
         objects(app);
         assets(app);
         properties(app);
-        consolePanel();
+        consolePanel(app);
         if (workspace_.consumeJustBuilt())
         {
             ImGui::SetWindowFocus("Objects");
@@ -232,6 +236,8 @@ namespace Incubator::Editor
         documentDialogs(app);
         createStudioCopyDialog(app);
         newProjectDialog(app);
+        newScriptDialog(app);
+        luaDefinitionsOverwriteDialog(app);
         projectsDialog(app);
         saveCameraBookmarkDialog(app);
         aboutDialog(app);
@@ -511,6 +517,8 @@ namespace Incubator::Editor
                 controller_.requestNewProject(app);
             if (ImGui::MenuItem("Open Project...", nullptr, false, static_cast<bool>(pickDirectory_)))
                 openProjectWithPicker(app);
+            if (ImGui::MenuItem("Open Project in VS Code", nullptr, false, controller_.projectRoot().has_value()))
+                controller_.openProjectInVsCode();
             if (ImGui::BeginMenu("Open Recent", !controller_.recentScenes().empty()))
             {
                 const auto recents = controller_.recentScenes();
@@ -643,6 +651,12 @@ namespace Incubator::Editor
             ImGui::MenuItem("Shadow bounds", nullptr, &debugOptions_.showShadowBounds);
             if (ImGui::MenuItem("Restore default layout"))
                 restoreLayout();
+            ImGui::EndMenu();
+        }
+        if (ImGui::BeginMenu("Tools"))
+        {
+            if (ImGui::MenuItem("Generate Lua API Definitions", nullptr, false, controller_.projectRoot().has_value()))
+                requestGenerateLuaDefinitions(app);
             ImGui::EndMenu();
         }
         if (ImGui::BeginMenu("Help"))

@@ -2,7 +2,9 @@
 
 #include <glm/vec2.hpp>
 #include <cstddef>
+#include <cstdint>
 #include <memory>
+#include <optional>
 #include <string>
 #include <string_view>
 
@@ -15,11 +17,19 @@ namespace Incubator::Scene
 
 namespace Incubator::Game
 {
+    /// @brief 脚本失败时的结构化位置信息（行号为一基，仅当能与当前脚本 chunk 严格匹配时提供）。
+    struct ScriptErrorLocation
+    {
+        std::string virtualPath;
+        std::optional<uint32_t> line;
+    };
+
     /// @brief 受保护 Lua 文本块或回调执行结果。
     struct ScriptExecuteResult
     {
         bool ok = false;
         std::string error;
+        std::optional<ScriptErrorLocation> location;
     };
 
     /// @brief 管理单个 Lua 5.5.1 虚拟机与实体行为实例，提供隔离环境与受保护调用。
@@ -34,6 +44,9 @@ namespace Incubator::Game
         ScriptRuntime& operator=(const ScriptRuntime&) = delete;
         ScriptRuntime(ScriptRuntime&&) noexcept;
         ScriptRuntime& operator=(ScriptRuntime&&) noexcept;
+
+        /// @brief 仅以文本模式执行 Lua 语法编译检查（不运行顶层代码、不创建实例、不调用回调）。
+        ScriptExecuteResult checkSyntax(std::string_view source, std::string_view virtualPath);
 
         /// @brief 按长度加载并受保护地执行无绑定 UTF-8 Lua 文本块（拒绝字节码）。
         ScriptExecuteResult executeChunk(std::string_view source, std::string_view virtualPath);

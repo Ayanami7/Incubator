@@ -6,8 +6,10 @@
 #include <imgui_internal.h>
 #include <spdlog/details/os.h>
 
+#include "app/editor/assets/editor_script_navigation.h"
 #include "app/editor/ui/editor_theme.h"
 #include "app/editor/ui/editor_widgets.h"
+#include "runtime/core/error/error.h"
 
 namespace Incubator::Editor
 {
@@ -28,8 +30,35 @@ namespace Incubator::Editor
         };
     }  // namespace
 
-    void EditorView::consolePanel()
+    void EditorView::clearScriptDiagnostic() noexcept
     {
+        lastScriptDiagnostic_.reset();
+    }
+
+    void EditorView::syncScriptDiagnosticDocument() noexcept
+    {
+        const uint64_t generation = controller_.documentGeneration();
+        if (generation != lastObservedDocumentGeneration_)
+        {
+            lastObservedDocumentGeneration_ = generation;
+            lastScriptDiagnostic_.reset();
+        }
+    }
+
+    void EditorView::runScriptSyntaxCheck(EditorApp& app, std::string_view virtualPath)
+    {
+        clearScriptDiagnostic();
+        const auto result = controller_.checkScriptSyntax(app, virtualPath);
+        if (!result.ok)
+        {
+            lastScriptDiagnostic_ = ScriptDiagnosticBanner{"Syntax Check", result.virtualPath, result.line,
+                                                           result.error, controller_.projectRoot()};
+        }
+    }
+
+    void EditorView::consolePanel(EditorApp& app)
+    {
+        syncScriptDiagnosticDocument();
         if (!consoleOpen_)
             return;
         if (!ImGui::Begin("Console", &consoleOpen_))
@@ -64,6 +93,22 @@ namespace Incubator::Editor
             ImGui::PopStyleVar();
             ImGui::SetItemTooltip("%s (%zu)", badge.label, counts[i]);
         }
+        {
+            const std::string scriptLabel = "Script###console-filter-script";
+            const float width = ImGui::CalcTextSize(scriptLabel.c_str(), nullptr, true).x + 2.0f * style.FramePadding.x;
+            if (ImGui::GetItemRectMax().x + style.ItemSpacing.x + width <= right)
+                ImGui::SameLine();
+            ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, ImGui::GetFrameHeight() * 0.5f);
+            ImGui::PushStyleColor(ImGuiCol_Text, consoleLevels_.scriptOnly ? EditorTheme::infoColor()
+                                                                           : EditorTheme::mutedTextColor());
+            ImGui::PushStyleColor(ImGuiCol_Button, consoleLevels_.scriptOnly ? EditorTheme::accentMutedColor()
+                                                                             : EditorTheme::surfaceCardColor());
+            if (ImGui::Button(scriptLabel.c_str()))
+                consoleLevels_.scriptOnly = !consoleLevels_.scriptOnly;
+            ImGui::PopStyleColor(2);
+            ImGui::PopStyleVar();
+            ImGui::SetItemTooltip("Show Script logger entries only");
+        }
 
         EditorWidgets::iconToggleButton("console-autoscroll", EditorIcons::COLLAPSE, "Auto-scroll",
                                         consoleAutoScroll_, "Auto-scroll");
@@ -73,10 +118,66 @@ namespace Incubator::Editor
             logBuffer_.clear();
             entries.clear();
             expandedConsoleEntry_ = 0;
+            clearScriptDiagnostic();
         }
         if (right - ImGui::GetItemRectMax().x > ImGui::GetFontSize() * 8.0f)
             ImGui::SameLine();
         EditorWidgets::searchInput("console-filter", "Filter module or message...", consoleFilter_);
+        if (lastScriptDiagnostic_ && lastScriptDiagnostic_->projectRoot != controller_.projectRoot())
+            clearScriptDiagnostic();
+        if (lastScriptDiagnostic_)
+        {
+            auto& diag = *lastScriptDiagnostic_;
+            // 仅在首次展示、低频间隔（1s）或点击打开后重查文件存在性，避免稳态帧每帧同步磁盘 I/O。
+            const double now = ImGui::GetTime();
+            if (diag.lastFileCheckTime < 0.0 || (now - diag.lastFileCheckTime) >= 1.0)
+            {
+                diag.lastFileCheckTime = now;
+                diag.fileExists = false;
+                if (controller_.projectRoot().has_value())
+                {
+                    try
+                    {
+                        (void)resolveExistingProjectScript(app.assetSource(), diag.virtualPath);
+                        diag.fileExists = true;
+                    }
+                    catch (const Error::Exception&)
+                    {
+                        diag.fileExists = false;
+                    }
+                }
+            }
+            const bool fileExists = diag.fileExists;
+            const std::string targetLabel = diag.line && *diag.line > 0
+                                                ? fmt::format("{}:{}", diag.virtualPath, *diag.line)
+                                                : diag.virtualPath;
+            ImGui::PushStyleColor(ImGuiCol_ChildBg, EditorTheme::surfaceCardColor());
+            if (ImGui::BeginChild("##console-script-diagnostic", {0.0f, 0.0f},
+                                  ImGuiChildFlags_Borders | ImGuiChildFlags_AutoResizeY))
+            {
+                ImGui::TextColored(EditorTheme::errorColor(), "[%s] %s", diag.source.c_str(), targetLabel.c_str());
+                ImGui::SameLine();
+                ImGui::BeginDisabled(!fileExists);
+                if (ImGui::SmallButton("Open Script##console-open-script"))
+                {
+                    if (!controller_.openScript(app, diag.virtualPath, diag.line))
+                        diag.lastFileCheckTime = -1.0;
+                }
+                ImGui::EndDisabled();
+                ImGui::SameLine();
+                if (ImGui::SmallButton("Copy Path##console-copy-script-path"))
+                    ImGui::SetClipboardText(diag.virtualPath.c_str());
+                if (!fileExists)
+                {
+                    ImGui::SameLine();
+                    ImGui::TextDisabled("(missing)");
+                }
+                if (!diag.error.empty())
+                    ImGui::TextWrapped("%s", diag.error.c_str());
+            }
+            ImGui::EndChild();
+            ImGui::PopStyleColor();
+        }
         ImGui::Separator();
 
         if (ImGui::BeginChild("##console-scroll"))

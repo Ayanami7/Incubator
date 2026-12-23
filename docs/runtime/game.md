@@ -26,6 +26,8 @@ game.reset();                                     // 先释放 Lua VM，再释�
 
 引擎在 `3rdparty/lua-5.5.1/` 静态集成官方 Lua 5.5.1（仅原生 C API，不暴露 Lua 头文件给公开接口）。每个实体拥有独立的 `_ENV` 和 `math` 随机数状态，`string`、`table`、`utf8` 使用各自的库表浅拷贝（仅开放 `assert`、`error`、`ipairs`、`pairs`、`next`、`select`、`tonumber`、`tostring`、`type`、`math`、`string`、`table`、`utf8`、`Input` 和接入 `Script` 日志模块的 `print`；禁用 `_G`、`io`、`os`、`debug`、`package`、`require`、`load`、`loadfile`、`dofile`，拒绝字节码）。
 
+`ScriptRuntime` 同时提供 `checkSyntax(source, virtualPath)` 纯文本编译检查（仅执行 `luaL_loadbufferx(..., "t")`，不运行顶层代码、不创建实例、不调用回调，成功与失败均恢复栈）。`ScriptExecuteResult` 与 `GameSession` 的 `ScriptLoadException` / `scriptErrorLocation()` 携带最小结构化定位信息（`virtualPath` 与可选一基 `line`）；仅当 Lua 原始错误或 traceback 帧严格匹配当前 chunk 文件名时才填充行号，读取失败或协议错误仅保留路径。
+
 `ScriptRuntime` 首次成功装载实体脚本后绑定该场景。其他场景的请求会在执行脚本前被拒绝，已有实例可以继续运行。调用 `clearInstances()` 后可重新绑定场景。
 
 每个 UTF-8 文本块恰好返回一张表，至少实现 `start(entity)` 或 `update(dt)` 之一（存在者须为函数）。回调以冒号语义调用，首次回调前已注入 `self.entity`（与 `start` 的参数相同）。
@@ -34,10 +36,22 @@ game.reset();                                     // 先释放 Lua VM，再释�
 
 | 接口 | 行为 |
 |---|---|
-| `entity:translate(x, y, z)` | 在父坐标系累加局部位置，保留旋转与缩放；参数须为有限数值 |
-| `entity:rotateY(radians)` | 绕实体自身 Y 轴追加旋转，保留位置与缩放；参数须为有限数值 |
+| `entity:translate(x, y, z)` | 在父坐标系累加局部位置，保留旋转与缩放；参数须为有限 float |
+| `entity:rotateY(radians)` | 绕实体自身 Y 轴追加旋转（弧度），保留位置与缩放；参数须为有限 float |
+| `entity:getPosition()` | 读取父坐标系中的局部位置，返回 3 个独立 Lua number（`x, y, z`） |
+| `entity:setPosition(x, y, z)` | 覆盖父坐标系中的局部位置，保留旋转与缩放；参数须为有限 float，返回零项 |
+| `entity:getScale()` | 读取局部缩放，返回 3 个独立 Lua number（`x, y, z`） |
+| `entity:setScale(x, y, z)` | 覆盖局部缩放（允许负值和零），保留位置与旋转；参数须为有限 float，返回零项 |
+| `entity:getWorldPosition()` | 用 `Scene::worldMatrix` 读取实体原点世界位置（含父级旋转与缩放，只读），返回 `x, y, z` |
+| `entity:isVisible()` | 返回实体自身 `visible` 布尔值，与父级可见性、视锥和渲染结果无关 |
+| `entity:setVisible(visible)` | 只接受 Lua `boolean`，写自身可见性；隐藏后脚本仍继续更新，返回零项 |
+| `entity:getName()` | 返回当前实体的 UTF-8 名称原值（不拼接 ID） |
 | `Input.movement()` | 返回世界 X、Z 移动意图（W/S 为 `−Z/+Z`，A/D 为 `−X/+X`）；长度超过 1 时归一化；顶层与 `start` 阶段返回 `(0, 0)` |
 | `print(...)` | 格式化输出到项目日志（`Script` 模块，附脚本路径与实体标签） |
+
+所有实体方法仅作用于当前实例绑定的运行实体，每次按 `EntityId` 查询且不缓存组件地址。缺参、类型错误（例如 `setVisible` 传入非 boolean）、非有限数或超出 `float` 范围、实体已失效均通过受保护调用报错，不会产生部分写入。
+
+> 配套 LuaLS 静态类型声明源文件位于 `docs/scripting/incubator.lua`（`---@meta`），仅供编辑补全使用，运行时不会加载声明文件，补全声明也不会改变上述白名单。
 
 ### 完整示例
 

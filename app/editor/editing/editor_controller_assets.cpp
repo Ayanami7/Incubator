@@ -6,6 +6,7 @@
 #include <utility>
 
 #include "app/editor/assets/editor_primitives.h"
+#include "app/editor/assets/editor_script_creation.h"
 #include "app/editor/editor_app.h"
 #include "runtime/core/error/error.h"
 #include "runtime/core/log/logger.h"
@@ -138,6 +139,281 @@ namespace Incubator::Editor
                                                                     const std::filesystem::path& externalPath)
     {
         return importExternalModel(app.assetSource(), externalPath);
+    }
+
+    std::optional<std::string> EditorController::createScript(Resource::AssetSource& assetSource,
+                                                              std::string_view rawName, std::string* outError)
+    {
+        if (outError)
+            outError->clear();
+        if (!projectRoot_)
+        {
+            const std::string msg = "Open or create a project before creating a script.";
+            if (outError)
+                *outError = msg;
+            operations_.setStatus(msg, true);
+            Log::Registry::get("editor").error("{}", msg);
+            return std::nullopt;
+        }
+
+        std::string virtualPath;
+        try
+        {
+            virtualPath = createProjectScript(assetSource, rawName);
+        }
+        catch (const Error::Exception& error)
+        {
+            if (outError)
+                *outError = error.message();
+            operations_.setStatus(error.message(), true);
+            Log::Registry::get("editor").error("{}", error.message());
+            return std::nullopt;
+        }
+
+        if (browseDirectory(DEFAULT_SCRIPT_DIRECTORY, &assetSource))
+        {
+            focusedAssetPath_ = virtualPath;
+            operations_.setStatus("Created script: " + virtualPath, NoticeLevel::Success);
+        }
+        else
+        {
+            const std::string warning = fmt::format(
+                "Created script '{}', but failed to refresh assets: {}", virtualPath, assetError_);
+            if (outError)
+                *outError = warning;
+            operations_.setStatus(warning, NoticeLevel::Warning);
+            Log::Registry::get("editor").warn("{}", warning);
+        }
+        return virtualPath;
+    }
+
+    std::optional<std::string> EditorController::createScript(EditorApp& app, std::string_view rawName,
+                                                              std::string* outError)
+    {
+        return createScript(app.assetSource(), rawName, outError);
+    }
+
+    void EditorController::setExternalLauncher(LaunchProcessFn launcher, ExternalToolPaths toolPaths,
+                                               FileExistsFn fileExists)
+    {
+        externalLauncher_ = std::move(launcher);
+        externalToolPaths_ = std::move(toolPaths);
+        externalFileExists_ = std::move(fileExists);
+    }
+
+    bool EditorController::openScript(const Resource::AssetSource& assetSource, std::string_view virtualPath,
+                                      std::optional<uint32_t> line, std::string* outError)
+    {
+        if (outError)
+            outError->clear();
+        if (!projectRoot_)
+        {
+            const std::string msg = "Open or create a project before opening a script.";
+            if (outError)
+                *outError = msg;
+            operations_.setStatus(msg, true);
+            Log::Registry::get("editor").error("{}", msg);
+            return false;
+        }
+        try
+        {
+            std::string normalized;
+            const auto scriptAbs = resolveExistingProjectScript(assetSource, virtualPath, &normalized);
+            const auto env = externalToolPaths_.value_or(defaultExternalToolPaths());
+            const auto existsFn = externalFileExists_ ? externalFileExists_ : FileExistsFn(defaultRegularFileExists);
+            const auto request = buildOpenScriptRequest(scriptAbs, line, env, existsFn);
+            const auto launch = externalLauncher_ ? externalLauncher_ : LaunchProcessFn(launchExternalProcess);
+            std::string launchError;
+            if (!launch(request, launchError))
+            {
+                const std::string msg =
+                    launchError.empty() ? fmt::format("Failed to open script '{}'.", request.displayPath) : launchError;
+                if (outError)
+                    *outError = msg;
+                operations_.setStatus(msg, true);
+                Log::Registry::get("editor").error("{}", msg);
+                return false;
+            }
+            if (!request.notice.empty())
+                operations_.setStatus(request.notice, NoticeLevel::Warning);
+            else if (line && *line > 0)
+                operations_.setStatus(fmt::format("Opened {}:{}", normalized, *line), NoticeLevel::Info);
+            else
+                operations_.setStatus(fmt::format("Opened {}", normalized), NoticeLevel::Info);
+            return true;
+        }
+        catch (const Error::Exception& error)
+        {
+            if (outError)
+                *outError = error.message();
+            operations_.setStatus(error.message(), true);
+            Log::Registry::get("editor").error("{}", error.message());
+            return false;
+        }
+    }
+
+    bool EditorController::openScript(EditorApp& app, std::string_view virtualPath,
+                                      std::optional<uint32_t> line, std::string* outError)
+    {
+        return openScript(app.assetSource(), virtualPath, line, outError);
+    }
+
+    bool EditorController::revealScript(const Resource::AssetSource& assetSource, std::string_view virtualPath,
+                                        std::string* outError)
+    {
+        if (outError)
+            outError->clear();
+        if (!projectRoot_)
+        {
+            const std::string msg = "Open or create a project before revealing a script.";
+            if (outError)
+                *outError = msg;
+            operations_.setStatus(msg, true);
+            Log::Registry::get("editor").error("{}", msg);
+            return false;
+        }
+        try
+        {
+            std::string normalized;
+            const auto scriptAbs = resolveExistingProjectScript(assetSource, virtualPath, &normalized);
+            const auto env = externalToolPaths_.value_or(defaultExternalToolPaths());
+            const auto existsFn = externalFileExists_ ? externalFileExists_ : FileExistsFn(defaultRegularFileExists);
+            const auto request = buildRevealScriptRequest(scriptAbs, env, existsFn);
+            const auto launch = externalLauncher_ ? externalLauncher_ : LaunchProcessFn(launchExternalProcess);
+            std::string launchError;
+            if (!launch(request, launchError))
+            {
+                const std::string msg = launchError.empty()
+                                            ? fmt::format("Failed to reveal script '{}'.", request.displayPath)
+                                            : launchError;
+                if (outError)
+                    *outError = msg;
+                operations_.setStatus(msg, true);
+                Log::Registry::get("editor").error("{}", msg);
+                return false;
+            }
+            operations_.setStatus(fmt::format("Revealed {}", normalized), NoticeLevel::Info);
+            return true;
+        }
+        catch (const Error::Exception& error)
+        {
+            if (outError)
+                *outError = error.message();
+            operations_.setStatus(error.message(), true);
+            Log::Registry::get("editor").error("{}", error.message());
+            return false;
+        }
+    }
+
+    bool EditorController::revealScript(EditorApp& app, std::string_view virtualPath, std::string* outError)
+    {
+        return revealScript(app.assetSource(), virtualPath, outError);
+    }
+
+    bool EditorController::openProjectInVsCode(std::string* outError)
+    {
+        if (outError)
+            outError->clear();
+        if (!projectRoot_)
+        {
+            const std::string msg = "No active project to open in VS Code.";
+            if (outError)
+                *outError = msg;
+            operations_.setStatus(msg, true);
+            Log::Registry::get("editor").error("{}", msg);
+            return false;
+        }
+        try
+        {
+            const auto env = externalToolPaths_.value_or(defaultExternalToolPaths());
+            const auto existsFn = externalFileExists_ ? externalFileExists_ : FileExistsFn(defaultRegularFileExists);
+            const auto request = buildOpenProjectRequest(*projectRoot_, env, existsFn);
+            const auto launch = externalLauncher_ ? externalLauncher_ : LaunchProcessFn(launchExternalProcess);
+            std::string launchError;
+            if (!launch(request, launchError))
+            {
+                const std::string msg = launchError.empty()
+                                            ? fmt::format("Failed to open project '{}' in VS Code.", request.displayPath)
+                                            : launchError;
+                if (outError)
+                    *outError = msg;
+                operations_.setStatus(msg, true);
+                Log::Registry::get("editor").error("{}", msg);
+                return false;
+            }
+            operations_.setStatus(fmt::format("Opened project in VS Code: {}", request.displayPath), NoticeLevel::Info);
+            return true;
+        }
+        catch (const Error::Exception& error)
+        {
+            if (outError)
+                *outError = error.message();
+            operations_.setStatus(error.message(), true);
+            Log::Registry::get("editor").error("{}", error.message());
+            return false;
+        }
+    }
+
+    ScriptSyntaxCheckResult EditorController::checkScriptSyntax(const Resource::AssetSource& assetSource,
+                                                                std::string_view virtualPath)
+    {
+        if (!projectRoot_)
+        {
+            const std::string msg = "Open or create a project before checking script syntax.";
+            operations_.setStatus(msg, true);
+            Log::Registry::get("editor").error("{}", msg);
+            return {false, std::string(virtualPath), std::nullopt, msg};
+        }
+        auto result = checkProjectScriptSyntax(assetSource, virtualPath);
+        if (result.ok)
+        {
+            operations_.setStatus(fmt::format("Syntax OK: {}", result.virtualPath), NoticeLevel::Success);
+        }
+        else
+        {
+            operations_.setStatus(fmt::format("Syntax error in {}: {}", result.virtualPath, result.error), true);
+            Log::Registry::get("Script").error("Syntax check failed for '{}': {}", result.virtualPath, result.error);
+        }
+        return result;
+    }
+
+    ScriptSyntaxCheckResult EditorController::checkScriptSyntax(EditorApp& app, std::string_view virtualPath)
+    {
+        return checkScriptSyntax(app.assetSource(), virtualPath);
+    }
+
+    std::optional<LuaDefinitionsResult> EditorController::generateLuaApiDefinitions(FileIO::FileIO& fileIO,
+                                                                                    bool confirmOverwrite)
+    {
+        if (!projectRoot_)
+        {
+            const std::string msg = "Open or create a project before generating Lua API definitions.";
+            operations_.setStatus(msg, true);
+            Log::Registry::get("editor").error("{}", msg);
+            return std::nullopt;
+        }
+        try
+        {
+            const auto sourcePath = luaDefinitionsSourcePath_.value_or(deployedLuaDefinitionsPath());
+            auto result = exportLuaApiDefinitions(fileIO, *projectRoot_, sourcePath, confirmOverwrite);
+            if (result.status == LuaDefinitionsStatus::Created || result.status == LuaDefinitionsStatus::Updated)
+                operations_.setStatus(result.message, NoticeLevel::Success);
+            else if (result.status == LuaDefinitionsStatus::UpToDate)
+                operations_.setStatus(result.message, NoticeLevel::Info);
+            return result;
+        }
+        catch (const Error::Exception& error)
+        {
+            operations_.setStatus(error.message(), true);
+            Log::Registry::get("editor").error("{}", error.message());
+            return std::nullopt;
+        }
+    }
+
+    std::optional<LuaDefinitionsResult> EditorController::generateLuaApiDefinitions(EditorApp& app,
+                                                                                    bool confirmOverwrite)
+    {
+        return generateLuaApiDefinitions(app.fileIO(), confirmOverwrite);
     }
 
     bool EditorController::reloadAsset(Scene::Scene& scene, std::string_view virtualPath)

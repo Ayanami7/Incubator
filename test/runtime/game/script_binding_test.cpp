@@ -288,4 +288,167 @@ end }
         ASSERT_TRUE(runtime.startInstance(inst).ok);
         EXPECT_EQ(runtime.stackTop(), 0);
     }
+
+    TEST(ScriptBindingTest, SupportsExtendedEntityAccessorsMutatorsWorldPositionAndIsolation)
+    {
+        Scene::Scene scene;
+        Scene::Transform parentTransform;
+        parentTransform.setPosition({10.0f, 0.0f, 0.0f});
+        parentTransform.setRotation(glm::angleAxis(glm::half_pi<float>(), glm::vec3(0.0f, 1.0f, 0.0f)));
+        parentTransform.setScale({2.0f, 3.0f, 4.0f});
+        const auto parentId = scene.createEntity(nullptr, parentTransform, true, "Parent");
+
+        Scene::Transform childInitial;
+        childInitial.setPosition({1.0f, 2.0f, 3.0f});
+        const glm::quat childRot = glm::angleAxis(0.4f, glm::vec3(0.0f, 1.0f, 0.0f));
+        childInitial.setRotation(childRot);
+        childInitial.setScale({1.5f, 2.0f, 2.5f});
+        const auto childId = scene.createEntity(nullptr, childInitial, true, "角色_玩家");
+        ASSERT_TRUE(scene.setParent(childId, parentId));
+        // 父级隐藏不影响子级自身 isVisible()。
+        ASSERT_TRUE(scene.setVisible(parentId, false));
+
+        const glm::mat4 expectedWorld = *scene.worldMatrix(childId);
+        const auto otherId = scene.createEntity(nullptr, Scene::Transform(glm::vec3(5.0f, 6.0f, 7.0f)), true, "Other");
+        const std::string longName(700, 'L');
+        const auto longId = scene.createEntity(nullptr, Scene::Transform{}, true, longName);
+
+        ScriptRuntime runtime;
+        size_t childInst = 0;
+        size_t otherInst = 0;
+        const std::string script = R"lua(
+local B = {}
+function B:start(entity)
+    local px, py, pz = entity:getPosition()
+    assert(math.abs(px - 1.0) < 1e-5 and math.abs(py - 2.0) < 1e-5 and math.abs(pz - 3.0) < 1e-5)
+    local sx, sy, sz = entity:getScale()
+    assert(math.abs(sx - 1.5) < 1e-5 and math.abs(sy - 2.0) < 1e-5 and math.abs(sz - 2.5) < 1e-5)
+    assert(entity:isVisible() == true)
+    assert(entity:getName() == "角色_玩家")
+    assert(select('#', entity:getPosition()) == 3)
+    assert(select('#', entity:getScale()) == 3)
+    assert(select('#', entity:getWorldPosition()) == 3)
+    assert(select('#', entity:setPosition(2.0, -1.0, 0.5)) == 0)
+    assert(select('#', entity:setScale(-1.0, 0.0, 2.0)) == 0)
+    assert(select('#', entity:setVisible(false)) == 0)
+    assert(entity:isVisible() == false)
+    self.ticks = 0
+end
+function B:update(dt)
+    -- 隐藏后脚本继续更新并可恢复可见性。
+    self.ticks = self.ticks + 1
+    if self.ticks == 1 then
+        assert(self.entity:isVisible() == false)
+        self.entity:setVisible(true)
+        assert(self.entity:isVisible() == true)
+    end
+end
+return B
+)lua";
+        const auto loadChild = runtime.loadInstance(scene, childId, script, "scripts/ext.lua", childInst);
+        ASSERT_TRUE(loadChild.ok) << loadChild.error;
+        const auto loadOther =
+            runtime.loadInstance(scene, otherId,
+                                 "return { start = function(self, e) assert(e:getName() == 'Other') end }",
+                                 "scripts/other.lua", otherInst);
+        ASSERT_TRUE(loadOther.ok) << loadOther.error;
+
+        // 对照 worldMatrix 验证 getWorldPosition 含父级平移、旋转与非均匀缩放。
+        size_t worldCheckInst = 0;
+        const std::string worldScript =
+            "return { start = function(self, e)\n"
+            "    local wx, wy, wz = e:getWorldPosition()\n"
+            "    assert(math.abs(wx - (" + std::to_string(expectedWorld[3][0]) + ")) < 1e-4)\n"
+            "    assert(math.abs(wy - (" + std::to_string(expectedWorld[3][1]) + ")) < 1e-4)\n"
+            "    assert(math.abs(wz - (" + std::to_string(expectedWorld[3][2]) + ")) < 1e-4)\n"
+            "end }\n";
+        ASSERT_TRUE(runtime.loadInstance(scene, childId, worldScript, "scripts/world.lua", worldCheckInst).ok);
+        const auto startWorld = runtime.startInstance(worldCheckInst);
+        ASSERT_TRUE(startWorld.ok) << startWorld.error;
+
+        const auto startChild = runtime.startInstance(childInst);
+        ASSERT_TRUE(startChild.ok) << startChild.error;
+        EXPECT_EQ(scene.lookup(childId)->transform.position(), glm::vec3(2.0f, -1.0f, 0.5f));
+        EXPECT_EQ(scene.lookup(childId)->transform.scale(), glm::vec3(-1.0f, 0.0f, 2.0f));
+        EXPECT_NEAR(std::abs(glm::dot(scene.lookup(childId)->transform.rotation(), childRot)), 1.0f, 1e-5f);
+        EXPECT_FALSE(scene.lookup(childId)->visible);
+        // 另一实体不受影响。
+        EXPECT_EQ(scene.lookup(otherId)->transform.position(), glm::vec3(5.0f, 6.0f, 7.0f));
+        EXPECT_TRUE(scene.lookup(otherId)->visible);
+
+        // 隐藏后继续 update 并恢复可见性。
+        const auto updChild = runtime.updateInstance(childInst, 0.1, {});
+        ASSERT_TRUE(updChild.ok) << updChild.error;
+        EXPECT_TRUE(scene.lookup(childId)->visible);
+
+        // 验证超过 512 字节的长实体名也能零拷贝原值返回且保持栈平衡。
+        size_t longInst = 0;
+        ASSERT_TRUE(runtime.loadInstance(
+                        scene, longId,
+                        "return { start = function(self, e) local n = e:getName(); assert(#n == 700 and n == string.rep('L', 700)) end }",
+                        "scripts/long_name.lua", longInst)
+                        .ok);
+        const auto startLong = runtime.startInstance(longInst);
+        ASSERT_TRUE(startLong.ok) << startLong.error;
+        EXPECT_EQ(runtime.stackTop(), 0);
+    }
+
+    TEST(ScriptBindingTest, ExtendedEntityApiRejectsBadArgsAndDeletedEntityWithoutPartialWrites)
+    {
+        Scene::Scene scene;
+        const Scene::Transform initial(glm::vec3(3.0f, 4.0f, 5.0f));
+        const auto id = scene.createEntity(nullptr, initial, true, "Guarded");
+        ScriptRuntime runtime;
+        size_t inst = 0;
+
+        for (const char* call : {
+                 "self.entity:setPosition(1, 2)",
+                 "self.entity:setPosition(1, 0/0, 3)",
+                 "self.entity:setPosition(1e39, 0, 0)",
+                 "self.entity:setScale('x', 1, 1)",
+                 "self.entity:setScale(1, math.huge, 1)",
+                 "self.entity:setVisible(1)",
+                 "self.entity:setVisible(nil)",
+                 "self.entity:setVisible('true')",
+             })
+        {
+            const std::string src = std::string("return { start = function(self) ") + call + " end }";
+            ASSERT_TRUE(runtime.loadInstance(scene, id, src, "scripts/bad_arg.lua", inst).ok);
+            const auto res = runtime.startInstance(inst);
+            EXPECT_FALSE(res.ok) << call;
+            EXPECT_NE(res.error.find("scripts/bad_arg.lua"), std::string::npos) << res.error;
+            EXPECT_NE(res.error.find("Guarded#"), std::string::npos) << res.error;
+            EXPECT_NE(res.error.find("start"), std::string::npos) << res.error;
+            EXPECT_EQ(runtime.stackTop(), 0);
+            EXPECT_EQ(scene.lookup(id)->transform.position(), initial.position());
+            EXPECT_EQ(scene.lookup(id)->transform.scale(), initial.scale());
+            EXPECT_TRUE(scene.lookup(id)->visible);
+        }
+
+        // 使用先前绑定的已销毁实体句柄逐个调用 8 个新方法。
+        const auto deadId = scene.createEntity(nullptr, Scene::Transform{}, true, "SoonDead");
+        const std::string deadSrc = R"lua(
+return { update = function(self, dt)
+    if dt == 1 then self.entity:getPosition()
+    elseif dt == 2 then self.entity:setPosition(0, 0, 0)
+    elseif dt == 3 then self.entity:getScale()
+    elseif dt == 4 then self.entity:setScale(1, 1, 1)
+    elseif dt == 5 then self.entity:getWorldPosition()
+    elseif dt == 6 then self.entity:isVisible()
+    elseif dt == 7 then self.entity:setVisible(false)
+    elseif dt == 8 then self.entity:getName()
+    end
+end }
+)lua";
+        ASSERT_TRUE(runtime.loadInstance(scene, deadId, deadSrc, "scripts/dead.lua", inst).ok);
+        ASSERT_TRUE(scene.destroyEntity(deadId));
+        for (double dt = 1.0; dt <= 8.0; dt += 1.0)
+        {
+            const auto res = runtime.updateInstance(inst, dt, {});
+            EXPECT_FALSE(res.ok) << dt;
+            EXPECT_NE(res.error.find("SoonDead#"), std::string::npos) << res.error;
+            EXPECT_NE(res.error.find("update"), std::string::npos) << res.error;
+            EXPECT_EQ(runtime.stackTop(), 0);
+        }
+    }
 }  // namespace Incubator::Game
