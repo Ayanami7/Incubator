@@ -318,7 +318,7 @@ namespace Incubator::Game
         lua_insert(state, -2);
         const int handlerIndex = lua_gettop(state) - 1;
 
-        const int callStatus = lua_pcall(state, 0, 1, handlerIndex);
+        const int callStatus = lua_pcall(state, 0, LUA_MULTRET, handlerIndex);
         if (callStatus != LUA_OK)
         {
             std::string error = popErrorString(state);
@@ -327,6 +327,14 @@ namespace Incubator::Game
         }
 
         const int behaviorIndex = lua_gettop(state);
+        const int resultCount = behaviorIndex - handlerIndex;
+        if (resultCount != 1)
+        {
+            lua_settop(state, savedTop);
+            return {false, formatStageError(virtualPath, entityLabel, "load",
+                                            fmt::format("script must return exactly one table, got {} values",
+                                                        resultCount))};
+        }
         if (!lua_istable(state, behaviorIndex))
         {
             const std::string typeName = luaL_typename(state, behaviorIndex);

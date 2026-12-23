@@ -1,5 +1,7 @@
 #include "runtime/game/game_session.h"
 
+#include <spdlog/fmt/fmt.h>
+
 #include <cmath>
 
 #include "runtime/core/error/error.h"
@@ -43,7 +45,16 @@ namespace Incubator::Game
                 continue;
 
             const std::string& path = entity.script->path;
-            const std::string sourceText = Resource::readScriptSource(assets, path);
+            std::string sourceText;
+            try
+            {
+                sourceText = Resource::readScriptSource(assets, path);
+            }
+            catch (const Error::Exception& error)
+            {
+                throw Error::Exception(error.code(), fmt::format("[{}#{} | read]: {}", entity.name, entity.id.value(),
+                                                                 error.message()));
+            }
             if (!scripts_)
                 scripts_ = std::make_unique<ScriptRuntime>();
 

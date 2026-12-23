@@ -130,6 +130,58 @@ return Behavior
         EXPECT_EQ(runtime.stackTop(), 0);
     }
 
+    TEST(ScriptBindingTest, RequiresExactlyOneBehaviorTableAndRestoresStack)
+    {
+        Scene::Scene scene;
+        const auto id = scene.createEntity();
+        ScriptRuntime runtime;
+        size_t inst = 0;
+        for (const char* source : {"return", "return { update = function() end }, 123",
+                                   "return { start = function() end }, nil"})
+        {
+            const auto result = runtime.loadInstance(scene, id, source, "scripts/count.lua", inst);
+            EXPECT_FALSE(result.ok);
+            EXPECT_NE(result.error.find("exactly one"), std::string::npos);
+            EXPECT_EQ(runtime.stackTop(), 0);
+        }
+        ASSERT_TRUE(runtime.loadInstance(scene, id, kSpinScript, "scripts/spin.lua", inst).ok);
+        EXPECT_EQ(runtime.stackTop(), 0);
+    }
+
+    TEST(ScriptBindingTest, TransformErrorsPreserveStateAndAllowRetry)
+    {
+        Scene::Scene scene;
+        Scene::Transform initial;
+        initial.setPosition({3e38f, 0, 0});
+        const auto id = scene.createEntity({}, initial, true, "Actor");
+        ASSERT_TRUE(scene.setScriptComponent(id, "scripts/transform.lua"));
+        ScriptRuntime runtime;
+        size_t inst = 0;
+        const auto loaded = runtime.loadInstance(scene, id, R"lua(
+return { update = function(self, dt)
+    if dt == 1 then self.entity:translate(3e38, 0, 0)
+    elseif dt == 2 then self.entity:rotateY(1e100)
+    else self.entity:translate(0, 1, 0) end
+end }
+)lua", "scripts/transform.lua", inst);
+        ASSERT_TRUE(loaded.ok) << loaded.error;
+        ASSERT_TRUE(runtime.startInstance(inst).ok);
+        for (const double dt : {1.0, 2.0, 1.0, 2.0})
+        {
+            const auto result = runtime.updateInstance(inst, dt, {});
+            EXPECT_FALSE(result.ok);
+            EXPECT_NE(result.error.find("Actor#"), std::string::npos);
+            EXPECT_EQ(runtime.stackTop(), 0);
+            EXPECT_EQ(scene.lookup(id)->transform.position(), initial.position());
+            EXPECT_EQ(scene.lookup(id)->transform.rotation(), initial.rotation());
+        }
+        ASSERT_TRUE(runtime.updateInstance(inst, 0.5, {}).ok);
+        EXPECT_EQ(scene.lookup(id)->transform.position().y, 1.0f);
+        ASSERT_TRUE(scene.destroyEntity(id));
+        EXPECT_FALSE(runtime.updateInstance(inst, 0.5, {}).ok);
+        EXPECT_EQ(runtime.stackTop(), 0);
+    }
+
     TEST(ScriptBindingTest, RejectsInvalidBehaviorTablesBadArgumentsAndDeletedEntity)
     {
         Scene::Scene scene;

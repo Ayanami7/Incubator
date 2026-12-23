@@ -257,7 +257,19 @@ return Player
 
         // 1. 缺失文件
         ASSERT_TRUE(source.setScriptComponent(e1, "scripts/missing.lua"));
-        EXPECT_THROW(Game::GameSession(source, BACKGROUND, assets), Error::Exception);
+        try
+        {
+            Game::GameSession game(source, BACKGROUND, assets);
+            FAIL() << "Expected script read failure";
+        }
+        catch (const Error::Exception& error)
+        {
+            EXPECT_EQ(error.code(), Error::Code::IO);
+            EXPECT_NE(error.message().find("scripts/missing.lua"), std::string::npos);
+            // Play 副本重新分配实体 ID，不能与编辑场景的 ID 比较。
+            EXPECT_TRUE(error.message().starts_with("[First#")) << error.message();
+            EXPECT_NE(error.message().find(" | read]"), std::string::npos);
+        }
 
         // 2. 语法错误
         Incubator::Test::writeTestScript(root, "scripts/bad.lua", "return { update = function( end }");

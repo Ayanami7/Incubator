@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstring>
+#include <limits>
 #include <string>
 
 extern "C"
@@ -40,12 +41,12 @@ namespace Incubator::Game::Detail
             dest[n] = '\0';
         }
 
-        double checkFiniteNumber(lua_State* state, int argIndex, const char* name)
+        float checkFiniteNumber(lua_State* state, int argIndex, const char* name)
         {
             const lua_Number value = luaL_checknumber(state, argIndex);
-            if (!std::isfinite(static_cast<double>(value)))
-                luaL_error(state, "expected finite number for '%s'", name);
-            return static_cast<double>(value);
+            if (!std::isfinite(value) || std::abs(value) > std::numeric_limits<float>::max())
+                luaL_error(state, "expected finite float for '%s'", name);
+            return static_cast<float>(value);
         }
 
         EntityUserdata* checkEntity(lua_State* state)
@@ -56,72 +57,53 @@ namespace Incubator::Game::Detail
             return ud;
         }
 
-        int entityTranslate(lua_State* state)
+        int editTransform(lua_State* state, const EntityUserdata& ud, const auto& edit)
         {
-            const EntityUserdata* ud = checkEntity(state);
-            const double dx = checkFiniteNumber(state, 2, "x");
-            const double dy = checkFiniteNumber(state, 3, "y");
-            const double dz = checkFiniteNumber(state, 4, "z");
-
-            const auto view = ud->context->scene->lookup(ud->entityId);
-            if (!view)
-                return luaL_error(state, "entity '%s' no longer exists", ud->label);
-
-            Scene::Transform transform = view->transform;
-            const glm::vec3 nextPos = transform.position() +
-                                      glm::vec3(static_cast<float>(dx), static_cast<float>(dy), static_cast<float>(dz));
-            if (!std::isfinite(nextPos.x) || !std::isfinite(nextPos.y) || !std::isfinite(nextPos.z))
-                return luaL_error(state, "translate produced non-finite position for '%s'", ud->label);
-
             char errorBuf[512]{};
-            bool failed = false;
             try
             {
-                transform.setPosition(nextPos);
-                if (!ud->context->scene->setTransform(ud->entityId, transform))
+                const auto view = ud.context->scene->lookup(ud.entityId);
+                if (!view)
+                {
+                    copyCString(errorBuf, sizeof(errorBuf), std::string("entity '") + ud.label + "' no longer exists");
+                }
+                else
+                {
+                    Scene::Transform transform = view->transform;
+                    edit(transform);
+                    if (ud.context->scene->setTransform(ud.entityId, transform))
+                        return 0;
                     copyCString(errorBuf, sizeof(errorBuf),
-                                std::string("failed to update transform for '") + ud->label + "'"),
-                        failed = true;
+                                std::string("failed to update transform for '") + ud.label + "'");
+                }
             }
             catch (const Error::Exception& error)
             {
                 copyCString(errorBuf, sizeof(errorBuf), error.message());
-                failed = true;
             }
-            if (failed)
-                return luaL_error(state, "%s", errorBuf);
-            return 0;
+            // luaL_error 可能通过 longjmp 返回，必须先释放实体快照并退出异常处理。
+            return luaL_error(state, "%s", errorBuf);
+        }
+
+        int entityTranslate(lua_State* state)
+        {
+            const EntityUserdata* ud = checkEntity(state);
+            const float dx = checkFiniteNumber(state, 2, "x");
+            const float dy = checkFiniteNumber(state, 3, "y");
+            const float dz = checkFiniteNumber(state, 4, "z");
+            return editTransform(state, *ud, [=](Scene::Transform& transform) {
+                transform.setPosition(transform.position() + glm::vec3(dx, dy, dz));
+            });
         }
 
         int entityRotateY(lua_State* state)
         {
             const EntityUserdata* ud = checkEntity(state);
-            const double radians = checkFiniteNumber(state, 2, "radians");
-
-            const auto view = ud->context->scene->lookup(ud->entityId);
-            if (!view)
-                return luaL_error(state, "entity '%s' no longer exists", ud->label);
-
-            Scene::Transform transform = view->transform;
-            const glm::quat delta = glm::angleAxis(static_cast<float>(radians), glm::vec3(0.0f, 1.0f, 0.0f));
-            char errorBuf[512]{};
-            bool failed = false;
-            try
-            {
+            const float radians = checkFiniteNumber(state, 2, "radians");
+            return editTransform(state, *ud, [=](Scene::Transform& transform) {
+                const glm::quat delta = glm::angleAxis(radians, glm::vec3(0.0f, 1.0f, 0.0f));
                 transform.setRotation(transform.rotation() * delta);
-                if (!ud->context->scene->setTransform(ud->entityId, transform))
-                    copyCString(errorBuf, sizeof(errorBuf),
-                                std::string("failed to update transform for '") + ud->label + "'"),
-                        failed = true;
-            }
-            catch (const Error::Exception& error)
-            {
-                copyCString(errorBuf, sizeof(errorBuf), error.message());
-                failed = true;
-            }
-            if (failed)
-                return luaL_error(state, "%s", errorBuf);
-            return 0;
+            });
         }
 
         int inputMovement(lua_State* state)
