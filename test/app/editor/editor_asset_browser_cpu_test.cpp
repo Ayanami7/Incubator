@@ -66,5 +66,26 @@ namespace Incubator::Test
         filter.enabled[static_cast<size_t>(Editor::ConsoleLevel::Verbose)] = true;
         EXPECT_FALSE(filter.matches(critical, ""));
         EXPECT_TRUE(filter.matches(verbose, "TRACE"));
+
+        // Script 开关默认关闭，开启后仅匹配 logger 名为 "Script" 且与级别、关键词取交集。
+        Editor::ConsoleFilter scriptFilter;
+        EXPECT_FALSE(scriptFilter.scriptOnly);
+        const Editor::LogEntry scriptPrint{5, INFO, "Script", "[scripts/player.lua | Player#1] hello world"};
+        const Editor::LogEntry scriptErr{6, ERROR, "Script", "Syntax check failed: scripts/bad.lua"};
+        const Editor::LogEntry otherLog{7, ERROR, "Editor", "Script mention in editor logger"};
+        EXPECT_TRUE(scriptFilter.matches(otherLog, ""));
+
+        scriptFilter.scriptOnly = true;
+        EXPECT_TRUE(scriptFilter.matches(scriptPrint, "hello"));
+        EXPECT_FALSE(scriptFilter.matches(scriptPrint, "missing"));
+        EXPECT_TRUE(scriptFilter.matches(scriptErr, "syntax"));
+        EXPECT_FALSE(scriptFilter.matches(otherLog, "Script"));
+
+        scriptFilter.enabled[static_cast<size_t>(Editor::ConsoleLevel::Info)] = false;
+        EXPECT_FALSE(scriptFilter.matches(scriptPrint, ""));
+        EXPECT_TRUE(scriptFilter.matches(scriptErr, ""));
+
+        scriptFilter.scriptOnly = false;
+        EXPECT_TRUE(scriptFilter.matches(otherLog, ""));
     }
 }  // namespace Incubator::Test

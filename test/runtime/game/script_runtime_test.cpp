@@ -155,4 +155,54 @@ namespace Incubator::Game
         std::error_code ec;
         std::filesystem::remove_all(root, ec);
     }
+
+    TEST(ScriptRuntimeTest, CheckSyntaxCompilesOnlyAndReportsExactStructuredLocation)
+    {
+        ScriptRuntime runtime;
+        const size_t instancesBefore = runtime.instanceCount();
+
+        // 纯编译不执行顶层 error，也不校验返回表协议。
+        const auto errorCall = runtime.checkSyntax("error('must not run')\n", "scripts/no_run.lua");
+        EXPECT_TRUE(errorCall.ok) << errorCall.error;
+        EXPECT_FALSE(errorCall.location.has_value());
+        EXPECT_EQ(runtime.stackTop(), 0);
+        EXPECT_EQ(runtime.instanceCount(), instancesBefore);
+
+        const auto executed = runtime.executeChunk("error('must not run')\n", "scripts/no_run.lua");
+        EXPECT_FALSE(executed.ok);
+        ASSERT_TRUE(executed.location.has_value());
+        EXPECT_EQ(executed.location->virtualPath, "scripts/no_run.lua");
+        EXPECT_EQ(executed.location->line, 1u);
+        EXPECT_EQ(runtime.stackTop(), 0);
+
+        const auto returnNumber = runtime.checkSyntax("return 42\n", "scripts/not_table.lua");
+        EXPECT_TRUE(returnNumber.ok) << returnNumber.error;
+        EXPECT_EQ(runtime.stackTop(), 0);
+
+        // 固定行语法错误。
+        const auto badSyntax = runtime.checkSyntax("local B = {}\nfunction B:update( end\n", "scripts/bad.lua");
+        EXPECT_FALSE(badSyntax.ok);
+        ASSERT_TRUE(badSyntax.location.has_value());
+        EXPECT_EQ(badSyntax.location->virtualPath, "scripts/bad.lua");
+        EXPECT_EQ(badSyntax.location->line, 2u);
+        EXPECT_EQ(runtime.stackTop(), 0);
+
+        // 字节码同样被拒绝。
+        const std::string fakeBytecode("\x1bLua\x55\x00\x19\x93\r\n\x1a\n", 12);
+        const auto bytecode = runtime.checkSyntax(fakeBytecode, "scripts/bin.lua");
+        EXPECT_FALSE(bytecode.ok);
+        ASSERT_TRUE(bytecode.location.has_value());
+        EXPECT_EQ(bytecode.location->virtualPath, "scripts/bin.lua");
+        EXPECT_FALSE(bytecode.location->line.has_value());
+        EXPECT_EQ(runtime.stackTop(), 0);
+
+        // 连续成功与失败不泄漏栈或实例。
+        for (int i = 0; i < 4; ++i)
+        {
+            EXPECT_TRUE(runtime.checkSyntax("return { update = function() end }\n", "scripts/ok.lua").ok);
+            EXPECT_FALSE(runtime.checkSyntax("local = 1\n", "scripts/err.lua").ok);
+        }
+        EXPECT_EQ(runtime.stackTop(), 0);
+        EXPECT_EQ(runtime.instanceCount(), instancesBefore);
+    }
 }  // namespace Incubator::Game

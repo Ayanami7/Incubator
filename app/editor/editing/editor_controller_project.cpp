@@ -401,6 +401,7 @@ namespace Incubator::Editor
             beforeProjectSwitch_(app);
 
         operations_.resetForProjectSwitch(app.scene(), app.clearColor());
+        ++documentGeneration_;
         app.thumbnails().clear();
         hdriAssets_.reset();
         assetDirectory_.clear();

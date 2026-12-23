@@ -8,6 +8,7 @@ set(EDITOR_HEADERS
     assets/editor_asset_drag.h
     assets/editor_primitives.h
     assets/editor_script_creation.h
+    assets/editor_script_navigation.h
     editing/editor_alignment.h
     editing/editor_controller.h
     editing/editor_operations.h
@@ -35,6 +36,7 @@ set(EDITOR_SOURCES
     assets/editor_asset_browser.cpp
     assets/editor_primitives.cpp
     assets/editor_script_creation.cpp
+    assets/editor_script_navigation.cpp
     editing/editor_alignment.cpp
     editing/editor_controller.cpp
     editing/editor_controller_assets.cpp

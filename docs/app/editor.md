@@ -27,9 +27,11 @@
 
 1. 在活动项目的 Edit 状态下，点击 `Assets` 工具栏的 `New Script`（无活动项目或 Play / Pause 期间不可用）。输入文件名（允许省略一个不区分大小写的 `.lua` 后缀，首字符须为 ASCII 字母或下划线，其余为 ASCII 字母、数字或下划线，拒绝路径、空白、重复扩展名及 Windows 保留设备名），点击 `Create` 或按 `Enter` 在 `assets/scripts/` 下独占新建默认行为模板（UTF-8 无 BOM、LF、末尾换行，不会覆盖同名文件）。创建成功后自动刷新并聚焦新条目，但不自动打开、执行、选中实体或挂载；**文件创建属于磁盘操作，不随场景 Undo/Redo 撤销**。也可以继续在外部编辑器中创建 `.lua` 脚本（包括已有中文路径）。
 2. 在 `Objects` 单选目标实体，点击 `Assets` 面板中 `.lua` 文件行的 `Attach Script`（已有脚本时显示 `Replace Script`）；也可以通过 `Properties → Object → Add Component → Script` 跳转至 `Assets` 面板。多选或无选中时挂载按钮禁用。
-3. `Properties → Object` 的 `Script` 区块显示规范化相对路径，并提供 `Replace` 与 `Remove`。添加、替换、移除均记入 Undo/Redo 历史；缺失脚本文件不影响场景打开、保存与修复。
-4. 无需选中任何对象，直接点击顶部 `Play` 即可同时运行所有挂载了脚本的实体。停止后在外部修改脚本（例如调整移动速度），再次点击 `Play` 立即生效，无需重新编译 C++。
-5. 文本输入、弹窗、组合键或视口失去键盘焦点时，`Input.movement()` 返回 `(0, 0)`。装载或 `start` 失败会阻止启动并显示 `Cannot start Play`；`update` 失败会立即停止剩余回调，并在下一帧退回编辑模式，保留未保存修改和撤销栈，错误信息显示在状态栏与 `Console`。
+3. **外部编辑、定位与打开项目**：在 `Assets` 列表或网格双击 `.lua` 文件、右键 `Open Script` 或点击 `Properties → Object → Script → Open` 可用 VS Code 打开脚本（有可信行号时通过 `--goto` 跳行）；右键 `Reveal in Explorer` 可在资源管理器中选中文件。`File → Open Project in VS Code` 与命令面板同名命令始终打开当前活动项目根目录（不打开 `assets/` 或当前浏览子目录，也不生成工作区配置）。Windows 下优先查找 `%LOCALAPPDATA%/Programs/Microsoft VS Code/Code.exe`，其次 `%ProgramFiles%/Microsoft VS Code/Code.exe`；仅打开单个文件时若未安装 VS Code 则回退系统 `notepad.exe` 并提示不支持跳行，打开项目找不到 VS Code 时直接提示路径。以上操作仅在有活动项目的 Edit 模式下可用，不修改场景、历史或磁盘文件。
+4. **手动语法检查与 Console 导航**：在 `Assets` 右键 `.lua` 文件执行 `Check Syntax`，仅对当前磁盘文件执行纯文本编译检查（未挂载也可检查，不执行代码、不监听保存）；成功提示 `Syntax OK`，失败以 `Script` logger 记录一次并更新 `Console` 顶部导航条。Play 装载、`start`、`update` 的脚本失败同样会在 `Console` 顶部保留最近一次失败（来源、虚拟路径、可选一基行号、`Open Script` 与 `Copy Path`；文件缺失仍可复制路径但禁用打开），退回 Edit 时保留，开始新检查/新 Play、切换项目或文档、点击 `Clear` 时清除。`Console` 筛选栏提供默认关闭的 `Script` 开关（仅匹配 `Script` logger，与级别和关键词取交集）。
+5. `Properties → Object` 的 `Script` 区块显示规范化相对路径，并提供 `Open`、`Replace` 与 `Remove`。添加、替换、移除均记入 Undo/Redo 历史；缺失脚本文件不影响场景打开、保存与修复。
+6. 无需选中任何对象，直接点击顶部 `Play` 即可同时运行所有挂载了脚本的实体。停止后在外部修改脚本（例如调整移动速度），再次点击 `Play` 立即生效，无需重新编译 C++。
+7. 文本输入、弹窗、组合键或视口失去键盘焦点时，`Input.movement()` 返回 `(0, 0)`。装载或 `start` 失败会阻止启动并显示 `Cannot start Play`；`update` 失败会立即停止剩余回调，并在下一帧退回编辑模式，保留未保存修改和撤销栈，错误信息显示在状态栏与 `Console`。
 
 > 仅运行用户主动 Play 的本地受信任项目脚本；打开项目、载入场景、浏览资产、缩略图生成与 Demo 均不执行脚本。
 

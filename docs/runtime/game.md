@@ -26,6 +26,8 @@ game.reset();                                     // 先释放 Lua VM，再释�
 
 引擎在 `3rdparty/lua-5.5.1/` 静态集成官方 Lua 5.5.1（仅原生 C API，不暴露 Lua 头文件给公开接口）。每个实体拥有独立的 `_ENV` 和 `math` 随机数状态，`string`、`table`、`utf8` 使用各自的库表浅拷贝（仅开放 `assert`、`error`、`ipairs`、`pairs`、`next`、`select`、`tonumber`、`tostring`、`type`、`math`、`string`、`table`、`utf8`、`Input` 和接入 `Script` 日志模块的 `print`；禁用 `_G`、`io`、`os`、`debug`、`package`、`require`、`load`、`loadfile`、`dofile`，拒绝字节码）。
 
+`ScriptRuntime` 同时提供 `checkSyntax(source, virtualPath)` 纯文本编译检查（仅执行 `luaL_loadbufferx(..., "t")`，不运行顶层代码、不创建实例、不调用回调，成功与失败均恢复栈）。`ScriptExecuteResult` 与 `GameSession` 的 `ScriptLoadException` / `scriptErrorLocation()` 携带最小结构化定位信息（`virtualPath` 与可选一基 `line`）；仅当 Lua 原始错误或 traceback 帧严格匹配当前 chunk 文件名时才填充行号，读取失败或协议错误仅保留路径。
+
 `ScriptRuntime` 首次成功装载实体脚本后绑定该场景。其他场景的请求会在执行脚本前被拒绝，已有实例可以继续运行。调用 `clearInstances()` 后可重新绑定场景。
 
 每个 UTF-8 文本块恰好返回一张表，至少实现 `start(entity)` 或 `update(dt)` 之一（存在者须为函数）。回调以冒号语义调用，首次回调前已注入 `self.entity`（与 `start` 的参数相同）。

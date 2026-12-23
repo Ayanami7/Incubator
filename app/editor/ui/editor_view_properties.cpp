@@ -375,6 +375,11 @@ namespace Incubator::Editor
                 script && EditorWidgets::sectionHeader("Script", &EditorIcons::FILE))
             {
                 ImGui::TextWrapped("%s", script->path.c_str());
+                ImGui::BeginDisabled(!controller_.projectRoot().has_value());
+                if (ImGui::SmallButton("Open##open-script-component"))
+                    controller_.openScript(app, script->path);
+                ImGui::EndDisabled();
+                ImGui::SameLine();
                 if (ImGui::SmallButton("Replace##replace-script-component"))
                     assetsOpen_ = true;
                 ImGui::SameLine();

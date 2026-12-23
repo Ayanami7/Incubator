@@ -263,6 +263,9 @@ namespace Incubator::Editor
 
         std::string enter;
         std::string sceneToOpen;
+        std::string scriptToOpen;
+        std::string scriptToReveal;
+        std::string scriptToCheck;
         const auto drawAsset = [&](const Resource::AssetEntry& entry, bool card) {
             const auto type = assetType(entry);
             const auto visual = appearance(type);
@@ -275,8 +278,13 @@ namespace Incubator::Editor
             if (ImGui::Selectable("##asset-item", false, ImGuiSelectableFlags_AllowDoubleClick, {width, height}))
             {
                 controller_.focusAsset(entry.path);
-                if (type == AssetType::Directory && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left))
-                    enter = entry.path;
+                if (ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left))
+                {
+                    if (type == AssetType::Directory)
+                        enter = entry.path;
+                    else if (entry.kind == Resource::AssetKind::Script && hasProject)
+                        scriptToOpen = entry.path;
+                }
             }
             const auto min = ImGui::GetItemRectMin();
             const auto max = ImGui::GetItemRectMax();
@@ -372,6 +380,13 @@ namespace Incubator::Editor
                     controller_.setEnvironmentPath(app, entry.path);
                 if (entry.kind == Resource::AssetKind::Script)
                 {
+                    if (ImGui::MenuItem("Open Script", nullptr, false, hasProject))
+                        scriptToOpen = entry.path;
+                    if (ImGui::MenuItem("Reveal in Explorer", nullptr, false, hasProject))
+                        scriptToReveal = entry.path;
+                    if (ImGui::MenuItem("Check Syntax", nullptr, false, hasProject))
+                        scriptToCheck = entry.path;
+                    ImGui::Separator();
                     const auto selected = controller_.selectedEntities();
                     const auto singleEntity =
                         selected.size() == 1 ? app.scene().lookup(selected.front()) : std::nullopt;
@@ -463,6 +478,12 @@ namespace Incubator::Editor
             controller_.browseDirectory(enter);
         if (!sceneToOpen.empty())
             controller_.requestOpenPath(app, Utils::Utf8::toUtf8String(app.assetSource().resolve(sceneToOpen)));
+        if (!scriptToOpen.empty())
+            controller_.openScript(app, scriptToOpen);
+        if (!scriptToReveal.empty())
+            controller_.revealScript(app, scriptToReveal);
+        if (!scriptToCheck.empty())
+            runScriptSyntaxCheck(app, scriptToCheck);
         ImGui::End();
     }
 }  // namespace Incubator::Editor

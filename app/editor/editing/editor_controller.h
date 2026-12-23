@@ -13,6 +13,7 @@
 #include "app/common/orbit_camera.h"
 #include "app/common/viewport_input.h"
 #include "app/editor/assets/editor_primitives.h"
+#include "app/editor/assets/editor_script_navigation.h"
 #include "app/editor/editing/editor_operations.h"
 #include "app/editor/viewport/camera_bookmarks.h"
 #include "app/editor/viewport/gizmo.h"
@@ -276,6 +277,29 @@ namespace Incubator::Editor
                                                 std::string* outError = nullptr);
         std::optional<std::string> createScript(EditorApp& app, std::string_view rawName,
                                                 std::string* outError = nullptr);
+        /// @brief 注入外部编辑器查找与进程启动器（仅供测试捕获启动请求）。
+        void setExternalLauncher(LaunchProcessFn launcher, ExternalToolPaths toolPaths = defaultExternalToolPaths(),
+                                 FileExistsFn fileExists = {});
+        /// @brief 使用 VS Code（回退 Notepad）打开活动项目内已存在的 Lua 脚本。
+        bool openScript(const Resource::AssetSource& assetSource, std::string_view virtualPath,
+                        std::optional<uint32_t> line = std::nullopt, std::string* outError = nullptr);
+        bool openScript(EditorApp& app, std::string_view virtualPath,
+                        std::optional<uint32_t> line = std::nullopt, std::string* outError = nullptr);
+        /// @brief 在系统资源管理器中定位并选中活动项目内已存在的 Lua 脚本。
+        bool revealScript(const Resource::AssetSource& assetSource, std::string_view virtualPath,
+                          std::string* outError = nullptr);
+        bool revealScript(EditorApp& app, std::string_view virtualPath, std::string* outError = nullptr);
+        /// @brief 使用 VS Code 打开当前活动项目根目录（无 VS Code 时提示路径，不回退记事本）。
+        bool openProjectInVsCode(std::string* outError = nullptr);
+        /// @brief 对活动项目内脚本执行纯文本语法编译检查（不执行代码）；失败以 Script logger 记录一次。
+        ScriptSyntaxCheckResult checkScriptSyntax(const Resource::AssetSource& assetSource,
+                                                  std::string_view virtualPath);
+        ScriptSyntaxCheckResult checkScriptSyntax(EditorApp& app, std::string_view virtualPath);
+        /// @brief 返回文档/项目切换递增序号（用于清除过期的脚本失败导航）。
+        uint64_t documentGeneration() const noexcept
+        {
+            return documentGeneration_;
+        }
         /// @brief 返回当前目录中最近导入并定位的模型路径，空串表示没有定位项。
         const std::string& focusedAssetPath() const noexcept
         {
@@ -919,5 +943,9 @@ namespace Incubator::Editor
         bool rightClickDragged_ = false;
         glm::vec2 rightClickStart_{0.0f};
         std::optional<ViewportContextRequest> viewportContextRequest_;
+        LaunchProcessFn externalLauncher_;
+        std::optional<ExternalToolPaths> externalToolPaths_;
+        FileExistsFn externalFileExists_;
+        uint64_t documentGeneration_ = 0;
     };
 }  // namespace Incubator::Editor

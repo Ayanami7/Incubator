@@ -63,6 +63,7 @@ namespace Incubator::Editor
         controller_.setBeforeProjectSwitchCallback([this](EditorApp& currentApp) {
             clearMaterialPreviews(currentApp);
             resetNewScriptDialog();
+            clearScriptDiagnostic();
         });
         const auto defaultStudioRoot = !launch.defaultStudioRoot.empty()
                                            ? launch.defaultStudioRoot
@@ -215,11 +216,12 @@ namespace Incubator::Editor
     {
         if (game_)
             return;
+        syncScriptDiagnosticDocument();
         controller_.operations().pruneMissing(app.scene());
         objects(app);
         assets(app);
         properties(app);
-        consolePanel();
+        consolePanel(app);
         if (workspace_.consumeJustBuilt())
         {
             ImGui::SetWindowFocus("Objects");
@@ -513,6 +515,8 @@ namespace Incubator::Editor
                 controller_.requestNewProject(app);
             if (ImGui::MenuItem("Open Project...", nullptr, false, static_cast<bool>(pickDirectory_)))
                 openProjectWithPicker(app);
+            if (ImGui::MenuItem("Open Project in VS Code", nullptr, false, controller_.projectRoot().has_value()))
+                controller_.openProjectInVsCode();
             if (ImGui::BeginMenu("Open Recent", !controller_.recentScenes().empty()))
             {
                 const auto recents = controller_.recentScenes();

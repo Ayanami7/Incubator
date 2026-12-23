@@ -360,6 +360,7 @@ namespace Incubator::Editor
         scenePath_ = pathBuffer(displayScenePath(loadedPath));
         syncCameraBookmarkScene(fileIO, false);
         recordAndPersistRecent(loadedPath, fileIO);
+        ++documentGeneration_;
         return true;
     }
 
@@ -387,6 +388,7 @@ namespace Incubator::Editor
         scenePath_ = pathBuffer(displayScenePath(loadedPath));
         syncCameraBookmarkScene(&app.fileIO(), false);
         recordAndPersistRecent(loadedPath, &app.fileIO());
+        ++documentGeneration_;
         return true;
     }
 
@@ -1374,6 +1376,7 @@ namespace Incubator::Editor
         cancelGizmoDrag(scene, mutableColor);
         operations_.clear(scene, clearColor);
         marqueeDrag_.reset();
+        ++documentGeneration_;
     }
 
     void EditorController::clear(EditorApp& app)

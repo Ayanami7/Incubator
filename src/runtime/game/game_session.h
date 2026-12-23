@@ -1,13 +1,16 @@
 #pragma once
 
 #include <array>
+#include <cstdint>
 #include <memory>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
 
 #include <glm/vec2.hpp>
 
+#include "runtime/core/error/error.h"
 #include "runtime/scene/scene.h"
 
 namespace Incubator::Resource
@@ -18,6 +21,30 @@ namespace Incubator::Resource
 namespace Incubator::Game
 {
     class ScriptRuntime;
+
+    /// @brief 游戏会话脚本失败时的结构化定位信息（不从日志或 traceback 文本猜测）。
+    struct ScriptDiagnosticLocation
+    {
+        std::string virtualPath;
+        std::optional<uint32_t> line;
+    };
+
+    /// @brief 携带脚本结构化位置的异常，保留原有错误码与消息上下文。
+    class ScriptLoadException : public Error::Exception
+    {
+    public:
+        ScriptLoadException(Error::Code code, std::string message, ScriptDiagnosticLocation location)
+            : Error::Exception(code, std::move(message)), location_(std::move(location))
+        {}
+
+        const ScriptDiagnosticLocation& location() const noexcept
+        {
+            return location_;
+        }
+
+    private:
+        ScriptDiagnosticLocation location_;
+    };
 
     /// @brief 一次独立运行，构造时复制编辑场景，销毁时先释放脚本状态再丢弃运行改动。
     class GameSession
@@ -57,6 +84,12 @@ namespace Incubator::Game
         /// @brief 返回首个 update 阶段脚本错误的只读视图；空串表示运行正常。
         std::string_view scriptError() const noexcept { return scriptError_; }
 
+        /// @brief 返回首个 update 阶段脚本错误的结构化定位信息；运行正常时为空。
+        const std::optional<ScriptDiagnosticLocation>& scriptErrorLocation() const noexcept
+        {
+            return scriptErrorLocation_;
+        }
+
         /// @brief 先执行脚本 update，再同步相机。启动与恢复首帧只同步相机。
         /// @param deltaSeconds 当前帧间隔，单位为秒；零、负值及非有限值不推进。
         /// @param movement 世界 X、Z 方向的移动意图，合成长度上限为 1。
@@ -72,6 +105,7 @@ namespace Incubator::Game
         std::array<float, 4> clearColor_;
         Scene::Camera fallbackCamera_;  ///< 开始时的观察相机，不随主相机切换而变化。
         std::string scriptError_;
+        std::optional<ScriptDiagnosticLocation> scriptErrorLocation_;
         double elapsedSeconds_ = 0.0;
         bool paused_ = false;
         bool firstFrame_ = true;

@@ -52,8 +52,10 @@ namespace Incubator::Game
             }
             catch (const Error::Exception& error)
             {
-                throw Error::Exception(error.code(), fmt::format("[{}#{} | read]: {}", entity.name, entity.id.value(),
-                                                                 error.message()));
+                throw ScriptLoadException(error.code(),
+                                          fmt::format("[{}#{} | read]: {}", entity.name, entity.id.value(),
+                                                      error.message()),
+                                          {path, std::nullopt});
             }
             if (!scripts_)
                 scripts_ = std::make_unique<ScriptRuntime>();
@@ -63,7 +65,11 @@ namespace Incubator::Game
             if (!loadResult.ok)
             {
                 scripts_.reset();
-                throw Error::Exception(Error::Code::CONFIG, loadResult.error);
+                const ScriptDiagnosticLocation loc =
+                    loadResult.location ? ScriptDiagnosticLocation{loadResult.location->virtualPath,
+                                                                   loadResult.location->line}
+                                        : ScriptDiagnosticLocation{path, std::nullopt};
+                throw ScriptLoadException(Error::Code::CONFIG, loadResult.error, loc);
             }
             scriptInstances_.push_back(instanceId);
         }
@@ -77,7 +83,11 @@ namespace Incubator::Game
                 if (!startResult.ok)
                 {
                     scripts_.reset();
-                    throw Error::Exception(Error::Code::CONFIG, startResult.error);
+                    const ScriptDiagnosticLocation loc =
+                        startResult.location ? ScriptDiagnosticLocation{startResult.location->virtualPath,
+                                                                        startResult.location->line}
+                                             : ScriptDiagnosticLocation{};
+                    throw ScriptLoadException(Error::Code::CONFIG, startResult.error, loc);
                 }
             }
         }
@@ -116,6 +126,11 @@ namespace Incubator::Game
                     if (!result.ok)
                     {
                         scriptError_ = result.error;
+                        if (result.location)
+                            scriptErrorLocation_ = ScriptDiagnosticLocation{result.location->virtualPath,
+                                                                            result.location->line};
+                        else
+                            scriptErrorLocation_.reset();
                         return;
                     }
                 }

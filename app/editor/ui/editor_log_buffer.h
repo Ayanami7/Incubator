@@ -43,13 +43,16 @@ namespace Incubator::Editor
         return ConsoleLevel::Verbose;
     }
 
-    /// @brief 按日志级别分组和关键字过滤，不依赖界面状态。
+    /// @brief 按日志级别分组、Script 专属开关和关键字过滤，不依赖界面状态。
     struct ConsoleFilter
     {
         std::array<bool, 4> enabled{true, true, true, false};
+        bool scriptOnly = false;
 
         bool matches(const LogEntry& entry, std::string_view keyword) const
         {
+            if (scriptOnly && entry.logger != "Script")
+                return false;
             if (!enabled[static_cast<size_t>(consoleLevel(entry.level))])
                 return false;
             const auto needle = Path::toLowerASCII(keyword);

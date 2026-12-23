@@ -56,6 +56,9 @@ namespace Incubator::Editor
         add("File", "New Project...", EditorIcons::FOLDER, "", [this, &app] { controller_.requestNewProject(app); });
         add("File", "Open Project...", EditorIcons::FOLDER, "", [this, &app] { openProjectWithPicker(app); },
             [this] { return static_cast<bool>(pickDirectory_); });
+        add("File", "Open Project in VS Code", EditorIcons::FILE, "",
+            [this] { controller_.openProjectInVsCode(); },
+            [this] { return controller_.projectRoot().has_value(); });
         add("File", "New Scene", EditorIcons::FILE, "", [this, &app] { controller_.requestNew(app); });
         add("File", "Open Scene", EditorIcons::FOLDER, "", [this, &app] { controller_.requestOpen(app); });
         add("File", "Save Scene", EditorIcons::SAVE, "Ctrl+S", [this] { controller_.requestSave(); });

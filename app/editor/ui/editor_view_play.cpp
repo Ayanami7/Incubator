@@ -23,9 +23,19 @@ namespace Incubator::Editor
         if (game_ && !game_->scriptError().empty())
         {
             std::string errorText(game_->scriptError());
+            const auto location = game_->scriptErrorLocation();
             playAction_ = PlayAction::None;
             game_.reset();
-            Log::Registry::get("Editor").error("Script error stopped Play: {}", errorText);
+            if (location && !location->virtualPath.empty())
+            {
+                lastScriptDiagnostic_ = ScriptDiagnosticBanner{"Play", location->virtualPath, location->line,
+                                                               errorText};
+            }
+            else
+            {
+                lastScriptDiagnostic_.reset();
+            }
+            Log::Registry::get("Script").error("Script error stopped Play: {}", errorText);
             controller_.operations().setStatus("Script error: " + errorText, true);
             return nullptr;
         }
@@ -37,12 +47,22 @@ namespace Incubator::Editor
             {
                 if (!canPlay())
                     break;
+                clearScriptDiagnostic();
                 controller_.commitPanelTransactions(app);
                 controller_.cancelInteraction(app.scene(), app.clearColor(), true, true);
                 activeViewportContext_.reset();
                 try
                 {
                     game_.emplace(app.scene(), app.clearColor(), app.assetSource());
+                }
+                catch (const Game::ScriptLoadException& error)
+                {
+                    const auto& loc = error.location();
+                    if (!loc.virtualPath.empty())
+                        lastScriptDiagnostic_ = ScriptDiagnosticBanner{"Play", loc.virtualPath, loc.line,
+                                                                       error.message()};
+                    Log::Registry::get("Script").error("Cannot start Play: {}", error.message());
+                    controller_.operations().setStatus("Cannot start Play: " + error.message(), true);
                 }
                 catch (const Error::Exception& error)
                 {
