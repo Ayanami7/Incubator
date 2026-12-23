@@ -1259,15 +1259,26 @@ namespace
         EXPECT_EQ(std::string(controller.pathBufferData().data()), "scenes/alpha.json");
 
         // 另存仅输入文件名或子路径时落入当前项目 scenes/ 下，不写入外部。
-        ASSERT_TRUE(controller.save(*loadedScene, loadedColor, fileIO.get(), "saved_short.json"));
+        ASSERT_TRUE(controller.save(*loadedScene, loadedColor, fileIO.get(), "sub/关卡副本.JSON"));
+        ASSERT_TRUE(controller.save(*loadedScene, loadedColor, fileIO.get(), "saved_short"));
         EXPECT_TRUE(fs::is_regular_file(projA / "scenes" / "saved_short.json"));
         EXPECT_EQ(controller.displayScenePath(controller.scenePath()), "scenes/saved_short.json");
+        controller.refreshSceneFiles(*fileIO);
+        const auto& files = controller.sceneFiles();
+        EXPECT_NE(std::ranges::find(files, "scenes/saved_short.json"), files.end());
+        EXPECT_NE(std::ranges::find(files, "scenes/sub/关卡副本.JSON"), files.end());
 
         // 制造脏状态后验证跨项目 Open/SaveAs 均被拒绝且不破坏当前文档和脏状态。
         controller.select(loadedScene->createEntity(nullptr, Scene::Transform{}, true, "Origin"));
         ASSERT_TRUE(controller.operations().rename(*loadedScene, loadedColor, "Prop"));
         EXPECT_TRUE(controller.isDirty());
         const std::string activeFileBefore = std::string(controller.scenePath());
+
+        EXPECT_FALSE(controller.save(*loadedScene, loadedColor, fileIO.get(), "notes.txt"));
+        EXPECT_NE(controller.message().find(".json"), std::string::npos);
+        EXPECT_FALSE(fs::exists(projA / "scenes" / "notes.txt"));
+        EXPECT_EQ(controller.scenePath(), activeFileBefore);
+        EXPECT_TRUE(controller.isDirty());
 
         const std::string otherAbs = Utils::Utf8::toUtf8String(projB / "scenes" / "other.json");
         EXPECT_FALSE(controller.load(loadedScene, loadedColor, fileIO.get(), otherAbs));

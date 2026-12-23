@@ -201,6 +201,7 @@ namespace Incubator::App
             throw Error::Exception(Error::Code::CONFIG,
                                    fmt::format("Scene '{}' must use the .json extension", toNormalizedUtf8(normalized)));
 
+        fs::path scenesOnlyRoot;
         fs::path cursor = normalized.parent_path();
         while (!cursor.empty())
         {
@@ -209,22 +210,21 @@ namespace Incubator::App
                 const fs::path candidateRoot = normalizeCleanPath(cursor.parent_path());
                 if (candidateRoot.empty() || candidateRoot == cursor)
                     break;
-                // 拒绝把旧版 .../assets/scenes/foo.json 扁平结构误判成以 assets 为项目根。
+                // 同名子目录可能嵌在真正的 scenes 下，优先匹配同时具有 assets 的最近项目。
                 std::error_code assetsEc;
-                if (isAssetsDirName(candidateRoot.filename()) && !fs::is_directory(candidateRoot / "assets", assetsEc))
-                {
-                    throw Error::Exception(
-                        Error::Code::CONFIG,
-                        fmt::format("Scene '{}' must live under <project>/scenes/ rather than assets/scenes/",
-                                    toNormalizedUtf8(normalized)));
-                }
-                return candidateRoot;
+                if (fs::is_directory(candidateRoot / "assets", assetsEc))
+                    return candidateRoot;
+                // 保留仅有 scenes 的项目启动方式，排除旧版 assets/scenes 布局。
+                if (scenesOnlyRoot.empty() && !isAssetsDirName(candidateRoot.filename()))
+                    scenesOnlyRoot = candidateRoot;
             }
             const fs::path parent = cursor.parent_path();
             if (parent == cursor)
                 break;
             cursor = parent;
         }
+        if (!scenesOnlyRoot.empty())
+            return scenesOnlyRoot;
         throw Error::Exception(Error::Code::CONFIG,
                                fmt::format("Scene '{}' must be located inside a project 'scenes/' directory",
                                            toNormalizedUtf8(normalized)));

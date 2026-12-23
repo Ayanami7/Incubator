@@ -308,7 +308,7 @@ namespace Incubator::Editor
             return useObj_;
         }
 
-        /// @brief 将当前场景保存到指定路径。
+        /// @brief 保存场景。省略扩展名时补充 .json，拒绝其他扩展名。
         bool save(const Scene::Scene& scene, const std::array<float, 4>& clearColor, FileIO::FileIO* fileIO,
                   std::string_view path);
         bool save(EditorApp& app, std::string_view path);

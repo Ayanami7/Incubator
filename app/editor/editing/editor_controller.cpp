@@ -134,17 +134,34 @@ namespace Incubator::Editor
             errorMessage = "Invalid UTF-8 scene path";
             return std::nullopt;
         }
-        if (!projectRoot_)
-            return std::string(rawPath);
         if (rawPath.empty())
         {
             errorMessage = "Scene path cannot be empty";
             return std::nullopt;
         }
 
+        fs::path rawFsPath = Utils::Utf8::toFsPath(rawPath);
+        if (forSave)
+        {
+            const auto name = rawFsPath.filename();
+            if (name.empty() || name == "." || name == "..")
+            {
+                errorMessage = "Enter a scene file name.";
+                return std::nullopt;
+            }
+            if (!rawFsPath.has_extension())
+                rawFsPath += ".json";
+            else if (!pathComponentEquals(rawFsPath.extension(), ".json"))
+            {
+                errorMessage = "Scene files must use the .json extension.";
+                return std::nullopt;
+            }
+        }
+        if (!projectRoot_)
+            return Utils::Utf8::toUtf8String(rawFsPath);
+
         const fs::path root = *projectRoot_;
         const fs::path scenesRoot = normalizeCleanPath(root / "scenes");
-        const fs::path rawFsPath = Utils::Utf8::toFsPath(rawPath);
         const fs::path input = normalizeCleanPath(rawFsPath);
         if (input.empty() || input == "." || input == "..")
         {

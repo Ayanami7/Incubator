@@ -168,6 +168,18 @@ namespace
         EXPECT_EQ(Utils::Utf8::toFsPath(sceneTarget.scenePath),
                   (projMulti / "scenes" / "nested" / Utils::Utf8::toFsPath("中文.json")).lexically_normal());
 
+        // 同名子目录不是项目边界。存在独立 assets 后才优先选取内层项目。
+        const auto nestedRoot = projMulti / "scenes" / "nested";
+        const auto nestedFile = nestedRoot / "scenes" / "level.json";
+        fs::create_directories(nestedFile.parent_path());
+        std::ofstream(nestedFile) << "{}";
+        const std::string nestedArg = "--scene=" + Utils::Utf8::toUtf8String(nestedFile);
+        const std::vector<std::string_view> args{nestedArg};
+        const auto nestedTarget = App::parseEditorLaunchArgs(args, launchCwd);
+        EXPECT_EQ(Utils::Utf8::toFsPath(nestedTarget.projectRoot), projMulti);
+        fs::create_directories(nestedRoot / "assets");
+        EXPECT_EQ(App::deriveProjectRootFromSceneFile(nestedFile), nestedRoot);
+
         fs::remove_all(root);
     }
 
@@ -193,6 +205,7 @@ namespace
             s4 << "{}";
         }
 
+        EXPECT_EQ(App::deriveProjectRootFromSceneFile(root / "valid_proj/scenes/ok.json"), root / "valid_proj");
         const std::vector<std::vector<std::string_view>> badCases = {
             {"--project"},
             {"--scene"},

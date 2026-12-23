@@ -51,7 +51,7 @@ namespace Incubator::App
     /// @brief 收集当前进程命令行参数并统一转为 UTF-8（Windows 使用宽字符命令行接口，忽略可执行程序名）。
     std::vector<std::string> collectCommandLineArgs(int argc, const char* const* argv);
 
-    /// @brief 根据显式场景文件推导所属项目根目录（必须位于 `<项目>/scenes/` 结构下）。
+    /// @brief 从场景路径向上查找最近的 scenes 与 assets 同级目录，兼容只有 scenes 的项目。
     /// @throws Error::Exception 路径无效、非 .json 或不在有效项目 `scenes/` 结构下时抛出 CONFIG。
     std::filesystem::path deriveProjectRootFromSceneFile(const std::filesystem::path& scenePath);
 
