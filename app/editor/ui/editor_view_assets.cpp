@@ -403,7 +403,8 @@ namespace Incubator::Editor
         };
         const ImGuiTableFlags tableFlags = ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersInnerH |
                                            ImGuiTableFlags_ScrollY | ImGuiTableFlags_SizingStretchProp;
-        const auto actionsWidth = buttonWidth("Add") + buttonWidth("Reload") + style.ItemSpacing.x;
+        const auto actionsWidth =
+            std::max(buttonWidth("Add") + buttonWidth("Reload") + style.ItemSpacing.x, buttonWidth("Replace Script"));
         if (visibleEntries.empty())
         {
             EditorWidgets::emptyState(EditorIcons::FOLDER, entries.empty() ? "Empty folder" : "No matching assets",

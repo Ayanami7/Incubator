@@ -168,4 +168,18 @@ return Behavior
         EXPECT_FALSE(res.ok);
         EXPECT_EQ(runtime.stackTop(), 0);
     }
+
+    TEST(ScriptBindingTest, PrintHandlesEmptyAndMultipleArgumentsWithoutLeakingStack)
+    {
+        Scene::Scene scene;
+        const auto id = scene.createEntity(nullptr, Scene::Transform{}, true, "Printer");
+        ScriptRuntime runtime;
+        size_t inst = 0;
+        const auto res = runtime.loadInstance(
+            scene, id, "return { start = function(self) print(); print('hello', 42, true, nil, '中文') end }",
+            "scripts/print_ok.lua", inst);
+        ASSERT_TRUE(res.ok) << res.error;
+        ASSERT_TRUE(runtime.startInstance(inst).ok);
+        EXPECT_EQ(runtime.stackTop(), 0);
+    }
 }  // namespace Incubator::Game

@@ -32,6 +32,14 @@ namespace Incubator::Game::Detail
             dest[n] = '\0';
         }
 
+        void copyCString(char* dest, size_t capacity, const std::string& source) noexcept
+        {
+            const size_t n = std::min(source.size(), capacity - 1);
+            if (n > 0)
+                std::memcpy(dest, source.data(), n);
+            dest[n] = '\0';
+        }
+
         double checkFiniteNumber(lua_State* state, int argIndex, const char* name)
         {
             const lua_Number value = luaL_checknumber(state, argIndex);
@@ -65,17 +73,23 @@ namespace Incubator::Game::Detail
             if (!std::isfinite(nextPos.x) || !std::isfinite(nextPos.y) || !std::isfinite(nextPos.z))
                 return luaL_error(state, "translate produced non-finite position for '%s'", ud->label);
 
+            char errorBuf[512]{};
+            bool failed = false;
             try
             {
                 transform.setPosition(nextPos);
                 if (!ud->context->scene->setTransform(ud->entityId, transform))
-                    return luaL_error(state, "failed to update transform for '%s'", ud->label);
+                    copyCString(errorBuf, sizeof(errorBuf),
+                                std::string("failed to update transform for '") + ud->label + "'"),
+                        failed = true;
             }
             catch (const Error::Exception& error)
             {
-                const std::string msg = error.message();
-                return luaL_error(state, "%s", msg.c_str());
+                copyCString(errorBuf, sizeof(errorBuf), error.message());
+                failed = true;
             }
+            if (failed)
+                return luaL_error(state, "%s", errorBuf);
             return 0;
         }
 
@@ -90,17 +104,23 @@ namespace Incubator::Game::Detail
 
             Scene::Transform transform = view->transform;
             const glm::quat delta = glm::angleAxis(static_cast<float>(radians), glm::vec3(0.0f, 1.0f, 0.0f));
+            char errorBuf[512]{};
+            bool failed = false;
             try
             {
                 transform.setRotation(transform.rotation() * delta);
                 if (!ud->context->scene->setTransform(ud->entityId, transform))
-                    return luaL_error(state, "failed to update transform for '%s'", ud->label);
+                    copyCString(errorBuf, sizeof(errorBuf),
+                                std::string("failed to update transform for '") + ud->label + "'"),
+                        failed = true;
             }
             catch (const Error::Exception& error)
             {
-                const std::string msg = error.message();
-                return luaL_error(state, "%s", msg.c_str());
+                copyCString(errorBuf, sizeof(errorBuf), error.message());
+                failed = true;
             }
+            if (failed)
+                return luaL_error(state, "%s", errorBuf);
             return 0;
         }
 
@@ -123,17 +143,25 @@ namespace Incubator::Game::Detail
         {
             const char* source = lua_tostring(state, lua_upvalueindex(1));
             const int count = lua_gettop(state);
+            // 先在无非平凡析构 C++ 局部对象的作用域内完成全部 tostring 转换，避免 __tostring 抛错导致 longjmp 泄漏。
+            if (count > 0)
+                luaL_checkstack(state, count, "too many arguments to print");
+            for (int i = 1; i <= count; ++i)
+            {
+                luaL_tolstring(state, i, nullptr);
+            }
+
             std::string message;
             for (int i = 1; i <= count; ++i)
             {
                 if (i > 1)
                     message.push_back('\t');
                 size_t len = 0;
-                const char* text = luaL_tolstring(state, i, &len);
+                const char* text = lua_tolstring(state, count + i, &len);
                 if (text)
                     message.append(text, len);
-                lua_pop(state, 1);
             }
+            lua_pop(state, count);
             auto logger = Log::Registry::get("Script");
             logger.info("[{}] {}", source ? source : "script", message);
             return 0;
