@@ -83,6 +83,10 @@ namespace Incubator::Scene
         Render::Lighting frameLighting = extractSceneLighting(scene);
         // 先校验启用的阴影配置与方向，有效时再按投射物边界或级联视锥更新具体矩阵。
         auto shadow = Render::makeShadowFrame(shadows, frameLighting.direction);
+        const auto& perspective = scene.camera().perspective();
+        // 级联范围为空时，仅投影聚光灯仍需收集投射物。
+        if (shadows.cascadeCount > 1u && perspective.nearPlane >= shadows.maxDistance)
+            shadow.reset();
         const bool collectShadowDraws = shadow.has_value() || Render::hasActiveSpotShadow(frameLighting);
         const Frustum frustum(camera);
         const glm::dmat4 view(camera.view);
@@ -213,7 +217,6 @@ namespace Incubator::Scene
 
         if (shadow)
         {
-            const auto& perspective = scene.camera().perspective();
             if (shadows.cascadeCount > 1u)
             {
                 shadow = Render::makeCascadedShadowFrame(shadows, frameLighting.direction, camera,

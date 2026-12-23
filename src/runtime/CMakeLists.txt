@@ -174,6 +174,13 @@ set(SCENE_SOURCES
     scene/frustum.cpp
 )
 
+set(GAME_HEADERS
+    game/game_session.h
+)
+set(GAME_SOURCES
+    game/game_session.cpp
+)
+
 set(MODEL_HEADERS
     model/model_reference.h
     model/model_manager.h
@@ -193,6 +200,7 @@ set(ALL_HEADERS
     ${RESOURCE_HEADERS}
     ${RENDER_HEADERS}
     ${SCENE_HEADERS}
+    ${GAME_HEADERS}
 )
 set(ALL_SOURCES
     ${MODEL_SOURCES}
@@ -201,6 +209,7 @@ set(ALL_SOURCES
     ${RESOURCE_SOURCES}
     ${RENDER_SOURCES}
     ${SCENE_SOURCES}
+    ${GAME_SOURCES}
 )
 
 # 创建静态库目标

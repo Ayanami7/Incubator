@@ -80,6 +80,11 @@ namespace Incubator::Editor
             }
             if (ImGui::MenuItem("Empty Object"))
                 controller_.createEmptyObject(app);
+            if (ImGui::MenuItem("Camera"))
+            {
+                controller_.commitPanelTransactions(app);
+                controller_.operations().createCamera(app.scene(), app.clearColor());
+            }
             const bool canAddLight = app.scene().canAddLights(1);
             if (ImGui::MenuItem("Point Light", nullptr, false, canAddLight))
                 controller_.addLocalLight(app, Render::LocalLightType::Point);

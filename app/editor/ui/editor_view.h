@@ -16,6 +16,7 @@
 #include "app/editor/ui/editor_log_buffer.h"
 #include "app/editor/viewport/viewport_debug_lines.h"
 #include "app/editor/ui/workspace.h"
+#include "runtime/game/game_session.h"
 
 namespace Incubator::Editor
 {
@@ -57,6 +58,13 @@ namespace Incubator::Editor
         void initialize(Editor::EditorApp& app, std::string_view path);
         void initialize(Editor::EditorApp& app, const EditorLaunchConfig& launch);
 
+        /// @brief 在帧边界处理工具栏请求，返回本帧运行会话或空指针。
+        Game::GameSession* beginFrame(EditorApp& app);
+        /// @brief 窗口关闭请求先结束运行，再按编辑文档的未保存策略处理。
+        void requestClose(EditorApp& app);
+        /// @brief 失焦时只取消编辑模式的交互，运行暂停由 AppSession 处理。
+        void cancelInteraction(EditorApp& app);
+
         void layout(Editor::EditorApp& app);
         void restoreLayout();
 
@@ -86,7 +94,8 @@ namespace Incubator::Editor
         }
         void openProjectsDialog() noexcept
         {
-            projectsModalRequested_ = true;
+            if (!game_)
+                projectsModalRequested_ = true;
         }
 
         /// @brief 同步回读最近一帧离屏视口图像并导出为 PNG 文件；无可用视口或写入失败返回 false。
@@ -97,6 +106,12 @@ namespace Incubator::Editor
         void ui(Editor::EditorApp& app);
 
     private:
+        enum class PlayAction { None, Play, MoveSelected, Pause, Resume, Stop };
+        bool canPlay() const;
+        std::optional<Scene::EntityId> selectedRoot(const Scene::Scene& scene) const;
+        void playLayout(EditorApp& app);
+        void stopGame();
+
         enum class DocumentDialog { None, Unsaved, Open, SaveAs };
 
         void handleShortcuts(Editor::EditorApp& app);
@@ -149,6 +164,8 @@ namespace Incubator::Editor
         void consolePanel();
 
         EditorController controller_;
+        std::optional<Game::GameSession> game_;
+        PlayAction playAction_ = PlayAction::None;
         bool assetsGrid_ = false;
         AssetType assetFilter_ = AssetType::All;
         std::array<char, 128> assetSearch_{};

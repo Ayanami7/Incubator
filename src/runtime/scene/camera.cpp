@@ -10,13 +10,17 @@
 
 namespace Incubator::Scene
 {
+    bool Perspective::valid() const noexcept
+    {
+        return std::isfinite(verticalFov) && verticalFov > 0 && verticalFov < glm::pi<float>() &&
+               std::isfinite(nearPlane) && std::isfinite(farPlane) && nearPlane > 0 && farPlane > nearPlane;
+    }
+
     namespace
     {
         Perspective validPerspective(Perspective value)
         {
-            if (!std::isfinite(value.verticalFov) || !std::isfinite(value.nearPlane) ||
-                !std::isfinite(value.farPlane) || value.verticalFov <= 0 || value.verticalFov >= glm::pi<float>() ||
-                value.nearPlane <= 0 || value.farPlane <= value.nearPlane)
+            if (!value.valid())
                 throw Error::Exception(Error::Code::CONFIG,
                                        "Camera requires finite 0 < vertical FOV < pi and 0 < near < far");
             return value;

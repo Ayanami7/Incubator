@@ -172,6 +172,9 @@ namespace Incubator::Render
                 if (!std::isfinite(camera.view[column][row]) || !std::isfinite(camera.projection[column][row]))
                     throw Error::Exception(Error::Code::CONFIG, "Camera matrices for cascaded shadow must be finite");
 
+        if (cameraNear >= settings.maxDistance)
+            return std::nullopt;
+
         const glm::dmat4 viewProj = glm::dmat4(camera.projection) * glm::dmat4(camera.view);
         const double det = glm::determinant(viewProj);
         if (!std::isfinite(det) || std::abs(det) <= 1e-18)
@@ -179,23 +182,27 @@ namespace Incubator::Render
         const glm::dmat4 invViewProj = glm::inverse(viewProj);
 
         std::array<glm::dvec3, 4> nearCorners{};
-        std::array<glm::dvec3, 4> farCorners{};
+        std::array<glm::dvec3, 4> depthRays{};
+        const glm::dmat3 viewLinear(camera.view);
         constexpr std::array<std::array<double, 2>, 4> ndcXY{{{-1.0, -1.0}, {1.0, -1.0}, {1.0, 1.0}, {-1.0, 1.0}}};
         for (size_t i = 0; i < 4; ++i)
         {
             const glm::dvec4 nearH = invViewProj * glm::dvec4(ndcXY[i][0], ndcXY[i][1], 0.0, 1.0);
             const glm::dvec4 farH = invViewProj * glm::dvec4(ndcXY[i][0], ndcXY[i][1], 1.0, 1.0);
-            if (!std::isfinite(nearH.w) || std::abs(nearH.w) <= 1e-12 || !std::isfinite(farH.w) ||
-                std::abs(farH.w) <= 1e-12)
+            if (!std::isfinite(nearH.w) || std::abs(nearH.w) <= 1e-12)
                 throw Error::Exception(Error::Code::CONFIG, "Camera frustum corners are degenerate");
             nearCorners[i] = glm::dvec3(nearH) / nearH.w;
-            farCorners[i] = glm::dvec3(farH) / farH.w;
+            // 远裁面在浮点投影中可能退到无穷远。用齐次坐标求方向，按单位视空间深度推进。
+            const glm::dvec3 ray = glm::dvec3(farH) - nearCorners[i] * farH.w;
+            const double depth = -(viewLinear * ray).z;
+            if (!std::isfinite(depth) || depth <= 0.0)
+                throw Error::Exception(Error::Code::CONFIG, "Camera frustum depth is degenerate");
+            depthRays[i] = ray / depth;
         }
 
         const double nearClip = double(cameraNear);
         const double farClip = std::max(std::min(double(cameraFar), double(settings.maxDistance)),
                                         nearClip + 1e-3 * double(settings.cascadeCount));
-        const double depthSpan = double(cameraFar) - nearClip;
         const double lambda = double(settings.cascadeSplitLambda);
         const glm::dmat4 lightBasis = lightBasisMatrix(forward);
 
@@ -225,16 +232,15 @@ namespace Incubator::Render
             const double uniSplit = nearClip + (farClip - nearClip) * p;
             const double split = lambda * logSplit + (1.0 - lambda) * uniSplit;
 
-            const double t0 = std::clamp((fitNear - nearClip) / depthSpan, 0.0, 1.0);
-            const double t1 = std::clamp((split - nearClip) / depthSpan, 0.0, 1.0);
+            const double startDepth = std::min(fitNear, double(cameraFar)) - nearClip;
+            const double endDepth = std::min(split, double(cameraFar)) - nearClip;
 
             std::array<glm::dvec3, 8> corners{};
             glm::dvec3 center(0.0);
             for (size_t i = 0; i < 4; ++i)
             {
-                const glm::dvec3 ray = farCorners[i] - nearCorners[i];
-                corners[i] = nearCorners[i] + ray * t0;
-                corners[4 + i] = nearCorners[i] + ray * t1;
+                corners[i] = nearCorners[i] + depthRays[i] * startDepth;
+                corners[4 + i] = nearCorners[i] + depthRays[i] * endDepth;
                 center += corners[i] + corners[4 + i];
             }
             center /= 8.0;

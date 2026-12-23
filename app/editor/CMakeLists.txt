@@ -39,6 +39,7 @@ set(EDITOR_SOURCES
     editing/editor_controller_project.cpp
     editing/editor_controller_viewport.cpp
     editing/editor_operations.cpp
+    editing/editor_operations_camera.cpp
     editor_app.cpp
     editor_resources.cpp
     editor_user_data.cpp
@@ -51,6 +52,7 @@ set(EDITOR_SOURCES
     ui/editor_view_feedback.cpp
     ui/editor_view_material.cpp
     ui/editor_view_outliner.cpp
+    ui/editor_view_play.cpp
     ui/editor_view_properties.cpp
     ui/editor_view_toolbar.cpp
     ui/editor_widgets.cpp

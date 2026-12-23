@@ -165,6 +165,32 @@ namespace Incubator::Scene
         {
             w.String(s.data(), static_cast<rapidjson::SizeType>(s.size()));
         }
+        void writePerspective(Writer& w, const Perspective& perspective)
+        {
+            key(w, "perspective");
+            w.StartObject();
+            key(w, "verticalFov");
+            w.Double(perspective.verticalFov);
+            key(w, "nearPlane");
+            w.Double(perspective.nearPlane);
+            key(w, "farPlane");
+            w.Double(perspective.farPlane);
+            w.EndObject();
+        }
+
+        Perspective readPerspective(const Value& camera, const std::string& path)
+        {
+            const auto& value = member(camera, "perspective", path);
+            const auto p = path + ".perspective";
+            const Perspective perspective{
+                number(member(value, "verticalFov", p), p + ".verticalFov"),
+                number(member(value, "nearPlane", p), p + ".nearPlane"),
+                number(member(value, "farPlane", p), p + ".farPlane")};
+            if (!perspective.valid())
+                fail(p, "expected 0 < verticalFov < pi and 0 < nearPlane < farPlane");
+            return perspective;
+        }
+
         void writeEntityLight(Writer& w, const LightComponent& light)
         {
             w.StartObject();
@@ -220,11 +246,30 @@ namespace Incubator::Scene
             throw Error::Exception(Error::Code::CONFIG, shadowErr);
         if (!d.lighting.localLights.empty())
             throw Error::Exception(Error::Code::CONFIG,
-                                   "Scene version 1.6 cannot encode legacy lighting.localLights; use entity light components");
+                                   "Cannot encode legacy lighting.localLights; use entity light components");
         if (!d.valid())
-            throw Error::Exception(Error::Code::CONFIG, "Invalid scene lighting, clearColor or entity name");
+        {
+            bool hasPrimary = false;
+            for (size_t i = 0; i < d.entities.size(); ++i)
+            {
+                const auto& camera = d.entities[i].camera;
+                if (!camera)
+                    continue;
+                if (!camera->perspective.valid())
+                    throw Error::Exception(Error::Code::CONFIG,
+                                           fmt::format("entities[{}].camera.perspective: invalid projection", i));
+                if (camera->primary && hasPrimary)
+                    throw Error::Exception(Error::Code::CONFIG,
+                                           fmt::format("entities[{}].camera.primary: multiple primary cameras", i));
+                hasPrimary |= camera->primary;
+            }
+            throw Error::Exception(Error::Code::CONFIG, "Cannot encode invalid scene settings or entities");
+        }
+        int minorVersion = 6;
         for (const auto& entity : d.entities)
         {
+            if (entity.camera)
+                minorVersion = 7;
             if (!entity.model)
                 continue;
             try
@@ -238,7 +283,6 @@ namespace Incubator::Scene
                                        fmt::format("Invalid scene model reference: {}", e.message()));
             }
         }
-        constexpr int minorVersion = 6;
         rapidjson::StringBuffer buffer;
         Writer w(buffer);
         w.StartObject();
@@ -338,6 +382,15 @@ namespace Incubator::Scene
                 key(w, "light");
                 writeEntityLight(w, *e.light);
             }
+            if (e.camera)
+            {
+                key(w, "camera");
+                w.StartObject();
+                key(w, "primary");
+                w.Bool(e.camera->primary);
+                writePerspective(w, e.camera->perspective);
+                w.EndObject();
+            }
             w.EndObject();
         }
         w.EndArray();
@@ -347,15 +400,7 @@ namespace Incubator::Scene
         vec(w, d.camera.position());
         key(w, "rotation");
         rotation(w, d.camera.rotation());
-        key(w, "perspective");
-        w.StartObject();
-        key(w, "verticalFov");
-        w.Double(d.camera.perspective().verticalFov);
-        key(w, "nearPlane");
-        w.Double(d.camera.perspective().nearPlane);
-        key(w, "farPlane");
-        w.Double(d.camera.perspective().farPlane);
-        w.EndObject();
+        writePerspective(w, d.camera.perspective());
         w.EndObject();
         key(w, "lighting");
         w.StartObject();
@@ -475,14 +520,15 @@ namespace Incubator::Scene
         int minorVersion = 0;
         if (const auto minorIt = doc.FindMember("minorVersion"); minorIt != doc.MemberEnd())
         {
-            if (!minorIt->value.IsInt() || minorIt->value.GetInt() < 0 || minorIt->value.GetInt() > 6)
-                fail("minorVersion", "expected integer in [0, 6]");
+            if (!minorIt->value.IsInt() || minorIt->value.GetInt() < 0 || minorIt->value.GetInt() > 7)
+                fail("minorVersion", "expected integer in [0, 7]");
             minorVersion = minorIt->value.GetInt();
         }
         const auto& entities = member(doc, "entities", "root");
         if (!entities.IsArray())
             fail("entities", "expected array");
         SceneDescription result;
+        bool hasPrimary = false;
         for (rapidjson::SizeType i = 0; i < entities.Size(); ++i)
         {
             const auto p = "entities[" + std::to_string(i) + "]";
@@ -578,6 +624,18 @@ namespace Incubator::Scene
                 if (const auto lightIt = e.FindMember("light"); lightIt != e.MemberEnd())
                     item.light = readEntityLight(lightIt->value, p + ".light");
             }
+            if (minorVersion >= 7)
+            {
+                if (const auto it = e.FindMember("camera"); it != e.MemberEnd())
+                {
+                    const auto path = p + ".camera";
+                    const bool primary = boolean(member(it->value, "primary", path), path + ".primary");
+                    if (primary && hasPrimary)
+                        fail(path + ".primary", "multiple primary cameras");
+                    item.camera = CameraComponent{readPerspective(it->value, path), primary};
+                    hasPrimary |= primary;
+                }
+            }
             result.entities.push_back(std::move(item));
         }
         if (const auto hierarchyError = findInvalidParentHierarchy(result.entities))
@@ -585,11 +643,7 @@ namespace Incubator::Scene
         const auto& c = member(doc, "camera", "root");
         const auto cp = vec3(member(c, "position", "camera"), "camera.position");
         const auto cr = quat(member(c, "rotation", "camera"), "camera.rotation");
-        const auto& persp = member(c, "perspective", "camera");
-        const Perspective p{
-            number(member(persp, "verticalFov", "camera.perspective"), "camera.perspective.verticalFov"),
-            number(member(persp, "nearPlane", "camera.perspective"), "camera.perspective.nearPlane"),
-            number(member(persp, "farPlane", "camera.perspective"), "camera.perspective.farPlane")};
+        const auto p = readPerspective(c, "camera");
         result.camera = checked("camera", [&] { return Camera(cp, cr, p); });
         const auto& l = member(doc, "lighting", "root");
         result.lighting = {vec3(member(l, "direction", "lighting"), "lighting.direction"),
@@ -599,7 +653,7 @@ namespace Incubator::Scene
         if (minorVersion >= 6)
         {
             if (l.FindMember("localLights") != l.MemberEnd())
-                fail("lighting.localLights", "localLights is not supported in scene version 1.6");
+                fail("lighting.localLights", "localLights is not supported since scene version 1.6");
         }
         else if (minorVersion >= 3)
         {

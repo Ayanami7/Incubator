@@ -183,6 +183,21 @@ namespace Incubator::Editor
         ImGui::PushStyleColor(ImGuiCol_WindowBg, EditorTheme::surfacePanelColor());
         if (ImGui::BeginViewportSideBar("##toolbar", ImGui::GetMainViewport(), ImGuiDir_Up, barHeight, flags))
         {
+            ImGui::BeginDisabled(!canPlay());
+            if (ImGui::Button("Play"))
+                playAction_ = PlayAction::Play;
+            ImGui::SetItemTooltip("Run a copy of the current scene");
+            ImGui::SameLine();
+            ImGui::BeginDisabled(!selectedRoot(app.scene()));
+            if (ImGui::Button("Move selected (WASD)"))
+                playAction_ = PlayAction::MoveSelected;
+            if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
+                ImGui::SetTooltip("Play movement example: select one root object, then move it with WASD");
+            ImGui::EndDisabled();
+            ImGui::EndDisabled();
+            ImGui::SameLine();
+            ImGui::SeparatorEx(ImGuiSeparatorFlags_Vertical);
+            ImGui::SameLine();
             if (EditorWidgets::iconButton("toolbar-new", EditorIcons::FILE, "New", "New scene"))
                 controller_.requestNew(app);
             ImGui::SameLine();

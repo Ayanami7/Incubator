@@ -2,6 +2,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <memory>
 #include <optional>
 #include <span>
 #include <unordered_map>
@@ -33,6 +34,14 @@ namespace Incubator::Scene
         EntityId id;
         double parameter;
     };
+
+    /// @brief 运行场景及可选目标在副本中的新身份。
+    struct PlaySceneCopy
+    {
+        std::unique_ptr<Scene> scene;
+        EntityId target;  ///< 未指定源目标时为无效 ID。
+    };
+
     /// @brief 扁平、单线程的逻辑场景。
     /// @note 共享 PreparedModel 不会转移 GPU 资源的所有权。实体视图仅供当前读取，修改后须重新查询。
     class Scene
@@ -44,6 +53,12 @@ namespace Incubator::Scene
         Scene(Scene&&) = delete;
         Scene& operator=(Scene&&) = delete;
 
+        /// @brief 创建独立的运行场景，保留实体顺序与层级，共享已准备的模型和覆盖材质。
+        /// @param target 可选的源实体 ID，用于在副本中定位同一对象。
+        /// @return 拥有全新实体身份和快照归属的场景及映射后的目标 ID。
+        /// @throws Error::Exception 指定的目标不属于当前场景或已被删除时抛出 CONFIG。
+        PlaySceneCopy cloneForPlay(std::optional<EntityId> target = std::nullopt) const;
+
         /// @brief 在场景中创建实体。
         /// @param model 实体使用的模型；为空时仍会创建有效的逻辑实体。
         /// @param transform 实体的初始变换。
@@ -53,7 +68,7 @@ namespace Incubator::Scene
         EntityId createEntity(std::shared_ptr<const Model::PreparedModel> model = {}, Transform transform = Transform{},
                               bool visible = true, std::string name = {});
 
-        /// @brief 复制实体的名称、变换、可见性、父级、材质覆盖及共享模型（不连带子树），不改变源实体。
+        /// @brief 复制单个实体及其组件，保留父级，清除副本相机的主标记。
         /// @return 新实体 ID；源 ID 无效时返回无效 ID。
         /// @note 结构变化后必须重新获取实体视图；不会加载或准备模型。
         EntityId duplicateEntity(EntityId id);
@@ -108,6 +123,14 @@ namespace Incubator::Scene
         bool setLight(EntityId id, LightComponent light);
         /// @brief 移除实体的局部光源组件；无效 ID 或未挂载时返回 false，不影响模型与实体层级。
         bool removeLight(EntityId id);
+
+        /// @brief 挂载或更新相机。设为主相机时取消其他主标记，传 false 仅取消自身标记。
+        /// @return 实体不存在时返回 false，投影无效时抛 CONFIG 并保留原状态。
+        bool setCameraComponent(EntityId id, CameraComponent camera);
+        /// @brief 卸下相机，不自动指定其他主相机。实体或相机不存在时返回 false。
+        bool removeCameraComponent(EntityId id);
+        /// @brief 按层级解析主相机的世界位姿与投影。无主相机时返回空，不修改观察相机。
+        std::optional<Camera> primaryCamera() const;
         /// @brief 设置或解除实体的父级（传入无效 EntityId 表示解除挂接），保留局部 Transform。
         /// @return 实体或非空父级不存在、自挂接或形成循环时返回 false 且保持原关系；重复设置同一父级返回 true。
         bool setParent(EntityId id, EntityId parent);

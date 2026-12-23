@@ -65,6 +65,79 @@ namespace
         EXPECT_EQ(blocked.scroll, (Input::PointerValue{0.0, 0.0}));
     }
 
+    TEST(ViewportInputTest, CombinesOppositeMovementKeysOnWorldXZ)
+    {
+        App::UiInput input;
+        input.keyW = input.keyA = true;
+        EXPECT_EQ(input.movement(), glm::vec2(-1, -1));
+        input.keyS = input.keyD = true;
+        EXPECT_EQ(input.movement(), glm::vec2(0));
+        input.keyW = input.keyA = false;
+        EXPECT_EQ(input.movement(), glm::vec2(1, 1));
+        input.captureKeyboard = true;
+        EXPECT_EQ(input.movement(), glm::vec2(0));
+    }
+
+    TEST(UiInputAdapterTest, MovementRequiresFreshPressAfterCaptureOrCancellation)
+    {
+        HeadlessImGuiContext context;
+        App::UiInputAdapter adapter;
+        Input::InputState raw;
+        App::ViewportRegion region{{}, {400, 300}, false, true};
+        auto& io = ImGui::GetIO();
+        const auto sample = [&](bool text = false, bool modal = false) {
+            ImGui::NewFrame();
+            io.WantTextInput = text;
+            if (modal)
+                ImGui::OpenPopup("Busy");
+            const auto input = adapter.sampleViewport(raw, region);
+            if (modal && ImGui::BeginPopupModal("Busy"))
+            {
+                ImGui::CloseCurrentPopup();
+                ImGui::EndPopup();
+            }
+            ImGui::EndFrame();
+            return input;
+        };
+        io.AddKeyEvent(ImGuiKey_W, true);
+        io.AddKeyEvent(ImGuiKey_D, true);
+        EXPECT_TRUE(sample().keyW);
+        EXPECT_TRUE(sample().keyD);
+        EXPECT_FALSE(sample(true).keyW);
+        EXPECT_FALSE(sample().keyD);
+        io.AddKeyEvent(ImGuiKey_A, true);
+        EXPECT_TRUE(sample().keyA);
+        region.focused = false;
+        EXPECT_FALSE(sample().keyA);
+        region.focused = true;
+        EXPECT_FALSE(sample().keyA);
+        io.AddKeyEvent(ImGuiKey_S, true);
+        EXPECT_FALSE(sample(false, true).keyS);
+        EXPECT_FALSE(sample().keyS);
+        for (auto key : {ImGuiKey_W, ImGuiKey_A, ImGuiKey_S, ImGuiKey_D})
+            io.AddKeyEvent(key, false);
+        sample();
+        io.AddKeyEvent(ImGuiMod_Ctrl, true);
+        io.AddKeyEvent(ImGuiKey_S, true);
+        EXPECT_FALSE(sample().keyS);
+        io.AddKeyEvent(ImGuiMod_Ctrl, false);
+        EXPECT_FALSE(sample().keyS);
+        adapter.cancel();
+        raw.onFocus(false);
+        EXPECT_FALSE(sample().keyS);
+        raw.onFocus(true);
+        raw.beginFrame();
+        EXPECT_FALSE(sample().keyS);
+        io.AddKeyEvent(ImGuiKey_S, false);
+        sample();
+        io.AddKeyEvent(ImGuiKey_S, true);
+        EXPECT_TRUE(sample().keyS);
+        region.size.x = 0;
+        EXPECT_FALSE(sample().keyS);
+        region.size.x = 400;
+        EXPECT_FALSE(sample().keyS);
+    }
+
     TEST(UiInputAdapterTest, SamplesEventsAndSuspendsUntilRawAndImGuiInputsDrain)
     {
         HeadlessImGuiContext imgui;

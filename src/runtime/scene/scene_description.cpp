@@ -60,13 +60,22 @@ namespace Incubator::Scene
         {
             return false;
         }
-        const auto validEntity = [](const EntityDescription& entity) {
+        size_t entityLightCount = 0;
+        bool hasPrimary = false;
+        for (const auto& entity : entities)
+        {
             if (!validEntityName(entity.name))
                 return false;
             if (!entity.materialOverrides.empty() && !entity.model)
                 return false;
-            if (entity.light && !entity.light->valid())
+            if (entity.light && (!entity.light->valid() || ++entityLightCount > Render::MAX_LOCAL_LIGHTS))
                 return false;
+            if (entity.camera)
+            {
+                if (!entity.camera->perspective.valid() || (entity.camera->primary && hasPrimary))
+                    return false;
+                hasPrimary |= entity.camera->primary;
+            }
             for (size_t i = 0; i < entity.materialOverrides.size(); ++i)
             {
                 if (!entity.materialOverrides[i].valid())
@@ -77,13 +86,8 @@ namespace Incubator::Scene
                         return false;
                 }
             }
-            return true;
-        };
-        const size_t entityLightCount =
-            static_cast<size_t>(std::ranges::count_if(entities, [](const auto& e) { return e.light.has_value(); }));
+        }
         return lighting.localLights.empty() && lighting.valid() && display.valid() && shadows.valid() &&
-               entityLightCount <= Render::MAX_LOCAL_LIGHTS &&
-               std::ranges::all_of(entities, validEntity) &&
                std::ranges::all_of(clearColor,
                                    [](float value) { return std::isfinite(value) && value >= 0.0f && value <= 1.0f; }) &&
                !findInvalidParentHierarchy(entities).has_value();
@@ -124,7 +128,7 @@ namespace Incubator::Scene
                 overrides.push_back(entry.value);
             std::ranges::sort(overrides, {}, &MaterialOverride::materialSlot);
             result.entities.push_back({std::move(model), entity.transform, entity.visible, entity.name, parentIndex,
-                                       std::move(overrides), entity.light});
+                                       std::move(overrides), entity.light, entity.camera});
         }
         return result;
     }

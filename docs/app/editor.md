@@ -11,6 +11,27 @@
 
 ---
 
+## 游戏相机与 Play
+
+在 Objects 面板的 `+` 菜单选择 `Camera`，从当前观察视角创建游戏相机。也可以在已有对象的 Properties → Object → Add Component 中添加 Camera，沿用该对象的层级和变换。首台相机自动设为主相机，后续添加保留现有主相机选择。
+
+在 Camera 区域勾选 `Primary camera` 可切换主相机，也可以取消主标记、调整垂直视角（度）和近远裁剪面。移除组件会保留对象。相机编辑支持撤销、重做及场景保存，独立于编辑观察视角和书签。
+
+1. 点击顶部 `Play` 预览当前内存中的场景，包含未保存的改动。若无主相机，使用开始时的观察视角。请先完成正在进行的文件对话框。
+2. 运行期间单视口占用工作区，顶部显示状态、运行秒数和对象数。使用 `Pause` 暂停、`Resume` 继续。失焦、最小化或视口尺寸无效时自动暂停，恢复窗口后须手动继续。
+3. 点击 `Stop` 返回编辑。运行和暂停期间不处理编辑、文件、项目、资产与书签操作。运行改动随副本释放，原选择、历史和文件关联保留。关闭窗口会先结束运行，再检查编辑文档的未保存改动，取消关闭后回到编辑模式。
+
+控件请求在下一帧起始时生效。普通 Play 只预览场景，没有默认玩家或移动绑定。
+
+### 运行选中对象移动示例
+
+1. 创建一个根对象（例如 Cube 或 Empty Object），再在附近放置一个独立的方块作为静止参照。
+2. 创建 Camera，将它拖到根对象下，勾选 `Primary camera`。将相机局部位置设为 `(0, 2, 5)`，局部旋转设为 `(-20°, 0°, 0°)`，让它略微向下看。
+3. 单选根对象，点击 Play 旁的 `Move selected (WASD)`。空选、多选和选中子对象时该按钮不可用。
+4. 在聚焦的运行视口中按 W/S 沿世界 −Z/+Z 移动，A/D 沿 −X/+X 移动。速度为每秒 3 个世界单位，斜向移动不会加速。子相机通过父子层级跟随；没有主相机时仍从开局观察视角观看。
+
+文本输入、弹窗、组合键或视口失去键盘焦点时，移动输入会被屏蔽，返回视口后需重新按键。停止后，编辑对象保留原位置。再次启动示例时，目标由当前选择确定。
+
 ## 构建与启动
 
 按 [开发工作流](../../WORKFLOW.md) 完成编译后，程序启动时将工作目录设为可执行文件所在目录（运行目录与用户配置隔离约定详见 [CMake 构建结构](../cmake.md#正式应用目标appeditor)）：
@@ -85,7 +106,7 @@
 - **`Scene` 页**：
   - **Lighting**：编辑全局方向主光（Yaw/Pitch、2D 方向圆盘、线性 RGB、强度 `[0, 4]`、环境 `[0, 1]`）；局部光源已组件化，在 `Objects` 的 `+` 菜单创建 `Point Light` / `Spot Light`，在 `Properties → Object` 中通过 `Add Component` / `Remove Model` / `Remove Light` 与 `Light` 区段编辑单灯参数（上限 16 盏，前 4 盏有效聚光灯投射阴影）。
   - **Display & Environment**：设置背景色、`Tone mapping`（`Off` / `Reinhard` / `ACES Filmic`）、`Exposure (EV)`（`[-8, +8]`）、`Skybox`、`Bloom`（开关/阈值/强度）、`Environment (HDRI)`（按需递归枚举 `.hdr`、支持 `Refresh HDRI` 与 `Restore studio`）以及 `SSAO`（开关/半径/偏移/强度）。
-  - **渲染与阴影设置（随场景 JSON 1.6 持久化并接入历史）**：`FXAA`、`IBL` 开关、`Shadows`（全局开关与参数组，兼容 1.0–1.4 旧场景的默认开启与 `depthBias = 0.003`）、`3-cascade CSM`、`Cascade Blend`（仅开启多级联 CSM 时显示，范围 `[0, 0.5]`）、`Shadow size`（`512`–`4096`）、`Spot shadow size`（存在 `Spot` 光源时显示，范围 `256`–`2048`）、`Fit scene bounds`、`Depth bias`（`[0, 0.01]`）与 `Normal bias`（`[0, 0.1]`）；连续滑块拖动经 `PanelTransactionKind::Shadows` 折叠为单步撤销。
+  - **渲染与阴影设置（随场景 JSON 持久化并接入历史）**：`FXAA`、`IBL` 开关、`Shadows`（全局开关与参数组，兼容 1.0–1.4 旧场景的默认开启与 `depthBias = 0.003`）、`3-cascade CSM`、`Cascade Blend`（仅开启多级联 CSM 时显示，范围 `[0, 0.5]`）、`Shadow size`（`512`–`4096`）、`Spot shadow size`（存在 `Spot` 光源时显示，范围 `256`–`2048`）、`Fit scene bounds`、`Depth bias`（`[0, 0.01]`）与 `Normal bias`（`[0, 0.1]`）；连续滑块拖动经 `PanelTransactionKind::Shadows` 折叠为单步撤销。
 
 ### 4. 资产浏览、导入与热重载（`Assets` & `Console`）
 
@@ -98,7 +119,7 @@
 
 ### 5. 文件工作流、快捷键与截图
 
-- **持久化、项目切换与安全写盘**：`File` 菜单提供卡片化 `Projects...` 管理弹窗（集中展示当前活动项目、默认项目根目录与可一键更改按钮、`New Project...`/`Open Project...` 入口以及带 `Ready`/`Missing` 徽章与单项 `Open`/`Remove` 操作的最近项目卡片列表），并保留 `New Project...`（可选 `Studio` / `Blank` 模板并支持勾选设为默认项目根目录写回 `projects_root.txt`）、`Open Project...`、`Open Recent`（跨项目自动安全换绑 `AssetSource` 并清空缩略图与旧 HDRI 缓存，含 `Clear Recent`）、`Open Scene...`、`Save`（`Ctrl+S`）、`Save As...` 与 `Create Studio Copy from Template...`。未保存修改会在切换/新建项目、打开、清空与退出前弹出确认框。保存先写同目录临时文件、刷盘关闭后再原子替换目标，统一写出 JSON `1.6`（读取兼容 `1.0`–`1.5` 并一次性转换旧 `localLights` 为实体）。
+- **持久化、项目切换与安全写盘**：`File` 菜单提供卡片化 `Projects...` 管理弹窗（集中展示当前活动项目、默认项目根目录与可一键更改按钮、`New Project...`/`Open Project...` 入口以及带 `Ready`/`Missing` 徽章与单项 `Open`/`Remove` 操作的最近项目卡片列表），并保留 `New Project...`（可选 `Studio` / `Blank` 模板并支持勾选设为默认项目根目录写回 `projects_root.txt`）、`Open Project...`、`Open Recent`（跨项目自动安全换绑 `AssetSource` 并清空缩略图与旧 HDRI 缓存，含 `Clear Recent`）、`Open Scene...`、`Save`（`Ctrl+S`）、`Save As...` 与 `Create Studio Copy from Template...`。未保存修改会在切换/新建项目、打开、清空与退出前弹出确认框。保存先写同目录临时文件、刷盘关闭后再原子替换目标，有实体相机时写出 JSON `1.7`，否则写出 `1.6`（读取兼容 `1.0`–`1.5` 并一次性转换旧 `localLights` 为实体）。
   > **构建副本提示**：从 `build/<配置>/bin/` 运行且未指定 `--project` / `--scene` 时，默认编辑 `<默认项目根目录>/Studio/` 下的工作副本（优先由 `%LOCALAPPDATA%/Incubator/projects_root.txt` 指定，未配置时回退至 `Documents/Incubator/Studio/`；模板更新与增量构建不覆盖）；如需修改内置模板源资产，应编辑仓库 `assets/templates/studio/` 并登记部署规则。
 - **顶部工具栏**：提供新建、打开、保存、另存、导入，以及带具体操作名悬浮提示的 Undo/Redo 按钮和历史下拉列表（可高亮当前步、标识已保存修订并点击任意历史步骤直接跳转）。新建后开启未命名文档并清空文档历史。
 - **未保存保护**：状态栏圆点表示文档存在未保存修改。此时新建、打开、清空或退出会弹出居中确认框，提供 `Save`、`Discard` 与 `Cancel`。文件对话框和确认框均可用 `Esc` 取消。

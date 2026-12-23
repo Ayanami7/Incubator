@@ -38,7 +38,8 @@ namespace Incubator::Editor
         bool sameEntity(const Scene::EntitySnapshot& a, const Scene::EntityView& b) noexcept
         {
             return a.id == b.id && a.parent == b.parent && a.name == b.name && a.visible == b.visible &&
-                   a.model == b.model && a.light == b.light && sameTransform(a.transform, b.transform) &&
+                   a.model == b.model && a.light == b.light && a.camera == b.camera &&
+                   sameTransform(a.transform, b.transform) &&
                    sameMaterialOverrides(a.materialOverrides, b.materialOverrides);
         }
 

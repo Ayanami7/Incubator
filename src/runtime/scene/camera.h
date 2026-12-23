@@ -16,6 +16,19 @@ namespace Incubator::Scene
         float nearPlane = 0.1f;
         /// @brief 远裁剪面距离，必须大于 nearPlane。
         float farPlane = 100.0f;
+
+        /// @brief 检查视野角和裁剪距离是否有限并满足透视投影约束。
+        bool valid() const noexcept;
+        bool operator==(const Perspective&) const = default;
+    };
+
+    /// @brief 实体相机的投影与主标记，世界位姿由所在实体的变换层级提供。
+    struct CameraComponent
+    {
+        Perspective perspective;
+        bool primary = false;
+
+        bool operator==(const CameraComponent&) const = default;
     };
 
     /// @brief 表示世界空间中的相机刚体位姿和透视参数。

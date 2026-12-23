@@ -31,6 +31,7 @@
 #include "runtime/resource/asset_source.h"
 #include "runtime/resource/resource_manager.h"
 #include "runtime/scene/scene.h"
+#include "runtime/scene/scene_file.h"
 
 namespace
 {
@@ -521,10 +522,26 @@ namespace
         EXPECT_FALSE(operations.load(*io, Utils::Utf8::toUtf8String(sandbox / "missing.json")).has_value());
         EXPECT_TRUE(operations.messageError() && operations.currentFile() == primary && operations.selected() == id && operations.canUndo());
 
+        // 无效相机投影不能替换当前文件或清空历史。
+        Scene::SceneDescription invalid;
+        invalid.entities.emplace_back().camera = Scene::CameraComponent{};
+        auto json = Scene::encodeScene(invalid);
+        const std::string field = "\"farPlane\": 100";
+        const auto at = json.find(field);
+        ASSERT_NE(at, std::string::npos);
+        json.replace(at, field.size(), "\"farPlane\": 0");
+        std::ofstream(sandbox / "invalid.json") << json;
+        EXPECT_FALSE(operations.load(*io, Utils::Utf8::toUtf8String(sandbox / "invalid.json")));
+        EXPECT_EQ(operations.currentFile(), primary);
+        EXPECT_EQ(operations.selected(), id);
+        EXPECT_TRUE(operations.isDirty() && operations.canUndo());
+
         // 加载成功切换文件关联并清空编辑历史、选中与脏标记。
         const std::string secondary = Utils::Utf8::toUtf8String(sandbox / "secondary.json");
         {
-            Scene::Scene other; other.createEntity(nullptr, Scene::Transform({7, 8, 9}), false, "已加载");
+            Scene::Scene other;
+            const auto camera = other.createEntity(nullptr, Scene::Transform({7, 8, 9}), false, "已加载");
+            ASSERT_TRUE(other.setCameraComponent(camera, {{}, true}));
             ASSERT_TRUE(operations.save(*io, other, {0.3f, 0.4f, 0.5f, 1.0f}, secondary));
         }
         ASSERT_TRUE(operations.save(*io, scene, clearColor, primary) && operations.setVisible(scene, clearColor, false));
@@ -533,6 +550,8 @@ namespace
         EXPECT_TRUE(operations.currentFile() == secondary && !operations.isDirty() && !operations.canUndo() &&
                     !operations.canRedo() && !operations.selected().valid());
         ASSERT_TRUE(loaded->scene->entityCount() == 1u && loaded->scene->entityAt(0).name == "已加载");
+        ASSERT_TRUE(loaded->scene->primaryCamera());
+        EXPECT_EQ(loaded->scene->primaryCamera()->position(), glm::vec3(7, 8, 9));
         fs::remove_all(sandbox);
     }
 

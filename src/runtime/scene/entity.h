@@ -13,6 +13,7 @@
 #include "runtime/core/utils/utf8.h"
 #include "runtime/render/lighting.h"
 #include "runtime/render/material.h"
+#include "runtime/scene/camera.h"
 #include "runtime/scene/transform.h"
 
 namespace Incubator::Model
@@ -132,10 +133,11 @@ namespace Incubator::Scene
         EntityId parent;
         std::span<const EntityMaterialOverride> materialOverrides;
         std::optional<LightComponent> light;
+        std::optional<CameraComponent> camera;
     };
 
     /// @brief 编辑历史持有的实体快照，保留逻辑身份与局部状态。
-    /// @note 名称、覆盖列表与灯光组件按值复制，模型与已准备的覆盖材质共享只读资源。
+    /// @note 名称、覆盖列表、灯光与相机组件按值复制，模型与已准备的覆盖材质共享只读资源。
     struct EntitySnapshot
     {
         EntityId id;
@@ -146,6 +148,7 @@ namespace Incubator::Scene
         EntityId parent;
         std::vector<EntityMaterialOverride> materialOverrides;
         std::optional<LightComponent> light;
+        std::optional<CameraComponent> camera;
 
     private:
         friend class Scene;

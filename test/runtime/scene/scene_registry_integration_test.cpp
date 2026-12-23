@@ -7,6 +7,39 @@ namespace
     class SceneRegistryIntegrationTest : public Test::ModelPreparationTest
     {};
 
+    TEST_F(SceneRegistryIntegrationTest, EmptyCascadeRangeKeepsOnlySpotShadowCasters)
+    {
+        auto native = window();
+        {
+            Render::Renderer renderer(*native, Render::RendererValidationMode::Required);
+            shaders(renderer);
+            auto model = Model::prepareModel(renderer, Incubator::Test::GLTF, {{}, {}, Render::ShadingMode::Pbr});
+            ASSERT_FALSE(model->draws().empty());
+            Scene::Scene scene;
+            scene.createEntity(model);
+            scene.setCamera(Scene::Camera({0, 0, 0}, {1, 0, 0, 0}, {0.8f, 12.0f, 100.0f}));
+            Render::ShadowSettings settings;
+            settings.enabled = true;
+            settings.cascadeCount = 3;
+            settings.maxDistance = 12.0f;
+            auto frame = Scene::extractSceneFrame(scene, {320, 240}, true, settings);
+            ASSERT_TRUE(frame);
+            EXPECT_FALSE(frame->shadow);
+            EXPECT_TRUE(frame->shadowDraws.empty());
+
+            Scene::LightComponent spot;
+            spot.type = Render::LocalLightType::Spot;
+            spot.castShadow = true;
+            ASSERT_TRUE(scene.setLight(scene.createEntity(), spot));
+            frame = Scene::extractSceneFrame(scene, {320, 240}, true, settings);
+            ASSERT_TRUE(frame);
+            EXPECT_FALSE(frame->shadow);
+            EXPECT_TRUE(Render::hasActiveSpotShadow(frame->lighting));
+            EXPECT_EQ(frame->shadowDraws.size(), model->draws().size());
+        }
+        cleanValidation();
+    }
+
     TEST_F(SceneRegistryIntegrationTest, RestorePreservesDrawsPickingAndResourceOwnershipAfterSlotReuse)
     {
         auto native = window();

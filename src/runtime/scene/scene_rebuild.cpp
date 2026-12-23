@@ -60,6 +60,8 @@ namespace Incubator::Scene
             createdIds.push_back(createdId);
             if (entity.light)
                 scene->setLight(createdId, *entity.light);
+            if (entity.camera)
+                scene->setCameraComponent(createdId, *entity.camera);
             if (!entity.materialOverrides.empty())
             {
                 if (!model)

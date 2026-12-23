@@ -33,17 +33,24 @@
         │
         ├──[窗口关闭请求]──► Callbacks::closeRequested()（可调用 setShouldClose(false) 拦截）
         │
-        └──[未退出]──► Callbacks::update(FrameTime)
+        └──[未退出]──► Callbacks::beginFrame() → Callbacks::update(FrameTime)
                 │
                 └──[Renderer::beginUiFrame() 返回有效 extent]
                         ├── Callbacks::layout()           （确定视口图像区域与像素尺寸）
                         ├── Callbacks::cancelInteraction() / Callbacks::input()（失焦、零视口或切换场景首帧跳过 input）
+                        ├── GameSession::tick()          （仅运行会话的有效输入帧）
                         ├── Callbacks::ui()               （绘制面板并提交编辑）
                         ├── Scene::extractSceneFrame()    （结合 debugLines 与选中集合）
                         ├── ImGuiRenderer::endFrame()
                         └── Renderer::drawSceneTarget() / drawFrame()
   ```
 - **退出清理顺序**：先释放所有 `SessionCallbacks` 回调（使应用层的 `ModelManager` 与外部资产先销毁），再依次执行注册的 `gpuCleanup`、释放 `Scene`、调用 `ResourceManager::reset()` 清除 Loader 并解绑 `AssetSource`、释放自定义 IBL 资源组，最后按逆序销毁 `Renderer`、`Window`、`AssetSource` 与 `FileIO`。
+
+### 当帧场景选择
+
+可选的 `beginFrame` 回调在一轮事件处理后、`update` 之前处理启动和停止请求，返回本帧借用的 [GameSession](../runtime/game.md) 指针。缺省或返回空指针时沿用原场景。会话由调用方持有，布局、输入或 UI 中发出的切换请求留到下一帧处理。应用回调不应再次调用 `tick`。Editor 在帧边界处理 Stop，丢弃副本后沿用编辑场景。Demo 不提供该回调，始终使用自己的观察相机和只读模板工作流。
+
+运行时 `scene()`、`clearColor()` 和原有设置访问器仍指向编辑数据。视口使用运行副本的 FXAA、环境、相机、阴影与背景色，跳过选中描边、调试线和线框预览。`sceneDrawList()` 在运行时返回空，避免绘制编辑叠加层。窗口失焦、最小化或视口无有效尺寸时暂停运行，恢复显示后须显式继续。
 
 ### AppSession 核心公开接口
 
@@ -95,6 +102,8 @@ const auto extent = App::viewportExtent(contentSize.x, contentSize.y, fbScaleX, 
 场景渲染目标分配、相机投影矩阵与拾取统一使用该像素尺寸（Windows 系统 `contentScale` 由字体与样式缩放处理，不再二次乘入渲染目标尺寸）。
 
 ### UI 输入批处理与中性帧恢复（`UiInputAdapter`）
+
+`sampleViewport()` 只在视口聚焦、窗口和视口有效、没有文本输入、弹窗或组合键时传递 WASD 持有态。按键被屏蔽后需要松开并重新按下，避免从面板切回视口时延续移动。普通键盘占用不暂停游戏时间。`UiInput::movement()` 将按键合成为世界 X、Z 意图 `(D - A, S - W)`，由 `AppSession` 随帧间隔传给运行会话。
 
 `UiInputAdapter` 从当前帧的 ImGui 上下文读取鼠标按键边沿、光标坐标、拖拽距离平方、滚轮增量及捕获标记（`WantCaptureMouse` / `WantCaptureKeyboard`），再由 `viewportInput()` 将光标位置变换为相对场景图像左上角的逻辑坐标，并将鼠标捕获判定收窄到视口图像区域本身（面板标题栏、菜单与其他窗口不计入视口悬停）。
 

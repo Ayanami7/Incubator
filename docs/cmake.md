@@ -45,7 +45,7 @@ Incubator/
 
 | 目标 | 类型 | IDE 分组 | 职责与核心链接关系 |
 |---|---|---|---|
-| `IncubatorRuntime` | 静态库 | `Engine` | 收集 `core`、`platform`、`resource`、`model`、`scene`、`render` 六个逻辑模块；`PUBLIC` 链接 `spdlog`、`fmt`、`glfw`、`glm`、`utf8cpp`，`PRIVATE` 链接 `imgui`、`stb_image`、`assimp`、`vulkan`（Windows）及 Assimp 附带的 RapidJSON 头路径 |
+| `IncubatorRuntime` | 静态库 | `Engine` | 收集 `core`、`ecs`、`platform`、`resource`、`model`、`scene`、`game`、`render` 八个逻辑模块；`PUBLIC` 链接 `spdlog`、`fmt`、`glfw`、`glm`、`utf8cpp`，`PRIVATE` 链接 `imgui`、`stb_image`、`assimp`、`vulkan`（Windows）及 Assimp 附带的 RapidJSON 头路径 |
 | `IncubatorAppCommon` | 静态库 | `app/common` | 编译 `AppSession`、启动配置（`startup_config.cpp`）、轨道相机、视口输入与光照控件；`PUBLIC` 链接 `IncubatorRuntime`、`imgui`，`PRIVATE` 包含 RapidJSON |
 | `IncubatorEditorSupport` | 静态库 | `app/editor` | 编译除 `main.cpp` 外的全部编辑器实现（控制器、操作、场景面板、主题、Gizmo、缩略图缓存、截屏等），供 `Incubator` 与编辑器测试共用；`PUBLIC` 链接 `IncubatorAppCommon`，`PRIVATE` 链接 `comdlg32` |
 | `Incubator` | 可执行文件 | `app/editor` | 正式场景编辑工具（`app/editor/main.cpp`），链接 `IncubatorEditorSupport`，依赖 `incubator_assets` 和 `editor_resources` |
@@ -99,13 +99,13 @@ cmake --build --preset debug --target runtime_core_cpu_test
 ctest --preset debug --parallel 1 -R "^Ecs"
 ```
 
-`test/` 按被测层级与运行依赖划分测试可执行目标：GoogleTest 目标通过 `gtest_discover_tests()` 逐用例注册到 CTest，另有独立的跨进程重启验证程序。共享截图、GPU 回读与程序化几何辅助代码位于 `test/support/`，精确夹具位于 `test/runtime/fixtures/`。
+`test/` 按被测层级与运行依赖划分测试可执行目标：GoogleTest 目标通过 `gtest_discover_tests()` 逐用例注册到 CTest，另有独立的跨进程重启验证程序。共享截图、GPU 回读与程序化几何辅助代码位于 `test/support/`，精确夹具位于 `test/fixtures/`。
 
 | 目标 | 所属目录 / IDE 分组 | 链接库 | CTest 工作目录 | CTest 属性与标签 | 覆盖范围 |
 |---|---|---|---|---|---|
 | `runtime_core_cpu_test` | `UnitTest/runtime` | `IncubatorRuntime` | `<build>/test/runtime/` | `cpu;runtime;core;platform` | Core、ECS 与 Platform 纯 CPU 测试（零 Assimp/Vulkan/窗口包含） |
 | `runtime_asset_cpu_test` | `UnitTest/runtime` | `IncubatorRuntime`, `assimp` | `<build>/test/runtime/` | `cpu;runtime;resource;model` | AssetSource、ResourceRegistry/Manager、Loader、Importer、ModelResource |
-| `runtime_scene_cpu_test` | `UnitTest/runtime` | `IncubatorRuntime`, `vulkan` | `<build>/test/runtime/` | `cpu;runtime;scene;render` | Frustum、Transform、Camera、Scene（含 Registry 存储与快照恢复）、SceneFile（含 v1.5）/Frame 与渲染输入校验 |
+| `runtime_scene_cpu_test` | `UnitTest/runtime` | `IncubatorRuntime`, `vulkan` | `<build>/test/runtime/` | `cpu;runtime;scene;render` | GameSession、Frustum、Transform、Camera、Scene（含 Registry 存储与快照恢复）、SceneFile（含 v1.5）/Frame 与渲染输入校验 |
 | `window_test` | `UnitTest/runtime` | `IncubatorRuntime` | `<build>/test/runtime/` | `RUN_SERIAL TRUE`, `TIMEOUT 120`, `window;runtime;platform` | 原生 GLFW 窗口生命周期与输入回调 |
 | `vulkan_review_test` | `UnitTest/runtime` | `IncubatorRuntime`, `vulkan`, `imgui` | `<build>/test-fixtures/` | `RUN_SERIAL TRUE`, `TIMEOUT 120`, `gpu;runtime;render` | Vulkan 生命周期、着色、阴影、IBL 与后处理像素数值验证 |
 | `model_preparation_test` | `UnitTest/runtime` | `IncubatorRuntime`, `vulkan`, `imgui` | `<build>/` | `RUN_SERIAL TRUE`, `TIMEOUT 120`, `gpu;runtime;model;scene` | 真实模型 GPU 准备生命周期、Scene 恢复后的共享资源、拾取与帧提取集成 |
@@ -115,7 +115,7 @@ ctest --preset debug --parallel 1 -R "^Ecs"
 | `editor_cpu_test` | `UnitTest/app/editor` | `IncubatorEditorSupport` | `<build>/` | `cpu;editor` | 编辑器操作、历史栈、控制器、Gizmo、选框、用户配置与 Studio 恢复纯 CPU 测试 |
 | `editor_test` | `UnitTest/app/editor` | `IncubatorEditorSupport`, `vulkan` | `<build>/` | `RUN_SERIAL TRUE`, `TIMEOUT 120`, `gpu;editor` | 编辑器工作区、交互手势、渲染设置持久化、Studio 副本恢复与渲染接线集成测试 |
 | `editor_showcase_test` | `UnitTest/app/editor` | `IncubatorEditorSupport`, `vulkan` | `<build>/` | `RUN_SERIAL TRUE`, `TIMEOUT 120`, `gpu;editor;showcase` | 展示场景端到端对照与截图回归（可用 `-LE showcase` 跳过） |
-| `editor_scene_restart` | `UnitTest/app/editor` | `IncubatorEditorSupport`, `vulkan` | `<build>/`（在隔离临时目录执行） | `RUN_SERIAL TRUE`, `TIMEOUT 120`, `gpu;editor` | 由 `run_scene_restart.cmake` 驱动的跨进程场景/层级恢复测试，另附跨配置 Studio CLI 校验模式 |
+| `editor_scene_restart` | `UnitTest/app/editor` | `IncubatorEditorSupport`, `vulkan` | `<build>/`（在隔离临时目录执行） | `RUN_SERIAL TRUE`, `TIMEOUT 120`, `gpu;editor` | 由 `run_scene_restart.cmake` 驱动跨进程场景、层级与 Play 恢复测试，另附跨配置 Studio CLI 校验模式 |
 | `demo_test` | `UnitTest/examples/demo` | `IncubatorAppCommon`, `vulkan` | `<build>/` | `RUN_SERIAL TRUE`, `TIMEOUT 120`, `gpu;demo` | 最小 Demo 启动、内置 Studio 只读加载、缺失模板报错、相机/光照/阴影控制与尺寸恢复 |
 
 > **测试入口与隔离要点**：

@@ -51,13 +51,16 @@ add_dependencies(runtime_asset_cpu_test test_fixtures test_shaders incubator_ibl
 set_target_properties(runtime_asset_cpu_test PROPERTIES FOLDER "UnitTest/runtime")
 gtest_discover_tests(runtime_asset_cpu_test PROPERTIES LABELS "cpu\\;runtime\\;resource\\;model")
 
-# 3. Scene 与 Render 输入纯 CPU 测试目标。
+# 3. Game、Scene 与 Render 输入纯 CPU 测试目标。
 add_executable(runtime_scene_cpu_test
+    game/game_session_test.cpp
     scene/frustum_test.cpp
     scene/scene_transform_camera_test.cpp
     scene/scene_test.cpp
     scene/scene_query_test.cpp
     scene/scene_ecs_test.cpp
+    scene/scene_play_clone_test.cpp
+    scene/scene_game_camera_test.cpp
     scene/scene_file_test.cpp
     scene/scene_frame_test.cpp
     render/render_input_test.cpp
@@ -103,6 +106,7 @@ add_executable(model_preparation_test
     model/model_preparation_lifecycle_test.cpp
     model/model_scene_integration_test.cpp
     scene/scene_registry_integration_test.cpp
+    scene/scene_play_clone_gpu_test.cpp
 )
 target_link_libraries(model_preparation_test PRIVATE GTest::gtest_main GTest::gmock_main IncubatorRuntime vulkan imgui)
 target_include_directories(model_preparation_test PRIVATE ${CMAKE_SOURCE_DIR}/src ${CMAKE_SOURCE_DIR}/test)
