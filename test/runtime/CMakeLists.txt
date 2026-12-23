@@ -56,6 +56,7 @@ gtest_discover_tests(runtime_asset_cpu_test PROPERTIES LABELS "cpu\\;runtime\\;r
 add_executable(runtime_scene_cpu_test
     game/game_session_test.cpp
     game/script_runtime_test.cpp
+    game/script_binding_test.cpp
     scene/frustum_test.cpp
     scene/scene_transform_camera_test.cpp
     scene/scene_test.cpp

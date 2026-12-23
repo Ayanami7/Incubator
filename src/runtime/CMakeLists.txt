@@ -178,10 +178,12 @@ set(SCENE_SOURCES
 
 set(GAME_HEADERS
     game/game_session.h
+    game/script/script_bindings.h
     game/script/script_runtime.h
 )
 set(GAME_SOURCES
     game/game_session.cpp
+    game/script/script_bindings.cpp
     game/script/script_runtime.cpp
 )
 

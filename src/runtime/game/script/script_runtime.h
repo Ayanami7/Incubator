@@ -1,19 +1,28 @@
 #pragma once
 
+#include <glm/vec2.hpp>
+#include <cstddef>
 #include <memory>
 #include <string>
 #include <string_view>
 
+#include "runtime/scene/entity.h"
+
+namespace Incubator::Scene
+{
+    class Scene;
+}
+
 namespace Incubator::Game
 {
-    /// @brief 受保护 Lua 文本块执行结果。
+    /// @brief 受保护 Lua 文本块或回调执行结果。
     struct ScriptExecuteResult
     {
         bool ok = false;
         std::string error;
     };
 
-    /// @brief 管理单个 Lua 5.5.1 虚拟机实例，提供隔离环境与受保护的文本块执行。
+    /// @brief 管理单个 Lua 5.5.1 虚拟机与实体行为实例，提供隔离环境与受保护调用。
     /// @note 公开头文件不暴露 Lua 头文件或裸 lua_State*，仅在内部实现使用原生 C API。
     class ScriptRuntime
     {
@@ -26,11 +35,29 @@ namespace Incubator::Game
         ScriptRuntime(ScriptRuntime&&) noexcept;
         ScriptRuntime& operator=(ScriptRuntime&&) noexcept;
 
-        /// @brief 按长度加载并受保护地执行 UTF-8 Lua 文本块（拒绝字节码）。
-        /// @param source UTF-8 源码文本。
-        /// @param virtualPath 资产虚拟路径，用作 Lua chunk 名（内部以 `@` 前缀标识）。
-        /// @return 执行成功时 ok 为 true；失败时 ok 为 false，error 含虚拟路径与可用行号。
+        /// @brief 按长度加载并受保护地执行无绑定 UTF-8 Lua 文本块（拒绝字节码）。
         ScriptExecuteResult executeChunk(std::string_view source, std::string_view virtualPath);
+
+        /// @brief 为目标实体装载脚本并创建独立实例（校验返回表、注入 self.entity）。
+        /// @param scene 本次运行独占的场景，须在实例存活期间保持有效。
+        /// @param entityId 实体在运行副本中的逻辑身份。
+        /// @param source UTF-8 Lua 源码文本。
+        /// @param virtualPath 资产虚拟路径（用于 chunk 名与错误定位）。
+        /// @param outInstanceId 成功时写入实例句柄（从 0 起的顺序索引）。
+        ScriptExecuteResult loadInstance(Scene::Scene& scene, Scene::EntityId entityId, std::string_view source,
+                                         std::string_view virtualPath, size_t& outInstanceId);
+
+        /// @brief 按冒号语义调用指定实例的 start(entity)（未定义时视为成功；输入返回 (0,0)）。
+        ScriptExecuteResult startInstance(size_t instanceId);
+
+        /// @brief 按冒号语义调用指定实例的 update(dt)（未定义时视为成功；启用当帧输入）。
+        ScriptExecuteResult updateInstance(size_t instanceId, double deltaSeconds, glm::vec2 movement);
+
+        /// @brief 释放全部实例回调引用并解除场景绑定。
+        void clearInstances() noexcept;
+
+        /// @brief 当前已装载的实例数量。
+        size_t instanceCount() const noexcept;
 
         /// @brief 返回当前 Lua 栈深度，用于校验受保护调用前后的栈平衡。
         int stackTop() const noexcept;

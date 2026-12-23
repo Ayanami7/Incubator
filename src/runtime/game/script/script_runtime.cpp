@@ -1,8 +1,12 @@
 #include "runtime/game/script/script_runtime.h"
 
+#include <spdlog/fmt/fmt.h>
+
 #include <array>
+#include <cmath>
 #include <string>
 #include <string_view>
+#include <vector>
 
 extern "C"
 {
@@ -10,6 +14,9 @@ extern "C"
 #include "lua.h"
 #include "lualib.h"
 }
+
+#include "runtime/game/script/script_bindings.h"
+#include "runtime/scene/scene.h"
 
 namespace Incubator::Game
 {
@@ -26,6 +33,18 @@ namespace Incubator::Game
             "utf8",
         };
 
+        struct ScriptInstance
+        {
+            Scene::EntityId entityId;
+            std::string virtualPath;
+            std::string entityLabel;
+            int behaviorRef = LUA_NOREF;
+            int entityRef = LUA_NOREF;
+            int startRef = LUA_NOREF;
+            int updateRef = LUA_NOREF;
+            bool started = false;
+        };
+
         std::string makeChunkName(std::string_view virtualPath)
         {
             if (virtualPath.empty())
@@ -37,6 +56,22 @@ namespace Incubator::Game
             name.push_back('@');
             name.append(virtualPath);
             return name;
+        }
+
+        std::string makeEntityLabel(const Scene::Scene& scene, Scene::EntityId entityId)
+        {
+            if (const auto view = scene.lookup(entityId))
+            {
+                if (!view->name.empty())
+                    return fmt::format("{}#{}", view->name, entityId.value());
+            }
+            return fmt::format("#{}", entityId.value());
+        }
+
+        std::string formatStageError(std::string_view virtualPath, std::string_view entityLabel, std::string_view stage,
+                                     std::string_view detail)
+        {
+            return fmt::format("{} [{} | {}]: {}", virtualPath, entityLabel, stage, detail);
         }
 
         std::string popErrorString(lua_State* state)
@@ -76,7 +111,8 @@ namespace Incubator::Game
         }
 
         /// @brief 为单次脚本执行构建隔离的 _ENV 表，仅放入白名单基础函数与库浅拷贝。
-        void pushIsolatedEnvironment(lua_State* state)
+        void pushIsolatedEnvironment(lua_State* state, Detail::ScriptBindingContext* context,
+                                     const std::string* sourceLabel)
         {
             lua_newtable(state);
             const int envIndex = lua_gettop(state);
@@ -105,12 +141,34 @@ namespace Incubator::Game
             }
 
             lua_pop(state, 1);  // 弹出 globals
+
+            if (context)
+            {
+                Detail::pushInputTable(state, context);
+                lua_setfield(state, envIndex, "Input");
+            }
+            if (sourceLabel)
+            {
+                Detail::pushPrintFunction(state, *sourceLabel);
+                lua_setfield(state, envIndex, "print");
+            }
+        }
+
+        void releaseRef(lua_State* state, int& ref) noexcept
+        {
+            if (state && ref != LUA_NOREF)
+            {
+                luaL_unref(state, LUA_REGISTRYINDEX, ref);
+                ref = LUA_NOREF;
+            }
         }
     }  // namespace
 
     struct ScriptRuntime::Impl
     {
         lua_State* state = nullptr;
+        Detail::ScriptBindingContext bindingContext;
+        std::vector<ScriptInstance> instances;
 
         Impl()
         {
@@ -129,15 +187,33 @@ namespace Incubator::Game
             lua_pop(state, 1);
             luaL_requiref(state, LUA_UTF8LIBNAME, luaopen_utf8, 1);
             lua_pop(state, 1);
+
+            Detail::registerEntityMetatable(state);
         }
 
         ~Impl()
         {
+            clear();
             if (state)
             {
                 lua_close(state);
                 state = nullptr;
             }
+        }
+
+        void clear() noexcept
+        {
+            for (auto& instance : instances)
+            {
+                releaseRef(state, instance.behaviorRef);
+                releaseRef(state, instance.entityRef);
+                releaseRef(state, instance.startRef);
+                releaseRef(state, instance.updateRef);
+            }
+            instances.clear();
+            bindingContext.scene = nullptr;
+            bindingContext.movement = {0.0f, 0.0f};
+            bindingContext.inputActive = false;
         }
     };
 
@@ -149,6 +225,17 @@ namespace Incubator::Game
     int ScriptRuntime::stackTop() const noexcept
     {
         return (impl_ && impl_->state) ? lua_gettop(impl_->state) : 0;
+    }
+
+    size_t ScriptRuntime::instanceCount() const noexcept
+    {
+        return impl_ ? impl_->instances.size() : 0u;
+    }
+
+    void ScriptRuntime::clearInstances() noexcept
+    {
+        if (impl_)
+            impl_->clear();
     }
 
     ScriptExecuteResult ScriptRuntime::executeChunk(std::string_view source, std::string_view virtualPath)
@@ -169,7 +256,7 @@ namespace Incubator::Game
             return {false, std::move(error)};
         }
 
-        pushIsolatedEnvironment(state);
+        pushIsolatedEnvironment(state, nullptr, nullptr);
         if (!lua_setupvalue(state, -2, 1))
         {
             lua_settop(state, savedTop);
@@ -186,6 +273,195 @@ namespace Incubator::Game
             std::string error = popErrorString(state);
             lua_settop(state, savedTop);
             return {false, std::move(error)};
+        }
+
+        lua_settop(state, savedTop);
+        return {true, {}};
+    }
+
+    ScriptExecuteResult ScriptRuntime::loadInstance(Scene::Scene& scene, Scene::EntityId entityId,
+                                                    std::string_view source, std::string_view virtualPath,
+                                                    size_t& outInstanceId)
+    {
+        if (!impl_ || !impl_->state)
+            return {false, "Lua state is not initialized"};
+        if (!entityId.valid() || !scene.lookup(entityId))
+            return {false, formatStageError(virtualPath, fmt::format("#{}", entityId.value()), "load",
+                                            "entity does not exist")};
+
+        impl_->bindingContext.scene = &scene;
+        impl_->bindingContext.movement = {0.0f, 0.0f};
+        impl_->bindingContext.inputActive = false;
+
+        lua_State* state = impl_->state;
+        const int savedTop = lua_gettop(state);
+        const std::string chunkName = makeChunkName(virtualPath);
+        const std::string entityLabel = makeEntityLabel(scene, entityId);
+        const std::string sourceLabel = fmt::format("{} | {}", virtualPath, entityLabel);
+
+        const int loadStatus = luaL_loadbufferx(state, source.data(), source.size(), chunkName.c_str(), "t");
+        if (loadStatus != LUA_OK)
+        {
+            std::string error = popErrorString(state);
+            lua_settop(state, savedTop);
+            return {false, formatStageError(virtualPath, entityLabel, "load", error)};
+        }
+
+        pushIsolatedEnvironment(state, &impl_->bindingContext, &sourceLabel);
+        if (!lua_setupvalue(state, -2, 1))
+        {
+            lua_settop(state, savedTop);
+            return {false, formatStageError(virtualPath, entityLabel, "load", "failed to bind isolated environment")};
+        }
+
+        lua_pushcfunction(state, tracebackHandler);
+        lua_insert(state, -2);
+        const int handlerIndex = lua_gettop(state) - 1;
+
+        const int callStatus = lua_pcall(state, 0, 1, handlerIndex);
+        if (callStatus != LUA_OK)
+        {
+            std::string error = popErrorString(state);
+            lua_settop(state, savedTop);
+            return {false, formatStageError(virtualPath, entityLabel, "load", error)};
+        }
+
+        const int behaviorIndex = lua_gettop(state);
+        if (!lua_istable(state, behaviorIndex))
+        {
+            const std::string typeName = luaL_typename(state, behaviorIndex);
+            lua_settop(state, savedTop);
+            return {false, formatStageError(virtualPath, entityLabel, "load",
+                                            fmt::format("script must return a table, got {}", typeName))};
+        }
+
+        ScriptInstance instance;
+        instance.entityId = entityId;
+        instance.virtualPath = std::string(virtualPath);
+        instance.entityLabel = entityLabel;
+
+        // 校验 start 与 update 类型，至少一个存在。
+        lua_getfield(state, behaviorIndex, "start");
+        const bool hasStart = !lua_isnil(state, -1);
+        if (hasStart && !lua_isfunction(state, -1))
+        {
+            const std::string typeName = luaL_typename(state, -1);
+            lua_settop(state, savedTop);
+            return {false, formatStageError(virtualPath, entityLabel, "load",
+                                            fmt::format("'start' must be a function, got {}", typeName))};
+        }
+        if (hasStart)
+            instance.startRef = luaL_ref(state, LUA_REGISTRYINDEX);
+        else
+            lua_pop(state, 1);
+
+        lua_getfield(state, behaviorIndex, "update");
+        const bool hasUpdate = !lua_isnil(state, -1);
+        if (hasUpdate && !lua_isfunction(state, -1))
+        {
+            const std::string typeName = luaL_typename(state, -1);
+            releaseRef(state, instance.startRef);
+            lua_settop(state, savedTop);
+            return {false, formatStageError(virtualPath, entityLabel, "load",
+                                            fmt::format("'update' must be a function, got {}", typeName))};
+        }
+        if (hasUpdate)
+            instance.updateRef = luaL_ref(state, LUA_REGISTRYINDEX);
+        else
+            lua_pop(state, 1);
+
+        if (!hasStart && !hasUpdate)
+        {
+            lua_settop(state, savedTop);
+            return {false, formatStageError(virtualPath, entityLabel, "load",
+                                            "script table must define 'start' or 'update'")};
+        }
+
+        // 创建并注入 self.entity（保持与 start(entity) 相同的 userdata 引用）。
+        Detail::pushEntityUserdata(state, &impl_->bindingContext, entityId, entityLabel);
+        lua_pushvalue(state, -1);
+        lua_setfield(state, behaviorIndex, "entity");
+        instance.entityRef = luaL_ref(state, LUA_REGISTRYINDEX);
+
+        lua_pushvalue(state, behaviorIndex);
+        instance.behaviorRef = luaL_ref(state, LUA_REGISTRYINDEX);
+
+        lua_settop(state, savedTop);
+        outInstanceId = impl_->instances.size();
+        impl_->instances.push_back(std::move(instance));
+        return {true, {}};
+    }
+
+    ScriptExecuteResult ScriptRuntime::startInstance(size_t instanceId)
+    {
+        if (!impl_ || !impl_->state)
+            return {false, "Lua state is not initialized"};
+        if (instanceId >= impl_->instances.size())
+            return {false, "invalid script instance id"};
+
+        ScriptInstance& instance = impl_->instances[instanceId];
+        if (instance.started)
+            return {true, {}};
+        instance.started = true;
+        if (instance.startRef == LUA_NOREF)
+            return {true, {}};
+
+        impl_->bindingContext.inputActive = false;
+        impl_->bindingContext.movement = {0.0f, 0.0f};
+
+        lua_State* state = impl_->state;
+        const int savedTop = lua_gettop(state);
+        lua_pushcfunction(state, tracebackHandler);
+        const int handlerIndex = lua_gettop(state);
+
+        lua_rawgeti(state, LUA_REGISTRYINDEX, instance.startRef);
+        lua_rawgeti(state, LUA_REGISTRYINDEX, instance.behaviorRef);
+        lua_rawgeti(state, LUA_REGISTRYINDEX, instance.entityRef);
+
+        const int callStatus = lua_pcall(state, 2, 0, handlerIndex);
+        if (callStatus != LUA_OK)
+        {
+            std::string error = popErrorString(state);
+            lua_settop(state, savedTop);
+            return {false, formatStageError(instance.virtualPath, instance.entityLabel, "start", error)};
+        }
+
+        lua_settop(state, savedTop);
+        return {true, {}};
+    }
+
+    ScriptExecuteResult ScriptRuntime::updateInstance(size_t instanceId, double deltaSeconds, glm::vec2 movement)
+    {
+        if (!impl_ || !impl_->state)
+            return {false, "Lua state is not initialized"};
+        if (instanceId >= impl_->instances.size())
+            return {false, "invalid script instance id"};
+        if (!std::isfinite(deltaSeconds) || deltaSeconds <= 0.0)
+            return {true, {}};
+
+        ScriptInstance& instance = impl_->instances[instanceId];
+        if (instance.updateRef == LUA_NOREF)
+            return {true, {}};
+
+        impl_->bindingContext.movement = Detail::clampMovement(movement);
+        impl_->bindingContext.inputActive = true;
+
+        lua_State* state = impl_->state;
+        const int savedTop = lua_gettop(state);
+        lua_pushcfunction(state, tracebackHandler);
+        const int handlerIndex = lua_gettop(state);
+
+        lua_rawgeti(state, LUA_REGISTRYINDEX, instance.updateRef);
+        lua_rawgeti(state, LUA_REGISTRYINDEX, instance.behaviorRef);
+        lua_pushnumber(state, static_cast<lua_Number>(deltaSeconds));
+
+        const int callStatus = lua_pcall(state, 2, 0, handlerIndex);
+        impl_->bindingContext.inputActive = false;
+        if (callStatus != LUA_OK)
+        {
+            std::string error = popErrorString(state);
+            lua_settop(state, savedTop);
+            return {false, formatStageError(instance.virtualPath, instance.entityLabel, "update", error)};
         }
 
         lua_settop(state, savedTop);
