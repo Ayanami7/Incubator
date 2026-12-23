@@ -24,7 +24,9 @@ game.reset();                                     // 先释放 Lua VM，再释�
 
 ## Lua 5.5.1 脚本协议
 
-引擎在 `3rdparty/lua-5.5.1/` 静态集成官方 Lua 5.5.1（仅原生 C API，不暴露 Lua 头文件给公开接口）。每个实体独占一份隔离 `_ENV` 与浅拷贝的标准库表（仅开放 `assert`、`error`、`ipairs`、`pairs`、`next`、`select`、`tonumber`、`tostring`、`type`、`math`、`string`、`table`、`utf8`、`Input` 和接入 `Script` 日志模块的 `print`；禁用 `_G`、`io`、`os`、`debug`、`package`、`require`、`load`、`loadfile`、`dofile`，拒绝字节码）。
+引擎在 `3rdparty/lua-5.5.1/` 静态集成官方 Lua 5.5.1（仅原生 C API，不暴露 Lua 头文件给公开接口）。每个实体拥有独立的 `_ENV` 和 `math` 随机数状态，`string`、`table`、`utf8` 使用各自的库表浅拷贝（仅开放 `assert`、`error`、`ipairs`、`pairs`、`next`、`select`、`tonumber`、`tostring`、`type`、`math`、`string`、`table`、`utf8`、`Input` 和接入 `Script` 日志模块的 `print`；禁用 `_G`、`io`、`os`、`debug`、`package`、`require`、`load`、`loadfile`、`dofile`，拒绝字节码）。
+
+`ScriptRuntime` 首次成功装载实体脚本后绑定该场景。其他场景的请求会在执行脚本前被拒绝，已有实例可以继续运行。调用 `clearInstances()` 后可重新绑定场景。
 
 每个 UTF-8 文本块恰好返回一张表，至少实现 `start(entity)` 或 `update(dt)` 之一（存在者须为函数）。回调以冒号语义调用，首次回调前已注入 `self.entity`（与 `start` 的参数相同）。
 

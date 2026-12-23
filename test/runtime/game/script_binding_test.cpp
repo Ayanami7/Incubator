@@ -130,6 +130,60 @@ return Behavior
         EXPECT_EQ(runtime.stackTop(), 0);
     }
 
+    TEST(ScriptBindingTest, RandomSequencesAreIndependentAcrossInstances)
+    {
+        Scene::Scene scene;
+        const auto first = scene.createEntity();
+        const auto second = scene.createEntity();
+        ScriptRuntime runtime;
+        size_t a = 0, b = 0;
+        constexpr auto source = R"lua(
+math.randomseed(42)
+local expected = {math.random(), math.random()}
+math.randomseed(42)
+local index = 0
+return { update = function()
+    index = index + 1
+    assert(math.random() == expected[index], "random sequence changed")
+end }
+)lua";
+        ASSERT_TRUE(runtime.loadInstance(scene, first, source, "scripts/random.lua", a).ok);
+        ASSERT_TRUE(runtime.loadInstance(scene, second, source, "scripts/random.lua", b).ok);
+        for (const auto id : {a, b, a, b})
+        {
+            const auto result = runtime.updateInstance(id, 0.5, {});
+            EXPECT_TRUE(result.ok) << result.error;
+        }
+        EXPECT_EQ(runtime.stackTop(), 0);
+    }
+
+    TEST(ScriptBindingTest, BindsOnlyOnSuccessfulLoadAndRejectsAnotherSceneUntilCleared)
+    {
+        Scene::Scene first, second;
+        const auto a = first.createEntity();
+        const auto b = second.createEntity();
+        ScriptRuntime runtime;
+        size_t active = 0, other = 0;
+        constexpr auto move = "return {update = function(self) self.entity:translate(1, 0, 0) end}";
+        ASSERT_FALSE(runtime.loadInstance(second, b, "return 42", "scripts/bad.lua", other).ok);
+        ASSERT_TRUE(runtime.loadInstance(first, a, move, "scripts/move.lua", active).ok);
+        for (const auto source : {"return 42", move})
+        {
+            const auto result = runtime.loadInstance(second, b, source, "scripts/other.lua", other);
+            EXPECT_FALSE(result.ok);
+            EXPECT_NE(result.error.find("different scene"), std::string::npos);
+            EXPECT_EQ(runtime.instanceCount(), 1u);
+            EXPECT_TRUE(runtime.updateInstance(active, 0.5, {}).ok);
+        }
+        EXPECT_EQ(first.lookup(a)->transform.position().x, 2.0f);
+        EXPECT_EQ(second.lookup(b)->transform.position().x, 0.0f);
+        runtime.clearInstances();
+        ASSERT_TRUE(runtime.loadInstance(second, b, move, "scripts/move.lua", other).ok);
+        ASSERT_TRUE(runtime.updateInstance(other, 0.5, {}).ok);
+        EXPECT_EQ(second.lookup(b)->transform.position().x, 1.0f);
+        EXPECT_EQ(runtime.stackTop(), 0);
+    }
+
     TEST(ScriptBindingTest, RequiresExactlyOneBehaviorTableAndRestoresStack)
     {
         Scene::Scene scene;

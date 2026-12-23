@@ -26,8 +26,7 @@ namespace Incubator::Game
             "assert", "error", "ipairs", "pairs", "next", "select", "tonumber", "tostring", "type",
         };
 
-        constexpr std::array<const char*, 4> kAllowedLibraries = {
-            "math",
+        constexpr std::array<const char*, 3> kCopiedLibraries = {
             "string",
             "table",
             "utf8",
@@ -110,7 +109,7 @@ namespace Incubator::Game
             }
         }
 
-        /// @brief 为单次脚本执行构建隔离的 _ENV 表，仅放入白名单基础函数与库浅拷贝。
+        /// @brief 为单次脚本执行构建隔离的 _ENV 表，仅开放白名单内的函数与库。
         void pushIsolatedEnvironment(lua_State* state, Detail::ScriptBindingContext* context,
                                      const std::string* sourceLabel)
         {
@@ -129,7 +128,11 @@ namespace Incubator::Game
                     lua_pop(state, 1);
             }
 
-            for (const char* libName : kAllowedLibraries)
+            // random 和 randomseed 通过闭包共享状态，浅拷贝库表无法隔离随机序列。
+            luaopen_math(state);
+            lua_setfield(state, envIndex, LUA_MATHLIBNAME);
+
+            for (const char* libName : kCopiedLibraries)
             {
                 lua_getfield(state, globalsIndex, libName);
                 if (lua_istable(state, -1))
@@ -178,8 +181,6 @@ namespace Incubator::Game
 
             // 仅装载白名单所需的基础库与纯计算库，不装载 io/os/debug/package/coroutine。
             luaL_requiref(state, LUA_GNAME, luaopen_base, 1);
-            lua_pop(state, 1);
-            luaL_requiref(state, LUA_MATHLIBNAME, luaopen_math, 1);
             lua_pop(state, 1);
             luaL_requiref(state, LUA_STRLIBNAME, luaopen_string, 1);
             lua_pop(state, 1);
@@ -289,14 +290,14 @@ namespace Incubator::Game
             return {false, formatStageError(virtualPath, fmt::format("#{}", entityId.value()), "load",
                                             "entity does not exist")};
 
-        impl_->bindingContext.scene = &scene;
-        impl_->bindingContext.movement = {0.0f, 0.0f};
-        impl_->bindingContext.inputActive = false;
+        const std::string entityLabel = makeEntityLabel(scene, entityId);
+        if (impl_->bindingContext.scene && impl_->bindingContext.scene != &scene)
+            return {false, formatStageError(virtualPath, entityLabel, "load",
+                                            "script runtime is bound to a different scene")};
 
         lua_State* state = impl_->state;
         const int savedTop = lua_gettop(state);
         const std::string chunkName = makeChunkName(virtualPath);
-        const std::string entityLabel = makeEntityLabel(scene, entityId);
         const std::string sourceLabel = fmt::format("{} | {}", virtualPath, entityLabel);
 
         const int loadStatus = luaL_loadbufferx(state, source.data(), source.size(), chunkName.c_str(), "t");
@@ -397,6 +398,7 @@ namespace Incubator::Game
         lua_settop(state, savedTop);
         outInstanceId = impl_->instances.size();
         impl_->instances.push_back(std::move(instance));
+        impl_->bindingContext.scene = &scene;
         return {true, {}};
     }
 

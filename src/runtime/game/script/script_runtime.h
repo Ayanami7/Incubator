@@ -39,6 +39,7 @@ namespace Incubator::Game
         ScriptExecuteResult executeChunk(std::string_view source, std::string_view virtualPath);
 
         /// @brief 为目标实体装载脚本并创建独立实例（校验返回表、注入 self.entity）。
+        /// @note 首次成功装载后绑定场景，调用 clearInstances() 前拒绝其他场景的装载请求。
         /// @param scene 本次运行独占的场景，须在实例存活期间保持有效。
         /// @param entityId 实体在运行副本中的逻辑身份。
         /// @param source UTF-8 Lua 源码文本。
