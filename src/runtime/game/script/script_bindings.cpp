@@ -258,27 +258,17 @@ namespace Incubator::Game::Detail
         int entityGetName(lua_State* state)
         {
             const EntityUserdata* ud = checkEntity(state);
-            char nameBuf[512]{};
+            const char* namePtr = nullptr;
             size_t nameLen = 0;
             bool ok = false;
-            bool truncatedToHeap = false;
-            std::string_view nameView;
             char errorBuf[512]{};
             {
                 if (const auto view = ud->context->scene->lookup(ud->entityId))
                 {
+                    // EntityView::name 直接借用场景底层字符串，退出 view 作用域后仍有效，可避免堆拷贝与 longjmp 泄漏。
+                    namePtr = view->name.data();
+                    nameLen = view->name.size();
                     ok = true;
-                    if (view->name.size() < sizeof(nameBuf))
-                    {
-                        nameLen = view->name.size();
-                        if (nameLen > 0)
-                            std::memcpy(nameBuf, view->name.data(), nameLen);
-                        nameBuf[nameLen] = '\0';
-                    }
-                    else
-                    {
-                        truncatedToHeap = true;
-                    }
                 }
                 else
                 {
@@ -288,19 +278,7 @@ namespace Incubator::Game::Detail
             }
             if (!ok)
                 return luaL_error(state, "%s", errorBuf);
-            if (!truncatedToHeap)
-            {
-                lua_pushlstring(state, nameBuf, nameLen);
-                return 1;
-            }
-            // 超长名称直接在无活跃 EntityView 的情况下从 scene 读取至字符串并压栈。
-            std::string fullName;
-            {
-                if (const auto view = ud->context->scene->lookup(ud->entityId))
-                    fullName = view->name;
-            }
-            nameView = fullName;
-            lua_pushlstring(state, nameView.data(), nameView.size());
+            lua_pushlstring(state, namePtr, nameLen);
             return 1;
         }
 

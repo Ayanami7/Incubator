@@ -209,6 +209,9 @@ namespace Incubator::Editor
             std::string virtualPath;
             std::optional<uint32_t> line;
             std::string error;
+            std::optional<std::filesystem::path> projectRoot;
+            bool fileExists = false;
+            double lastFileCheckTime = -1.0;
         };
         std::optional<ScriptDiagnosticBanner> lastScriptDiagnostic_;
         uint64_t lastObservedDocumentGeneration_ = 0;
@@ -241,6 +244,7 @@ namespace Incubator::Editor
         bool luaDefsConfirmRequested_ = false;
         bool luaDefsConfirmOpen_ = false;
         std::string luaDefsConfirmTargetPath_;
+        std::optional<std::filesystem::path> luaDefsConfirmProjectRoot_;
         bool projectsModalRequested_ = false;
         FocusViewportState focusViewport_{};
         bool saveCameraBookmarkRequested_ = false;

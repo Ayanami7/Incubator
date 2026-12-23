@@ -655,6 +655,7 @@ namespace Incubator::Editor
         luaDefsConfirmRequested_ = false;
         luaDefsConfirmOpen_ = false;
         luaDefsConfirmTargetPath_.clear();
+        luaDefsConfirmProjectRoot_.reset();
     }
 
     void EditorView::requestGenerateLuaDefinitions(EditorApp& app)
@@ -664,6 +665,7 @@ namespace Incubator::Editor
         {
             luaDefsConfirmTargetPath_ = Utils::Utf8::toUtf8String(result->targetPath);
             std::replace(luaDefsConfirmTargetPath_.begin(), luaDefsConfirmTargetPath_.end(), '\\', '/');
+            luaDefsConfirmProjectRoot_ = controller_.projectRoot();
             luaDefsConfirmRequested_ = true;
         }
     }
@@ -671,6 +673,19 @@ namespace Incubator::Editor
     void EditorView::luaDefinitionsOverwriteDialog(EditorApp& app)
     {
         constexpr auto TITLE = "Overwrite Lua API Definitions";
+        if (luaDefsConfirmOpen_ || luaDefsConfirmRequested_)
+        {
+            if (!controller_.projectRoot().has_value() || luaDefsConfirmProjectRoot_ != controller_.projectRoot())
+            {
+                if (luaDefsConfirmOpen_ && ImGui::IsPopupOpen(TITLE) && beginCenteredModal(TITLE, 29.0f))
+                {
+                    ImGui::CloseCurrentPopup();
+                    ImGui::EndPopup();
+                }
+                resetLuaDefinitionsDialog();
+                return;
+            }
+        }
         if (std::exchange(luaDefsConfirmRequested_, false))
         {
             luaDefsConfirmOpen_ = true;
@@ -678,7 +693,7 @@ namespace Incubator::Editor
         }
         if (!luaDefsConfirmOpen_)
             return;
-        if (!controller_.projectRoot().has_value() || !ImGui::IsPopupOpen(TITLE))
+        if (!ImGui::IsPopupOpen(TITLE))
         {
             resetLuaDefinitionsDialog();
             return;

@@ -30,7 +30,7 @@ namespace Incubator::Editor
             if (location && !location->virtualPath.empty())
             {
                 lastScriptDiagnostic_ = ScriptDiagnosticBanner{"Play", location->virtualPath, location->line,
-                                                               errorText};
+                                                               errorText, controller_.projectRoot()};
             }
             else
             {
@@ -61,7 +61,7 @@ namespace Incubator::Editor
                     const auto& loc = error.location();
                     if (!loc.virtualPath.empty())
                         lastScriptDiagnostic_ = ScriptDiagnosticBanner{"Play", loc.virtualPath, loc.line,
-                                                                       error.message()};
+                                                                       error.message(), controller_.projectRoot()};
                     Log::Registry::get("Script").error("Cannot start Play: {}", error.message());
                     controller_.operations().setStatus("Cannot start Play: " + error.message(), true);
                 }

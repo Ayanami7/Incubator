@@ -52,7 +52,7 @@ namespace Incubator::Editor
         if (!result.ok)
         {
             lastScriptDiagnostic_ = ScriptDiagnosticBanner{"Syntax Check", result.virtualPath, result.line,
-                                                           result.error};
+                                                           result.error, controller_.projectRoot()};
         }
     }
 
@@ -123,22 +123,31 @@ namespace Incubator::Editor
         if (right - ImGui::GetItemRectMax().x > ImGui::GetFontSize() * 8.0f)
             ImGui::SameLine();
         EditorWidgets::searchInput("console-filter", "Filter module or message...", consoleFilter_);
+        if (lastScriptDiagnostic_ && lastScriptDiagnostic_->projectRoot != controller_.projectRoot())
+            clearScriptDiagnostic();
         if (lastScriptDiagnostic_)
         {
-            const auto& diag = *lastScriptDiagnostic_;
-            bool fileExists = false;
-            if (controller_.projectRoot().has_value())
+            auto& diag = *lastScriptDiagnostic_;
+            // 仅在首次展示、低频间隔（1s）或点击打开后重查文件存在性，避免稳态帧每帧同步磁盘 I/O。
+            const double now = ImGui::GetTime();
+            if (diag.lastFileCheckTime < 0.0 || (now - diag.lastFileCheckTime) >= 1.0)
             {
-                try
+                diag.lastFileCheckTime = now;
+                diag.fileExists = false;
+                if (controller_.projectRoot().has_value())
                 {
-                    (void)resolveExistingProjectScript(app.assetSource(), diag.virtualPath);
-                    fileExists = true;
-                }
-                catch (const Error::Exception&)
-                {
-                    fileExists = false;
+                    try
+                    {
+                        (void)resolveExistingProjectScript(app.assetSource(), diag.virtualPath);
+                        diag.fileExists = true;
+                    }
+                    catch (const Error::Exception&)
+                    {
+                        diag.fileExists = false;
+                    }
                 }
             }
+            const bool fileExists = diag.fileExists;
             const std::string targetLabel = diag.line && *diag.line > 0
                                                 ? fmt::format("{}:{}", diag.virtualPath, *diag.line)
                                                 : diag.virtualPath;
@@ -150,7 +159,10 @@ namespace Incubator::Editor
                 ImGui::SameLine();
                 ImGui::BeginDisabled(!fileExists);
                 if (ImGui::SmallButton("Open Script##console-open-script"))
-                    controller_.openScript(app, diag.virtualPath, diag.line);
+                {
+                    if (!controller_.openScript(app, diag.virtualPath, diag.line))
+                        diag.lastFileCheckTime = -1.0;
+                }
                 ImGui::EndDisabled();
                 ImGui::SameLine();
                 if (ImGui::SmallButton("Copy Path##console-copy-script-path"))

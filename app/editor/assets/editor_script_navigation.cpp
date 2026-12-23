@@ -312,7 +312,7 @@ namespace Incubator::Editor
         PROCESS_INFORMATION processInfo{};
         const std::wstring appName = request.executable.wstring();
         const BOOL ok = CreateProcessW(appName.c_str(), cmdLine.data(), nullptr, nullptr, FALSE,
-                                       CREATE_NO_WINDOW, nullptr, nullptr, &startupInfo, &processInfo);
+                                       0, nullptr, nullptr, &startupInfo, &processInfo);
         if (!ok)
         {
             const DWORD err = GetLastError();

@@ -310,6 +310,8 @@ end }
 
         const glm::mat4 expectedWorld = *scene.worldMatrix(childId);
         const auto otherId = scene.createEntity(nullptr, Scene::Transform(glm::vec3(5.0f, 6.0f, 7.0f)), true, "Other");
+        const std::string longName(700, 'L');
+        const auto longId = scene.createEntity(nullptr, Scene::Transform{}, true, longName);
 
         ScriptRuntime runtime;
         size_t childInst = 0;
@@ -378,6 +380,16 @@ return B
         const auto updChild = runtime.updateInstance(childInst, 0.1, {});
         ASSERT_TRUE(updChild.ok) << updChild.error;
         EXPECT_TRUE(scene.lookup(childId)->visible);
+
+        // 验证超过 512 字节的长实体名也能零拷贝原值返回且保持栈平衡。
+        size_t longInst = 0;
+        ASSERT_TRUE(runtime.loadInstance(
+                        scene, longId,
+                        "return { start = function(self, e) local n = e:getName(); assert(#n == 700 and n == string.rep('L', 700)) end }",
+                        "scripts/long_name.lua", longInst)
+                        .ok);
+        const auto startLong = runtime.startInstance(longInst);
+        ASSERT_TRUE(startLong.ok) << startLong.error;
         EXPECT_EQ(runtime.stackTop(), 0);
     }
 
