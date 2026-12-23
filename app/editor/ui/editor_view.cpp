@@ -63,6 +63,7 @@ namespace Incubator::Editor
         controller_.setBeforeProjectSwitchCallback([this](EditorApp& currentApp) {
             clearMaterialPreviews(currentApp);
             resetNewScriptDialog();
+            resetLuaDefinitionsDialog();
             clearScriptDiagnostic();
         });
         const auto defaultStudioRoot = !launch.defaultStudioRoot.empty()
@@ -236,6 +237,7 @@ namespace Incubator::Editor
         createStudioCopyDialog(app);
         newProjectDialog(app);
         newScriptDialog(app);
+        luaDefinitionsOverwriteDialog(app);
         projectsDialog(app);
         saveCameraBookmarkDialog(app);
         aboutDialog(app);
@@ -649,6 +651,12 @@ namespace Incubator::Editor
             ImGui::MenuItem("Shadow bounds", nullptr, &debugOptions_.showShadowBounds);
             if (ImGui::MenuItem("Restore default layout"))
                 restoreLayout();
+            ImGui::EndMenu();
+        }
+        if (ImGui::BeginMenu("Tools"))
+        {
+            if (ImGui::MenuItem("Generate Lua API Definitions", nullptr, false, controller_.projectRoot().has_value()))
+                requestGenerateLuaDefinitions(app);
             ImGui::EndMenu();
         }
         if (ImGui::BeginMenu("Help"))

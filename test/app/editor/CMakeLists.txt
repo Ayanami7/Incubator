@@ -13,12 +13,15 @@ add_executable(editor_cpu_test
     editor_primitives_cpu_test.cpp
     editor_script_creation_cpu_test.cpp
     editor_script_navigation_cpu_test.cpp
+    editor_lua_definitions_cpu_test.cpp
     editor_alignment_cpu_test.cpp
     camera_bookmarks_cpu_test.cpp
     orientation_gizmo_cpu_test.cpp
 )
 target_link_libraries(editor_cpu_test PRIVATE GTest::gtest_main IncubatorEditorSupport)
 target_include_directories(editor_cpu_test PRIVATE "${CMAKE_SOURCE_DIR}" "${CMAKE_SOURCE_DIR}/test")
+target_compile_definitions(editor_cpu_test PRIVATE INCUBATOR_LUA_DEFINITIONS_SOURCE="${CMAKE_SOURCE_DIR}/docs/scripting/incubator.lua")
+add_dependencies(editor_cpu_test editor_resources)
 set_target_properties(editor_cpu_test PROPERTIES FOLDER "UnitTest/app/editor")
 gtest_discover_tests(editor_cpu_test WORKING_DIRECTORY "${CMAKE_BINARY_DIR}" PROPERTIES LABELS "cpu\\;editor")
 
@@ -29,6 +32,7 @@ add_executable(editor_test
     editor_asset_workflow_test.cpp
     editor_script_creation_test.cpp
     editor_script_navigation_test.cpp
+    editor_lua_definitions_test.cpp
     editor_command_feedback_test.cpp
     editor_workspace_docs_test.cpp
     editor_workspace_layout_test.cpp

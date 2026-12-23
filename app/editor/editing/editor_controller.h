@@ -12,6 +12,7 @@
 
 #include "app/common/orbit_camera.h"
 #include "app/common/viewport_input.h"
+#include "app/editor/assets/editor_lua_definitions.h"
 #include "app/editor/assets/editor_primitives.h"
 #include "app/editor/assets/editor_script_navigation.h"
 #include "app/editor/editing/editor_operations.h"
@@ -295,6 +296,15 @@ namespace Incubator::Editor
         ScriptSyntaxCheckResult checkScriptSyntax(const Resource::AssetSource& assetSource,
                                                   std::string_view virtualPath);
         ScriptSyntaxCheckResult checkScriptSyntax(EditorApp& app, std::string_view virtualPath);
+        /// @brief 将部署的 LuaLS API 声明导出到活动项目 .incubator/scripting/incubator.lua。
+        std::optional<LuaDefinitionsResult> generateLuaApiDefinitions(FileIO::FileIO& fileIO,
+                                                                      bool confirmOverwrite = false);
+        std::optional<LuaDefinitionsResult> generateLuaApiDefinitions(EditorApp& app, bool confirmOverwrite = false);
+        /// @brief 覆盖 LuaLS 声明源路径（主要用于测试缺失源与部署隔离）。
+        void setLuaDefinitionsSourcePath(std::optional<std::filesystem::path> sourcePath) noexcept
+        {
+            luaDefinitionsSourcePath_ = std::move(sourcePath);
+        }
         /// @brief 返回文档/项目切换递增序号（用于清除过期的脚本失败导航）。
         uint64_t documentGeneration() const noexcept
         {
@@ -946,6 +956,7 @@ namespace Incubator::Editor
         LaunchProcessFn externalLauncher_;
         std::optional<ExternalToolPaths> externalToolPaths_;
         FileExistsFn externalFileExists_;
+        std::optional<std::filesystem::path> luaDefinitionsSourcePath_;
         uint64_t documentGeneration_ = 0;
     };
 }  // namespace Incubator::Editor

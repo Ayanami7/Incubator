@@ -106,6 +106,204 @@ namespace Incubator::Game::Detail
             });
         }
 
+        int entityGetPosition(lua_State* state)
+        {
+            const EntityUserdata* ud = checkEntity(state);
+            glm::vec3 position{0.0f};
+            bool ok = false;
+            char errorBuf[512]{};
+            {
+                if (const auto view = ud->context->scene->lookup(ud->entityId))
+                {
+                    position = view->transform.position();
+                    ok = true;
+                }
+                else
+                {
+                    copyCString(errorBuf, sizeof(errorBuf),
+                                std::string("entity '") + ud->label + "' no longer exists");
+                }
+            }
+            if (!ok)
+                return luaL_error(state, "%s", errorBuf);
+            lua_pushnumber(state, static_cast<lua_Number>(position.x));
+            lua_pushnumber(state, static_cast<lua_Number>(position.y));
+            lua_pushnumber(state, static_cast<lua_Number>(position.z));
+            return 3;
+        }
+
+        int entitySetPosition(lua_State* state)
+        {
+            const EntityUserdata* ud = checkEntity(state);
+            const float x = checkFiniteNumber(state, 2, "x");
+            const float y = checkFiniteNumber(state, 3, "y");
+            const float z = checkFiniteNumber(state, 4, "z");
+            return editTransform(state, *ud, [=](Scene::Transform& transform) {
+                transform.setPosition(glm::vec3(x, y, z));
+            });
+        }
+
+        int entityGetScale(lua_State* state)
+        {
+            const EntityUserdata* ud = checkEntity(state);
+            glm::vec3 scale{1.0f};
+            bool ok = false;
+            char errorBuf[512]{};
+            {
+                if (const auto view = ud->context->scene->lookup(ud->entityId))
+                {
+                    scale = view->transform.scale();
+                    ok = true;
+                }
+                else
+                {
+                    copyCString(errorBuf, sizeof(errorBuf),
+                                std::string("entity '") + ud->label + "' no longer exists");
+                }
+            }
+            if (!ok)
+                return luaL_error(state, "%s", errorBuf);
+            lua_pushnumber(state, static_cast<lua_Number>(scale.x));
+            lua_pushnumber(state, static_cast<lua_Number>(scale.y));
+            lua_pushnumber(state, static_cast<lua_Number>(scale.z));
+            return 3;
+        }
+
+        int entitySetScale(lua_State* state)
+        {
+            const EntityUserdata* ud = checkEntity(state);
+            const float x = checkFiniteNumber(state, 2, "x");
+            const float y = checkFiniteNumber(state, 3, "y");
+            const float z = checkFiniteNumber(state, 4, "z");
+            return editTransform(state, *ud, [=](Scene::Transform& transform) {
+                transform.setScale(glm::vec3(x, y, z));
+            });
+        }
+
+        int entityGetWorldPosition(lua_State* state)
+        {
+            const EntityUserdata* ud = checkEntity(state);
+            glm::vec3 worldPos{0.0f};
+            bool ok = false;
+            char errorBuf[512]{};
+            {
+                if (const auto matrix = ud->context->scene->worldMatrix(ud->entityId))
+                {
+                    worldPos = glm::vec3((*matrix)[3]);
+                    ok = true;
+                }
+                else
+                {
+                    copyCString(errorBuf, sizeof(errorBuf),
+                                std::string("entity '") + ud->label + "' no longer exists");
+                }
+            }
+            if (!ok)
+                return luaL_error(state, "%s", errorBuf);
+            lua_pushnumber(state, static_cast<lua_Number>(worldPos.x));
+            lua_pushnumber(state, static_cast<lua_Number>(worldPos.y));
+            lua_pushnumber(state, static_cast<lua_Number>(worldPos.z));
+            return 3;
+        }
+
+        int entityIsVisible(lua_State* state)
+        {
+            const EntityUserdata* ud = checkEntity(state);
+            bool visible = false;
+            bool ok = false;
+            char errorBuf[512]{};
+            {
+                if (const auto view = ud->context->scene->lookup(ud->entityId))
+                {
+                    visible = view->visible;
+                    ok = true;
+                }
+                else
+                {
+                    copyCString(errorBuf, sizeof(errorBuf),
+                                std::string("entity '") + ud->label + "' no longer exists");
+                }
+            }
+            if (!ok)
+                return luaL_error(state, "%s", errorBuf);
+            lua_pushboolean(state, visible ? 1 : 0);
+            return 1;
+        }
+
+        int entitySetVisible(lua_State* state)
+        {
+            const EntityUserdata* ud = checkEntity(state);
+            if (lua_type(state, 2) != LUA_TBOOLEAN)
+                return luaL_error(state, "expected boolean for 'visible'");
+            const bool visible = lua_toboolean(state, 2) != 0;
+            bool ok = false;
+            char errorBuf[512]{};
+            try
+            {
+                if (ud->context->scene->setVisible(ud->entityId, visible))
+                    ok = true;
+                else
+                    copyCString(errorBuf, sizeof(errorBuf),
+                                std::string("entity '") + ud->label + "' no longer exists");
+            }
+            catch (const Error::Exception& error)
+            {
+                copyCString(errorBuf, sizeof(errorBuf), error.message());
+            }
+            if (!ok)
+                return luaL_error(state, "%s", errorBuf);
+            return 0;
+        }
+
+        int entityGetName(lua_State* state)
+        {
+            const EntityUserdata* ud = checkEntity(state);
+            char nameBuf[512]{};
+            size_t nameLen = 0;
+            bool ok = false;
+            bool truncatedToHeap = false;
+            std::string_view nameView;
+            char errorBuf[512]{};
+            {
+                if (const auto view = ud->context->scene->lookup(ud->entityId))
+                {
+                    ok = true;
+                    if (view->name.size() < sizeof(nameBuf))
+                    {
+                        nameLen = view->name.size();
+                        if (nameLen > 0)
+                            std::memcpy(nameBuf, view->name.data(), nameLen);
+                        nameBuf[nameLen] = '\0';
+                    }
+                    else
+                    {
+                        truncatedToHeap = true;
+                    }
+                }
+                else
+                {
+                    copyCString(errorBuf, sizeof(errorBuf),
+                                std::string("entity '") + ud->label + "' no longer exists");
+                }
+            }
+            if (!ok)
+                return luaL_error(state, "%s", errorBuf);
+            if (!truncatedToHeap)
+            {
+                lua_pushlstring(state, nameBuf, nameLen);
+                return 1;
+            }
+            // 超长名称直接在无活跃 EntityView 的情况下从 scene 读取至字符串并压栈。
+            std::string fullName;
+            {
+                if (const auto view = ud->context->scene->lookup(ud->entityId))
+                    fullName = view->name;
+            }
+            nameView = fullName;
+            lua_pushlstring(state, nameView.data(), nameView.size());
+            return 1;
+        }
+
         int inputMovement(lua_State* state)
         {
             const auto* context = static_cast<const ScriptBindingContext*>(lua_touserdata(state, lua_upvalueindex(1)));
@@ -169,6 +367,22 @@ namespace Incubator::Game::Detail
             lua_setfield(state, -2, "translate");
             lua_pushcfunction(state, entityRotateY);
             lua_setfield(state, -2, "rotateY");
+            lua_pushcfunction(state, entityGetPosition);
+            lua_setfield(state, -2, "getPosition");
+            lua_pushcfunction(state, entitySetPosition);
+            lua_setfield(state, -2, "setPosition");
+            lua_pushcfunction(state, entityGetScale);
+            lua_setfield(state, -2, "getScale");
+            lua_pushcfunction(state, entitySetScale);
+            lua_setfield(state, -2, "setScale");
+            lua_pushcfunction(state, entityGetWorldPosition);
+            lua_setfield(state, -2, "getWorldPosition");
+            lua_pushcfunction(state, entityIsVisible);
+            lua_setfield(state, -2, "isVisible");
+            lua_pushcfunction(state, entitySetVisible);
+            lua_setfield(state, -2, "setVisible");
+            lua_pushcfunction(state, entityGetName);
+            lua_setfield(state, -2, "getName");
             lua_setfield(state, -2, "__index");
         }
         lua_pop(state, 1);

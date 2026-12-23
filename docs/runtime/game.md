@@ -36,10 +36,22 @@ game.reset();                                     // 先释放 Lua VM，再释�
 
 | 接口 | 行为 |
 |---|---|
-| `entity:translate(x, y, z)` | 在父坐标系累加局部位置，保留旋转与缩放；参数须为有限数值 |
-| `entity:rotateY(radians)` | 绕实体自身 Y 轴追加旋转，保留位置与缩放；参数须为有限数值 |
+| `entity:translate(x, y, z)` | 在父坐标系累加局部位置，保留旋转与缩放；参数须为有限 float |
+| `entity:rotateY(radians)` | 绕实体自身 Y 轴追加旋转（弧度），保留位置与缩放；参数须为有限 float |
+| `entity:getPosition()` | 读取父坐标系中的局部位置，返回 3 个独立 Lua number（`x, y, z`） |
+| `entity:setPosition(x, y, z)` | 覆盖父坐标系中的局部位置，保留旋转与缩放；参数须为有限 float，返回零项 |
+| `entity:getScale()` | 读取局部缩放，返回 3 个独立 Lua number（`x, y, z`） |
+| `entity:setScale(x, y, z)` | 覆盖局部缩放（允许负值和零），保留位置与旋转；参数须为有限 float，返回零项 |
+| `entity:getWorldPosition()` | 用 `Scene::worldMatrix` 读取实体原点世界位置（含父级旋转与缩放，只读），返回 `x, y, z` |
+| `entity:isVisible()` | 返回实体自身 `visible` 布尔值，与父级可见性、视锥和渲染结果无关 |
+| `entity:setVisible(visible)` | 只接受 Lua `boolean`，写自身可见性；隐藏后脚本仍继续更新，返回零项 |
+| `entity:getName()` | 返回当前实体的 UTF-8 名称原值（不拼接 ID） |
 | `Input.movement()` | 返回世界 X、Z 移动意图（W/S 为 `−Z/+Z`，A/D 为 `−X/+X`）；长度超过 1 时归一化；顶层与 `start` 阶段返回 `(0, 0)` |
 | `print(...)` | 格式化输出到项目日志（`Script` 模块，附脚本路径与实体标签） |
+
+所有实体方法仅作用于当前实例绑定的运行实体，每次按 `EntityId` 查询且不缓存组件地址。缺参、类型错误（例如 `setVisible` 传入非 boolean）、非有限数或超出 `float` 范围、实体已失效均通过受保护调用报错，不会产生部分写入。
+
+> 配套 LuaLS 静态类型声明源文件位于 `docs/scripting/incubator.lua`（`---@meta`），仅供编辑补全使用，运行时不会加载声明文件，补全声明也不会改变上述白名单。
 
 ### 完整示例
 

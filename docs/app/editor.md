@@ -33,6 +33,20 @@
 6. 无需选中任何对象，直接点击顶部 `Play` 即可同时运行所有挂载了脚本的实体。停止后在外部修改脚本（例如调整移动速度），再次点击 `Play` 立即生效，无需重新编译 C++。
 7. 文本输入、弹窗、组合键或视口失去键盘焦点时，`Input.movement()` 返回 `(0, 0)`。装载或 `start` 失败会阻止启动并显示 `Cannot start Play`；`update` 失败会立即停止剩余回调，并在下一帧退回编辑模式，保留未保存修改和撤销栈，错误信息显示在状态栏与 `Console`。
 
+### 生成 LuaLS 类型声明（可选）
+
+1. 在活动项目的 Edit 模式下执行 `Tools → Generate Lua API Definitions`（命令面板亦提供同名入口），将运行目录部署的 `editor_resources/incubator.lua` 原子导出至 `<projectRoot>/.incubator/scripting/incubator.lua`（不会出现在项目 `assets/` 中，也不改变场景或撤销历史）。
+2. 内容一致时提示已是最新且不写盘；内容不同时先弹出确认框显示目标绝对路径，确认后才替换，取消或失败保留原文件。引擎不会在打开项目、Play 或构建时自动覆盖用户副本。
+3. 使用 `File → Open Project in VS Code` 打开项目根，在用户自己的 `.vscode/settings.json` 或 `.luarc.json` 中手动配置 `Lua.workspace.library` 指向项目相对路径 `.incubator/scripting`：
+
+```json
+{
+    "Lua.workspace.library": [".incubator/scripting"]
+}
+```
+
+> 引擎不会自动写入 `.vscode` 或 `.luarc` 配置，也不检测或安装 LuaLS；未安装 LuaLS 不影响构建、创建脚本和 Play。声明文件仅用于编辑补全，不会放宽运行时白名单。
+
 > 仅运行用户主动 Play 的本地受信任项目脚本；打开项目、载入场景、浏览资产、缩略图生成与 Demo 均不执行脚本。
 
 ## 构建与启动

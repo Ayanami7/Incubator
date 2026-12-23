@@ -122,6 +122,9 @@ namespace Incubator::Editor
         void newProjectDialog(EditorApp& app);
         void newScriptDialog(EditorApp& app);
         void resetNewScriptDialog() noexcept;
+        void luaDefinitionsOverwriteDialog(EditorApp& app);
+        void requestGenerateLuaDefinitions(EditorApp& app);
+        void resetLuaDefinitionsDialog() noexcept;
         void projectsDialog(EditorApp& app);
         void saveCameraBookmarkDialog(EditorApp& app);
         void openProjectWithPicker(EditorApp& app);
@@ -235,6 +238,9 @@ namespace Incubator::Editor
         std::array<char, 128> newScriptName_{};
         std::string newScriptError_;
         std::optional<std::filesystem::path> newScriptProjectRoot_;
+        bool luaDefsConfirmRequested_ = false;
+        bool luaDefsConfirmOpen_ = false;
+        std::string luaDefsConfirmTargetPath_;
         bool projectsModalRequested_ = false;
         FocusViewportState focusViewport_{};
         bool saveCameraBookmarkRequested_ = false;

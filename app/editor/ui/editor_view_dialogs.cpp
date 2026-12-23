@@ -159,6 +159,9 @@ namespace Incubator::Editor
         panel("Show Properties", "Properties", EditorIcons::SETTINGS, propertiesOpen_);
         panel("Show Assets", "Assets", EditorIcons::FOLDER, assetsOpen_);
         panel("Show Console", "Console", EditorIcons::TERMINAL, consoleOpen_);
+        add("Tools", "Generate Lua API Definitions", EditorIcons::FILE, "",
+            [this, &app] { requestGenerateLuaDefinitions(app); },
+            [this] { return controller_.projectRoot().has_value(); });
     }
 
     void EditorView::commandPalette(EditorApp&)
@@ -645,6 +648,67 @@ namespace Incubator::Editor
         }
         if (!open)
             resetNewScriptDialog();
+    }
+
+    void EditorView::resetLuaDefinitionsDialog() noexcept
+    {
+        luaDefsConfirmRequested_ = false;
+        luaDefsConfirmOpen_ = false;
+        luaDefsConfirmTargetPath_.clear();
+    }
+
+    void EditorView::requestGenerateLuaDefinitions(EditorApp& app)
+    {
+        const auto result = controller_.generateLuaApiDefinitions(app, false);
+        if (result && result->status == LuaDefinitionsStatus::NeedsOverwriteConfirmation)
+        {
+            luaDefsConfirmTargetPath_ = Utils::Utf8::toUtf8String(result->targetPath);
+            std::replace(luaDefsConfirmTargetPath_.begin(), luaDefsConfirmTargetPath_.end(), '\\', '/');
+            luaDefsConfirmRequested_ = true;
+        }
+    }
+
+    void EditorView::luaDefinitionsOverwriteDialog(EditorApp& app)
+    {
+        constexpr auto TITLE = "Overwrite Lua API Definitions";
+        if (std::exchange(luaDefsConfirmRequested_, false))
+        {
+            luaDefsConfirmOpen_ = true;
+            ImGui::OpenPopup(TITLE);
+        }
+        if (!luaDefsConfirmOpen_)
+            return;
+        if (!controller_.projectRoot().has_value() || !ImGui::IsPopupOpen(TITLE))
+        {
+            resetLuaDefinitionsDialog();
+            return;
+        }
+
+        bool open = true;
+        if (beginCenteredModal(TITLE, 29.0f, &open))
+        {
+            const bool escape = ImGui::IsKeyPressed(ImGuiKey_Escape, false);
+            ImGui::TextWrapped("The existing Lua API definitions file differs from the bundled version.");
+            ImGui::Spacing();
+            ImGui::TextWrapped("%s", luaDefsConfirmTargetPath_.c_str());
+            ImGui::Spacing();
+            ImGui::TextDisabled("Replace it with the bundled definitions?");
+            ImGui::Separator();
+            if (ImGui::Button("Cancel") || escape)
+            {
+                open = false;
+            }
+            else if (confirmButton("Replace"))
+            {
+                controller_.generateLuaApiDefinitions(app, true);
+                open = false;
+            }
+            if (!open)
+                ImGui::CloseCurrentPopup();
+            ImGui::EndPopup();
+        }
+        if (!open)
+            resetLuaDefinitionsDialog();
     }
 
     void EditorView::projectsDialog(EditorApp& app)

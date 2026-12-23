@@ -382,6 +382,40 @@ namespace Incubator::Editor
         return checkScriptSyntax(app.assetSource(), virtualPath);
     }
 
+    std::optional<LuaDefinitionsResult> EditorController::generateLuaApiDefinitions(FileIO::FileIO& fileIO,
+                                                                                    bool confirmOverwrite)
+    {
+        if (!projectRoot_)
+        {
+            const std::string msg = "Open or create a project before generating Lua API definitions.";
+            operations_.setStatus(msg, true);
+            Log::Registry::get("editor").error("{}", msg);
+            return std::nullopt;
+        }
+        try
+        {
+            const auto sourcePath = luaDefinitionsSourcePath_.value_or(deployedLuaDefinitionsPath());
+            auto result = exportLuaApiDefinitions(fileIO, *projectRoot_, sourcePath, confirmOverwrite);
+            if (result.status == LuaDefinitionsStatus::Created || result.status == LuaDefinitionsStatus::Updated)
+                operations_.setStatus(result.message, NoticeLevel::Success);
+            else if (result.status == LuaDefinitionsStatus::UpToDate)
+                operations_.setStatus(result.message, NoticeLevel::Info);
+            return result;
+        }
+        catch (const Error::Exception& error)
+        {
+            operations_.setStatus(error.message(), true);
+            Log::Registry::get("editor").error("{}", error.message());
+            return std::nullopt;
+        }
+    }
+
+    std::optional<LuaDefinitionsResult> EditorController::generateLuaApiDefinitions(EditorApp& app,
+                                                                                    bool confirmOverwrite)
+    {
+        return generateLuaApiDefinitions(app.fileIO(), confirmOverwrite);
+    }
+
     bool EditorController::reloadAsset(Scene::Scene& scene, std::string_view virtualPath)
     {
         return operations_.reloadModel(scene, virtualPath).has_value();

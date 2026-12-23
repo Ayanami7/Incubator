@@ -6,6 +6,7 @@ set(EDITOR_HEADERS
     assets/asset_thumbnail_cache.h
     assets/editor_asset_browser.h
     assets/editor_asset_drag.h
+    assets/editor_lua_definitions.h
     assets/editor_primitives.h
     assets/editor_script_creation.h
     assets/editor_script_navigation.h
@@ -34,6 +35,7 @@ set(EDITOR_HEADERS
 set(EDITOR_SOURCES
     assets/asset_thumbnail_cache.cpp
     assets/editor_asset_browser.cpp
+    assets/editor_lua_definitions.cpp
     assets/editor_primitives.cpp
     assets/editor_script_creation.cpp
     assets/editor_script_navigation.cpp
@@ -103,5 +105,15 @@ foreach(RESOURCE_FILE IN ITEMS app_icon.png SOURCE.md)
         VERBATIM)
     list(APPEND EDITOR_RESOURCE_OUTPUTS "${RESOURCE_OUTPUT}")
 endforeach()
+# 唯一 LuaLS 声明源部署至 editor_resources，按需由用户导出到项目 .incubator/scripting/。
+set(LUA_DEFS_SOURCE "${CMAKE_SOURCE_DIR}/docs/scripting/incubator.lua")
+set(LUA_DEFS_OUTPUT "${INCUBATOR_RUN_DIR}/editor_resources/incubator.lua")
+add_custom_command(OUTPUT "${LUA_DEFS_OUTPUT}"
+    COMMAND "${CMAKE_COMMAND}" -E make_directory "${INCUBATOR_RUN_DIR}/editor_resources"
+    COMMAND "${CMAKE_COMMAND}" -E copy_if_different "${LUA_DEFS_SOURCE}" "${LUA_DEFS_OUTPUT}"
+    DEPENDS "${LUA_DEFS_SOURCE}"
+    COMMENT "部署 LuaLS 类型声明 incubator.lua"
+    VERBATIM)
+list(APPEND EDITOR_RESOURCE_OUTPUTS "${LUA_DEFS_OUTPUT}")
 add_custom_target(editor_resources DEPENDS ${EDITOR_RESOURCE_OUTPUTS})
 add_dependencies(${TARGET_NAME} incubator_assets editor_resources)
