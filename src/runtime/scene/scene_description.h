@@ -30,6 +30,7 @@ namespace Incubator::Scene
         std::vector<MaterialOverride> materialOverrides;
         std::optional<LightComponent> light;
         std::optional<CameraComponent> camera;
+        std::optional<ScriptComponent> script;
     };
 
     /// @brief 描述实体层级校验失败时的定位与原因。

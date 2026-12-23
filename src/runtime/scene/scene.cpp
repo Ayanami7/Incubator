@@ -11,6 +11,7 @@
 
 #include "runtime/core/error/error.h"
 #include "runtime/model/prepared_model.h"
+#include "runtime/resource/script_source.h"
 #include "runtime/scene/detail/entity_components.h"
 
 namespace Incubator::Scene
@@ -33,6 +34,7 @@ namespace Incubator::Scene
             result.materialOverrides.assign(entity.materialOverrides.begin(), entity.materialOverrides.end());
             result.light = entity.light;
             result.camera = entity.camera;
+            result.script = entity.script;
             return result;
         }
 
@@ -121,6 +123,8 @@ namespace Incubator::Scene
                 registry.emplace<LightComponent>(handle, *entity.light);
             if (entity.camera)
                 registry.emplace<CameraComponent>(handle, *entity.camera);
+            if (entity.script)
+                registry.emplace<ScriptComponent>(handle, *entity.script);
             handles.emplace(entity.id.value(), handle);
             order.push_back(entity.id);
         }
@@ -154,6 +158,8 @@ namespace Incubator::Scene
             result.light = *light;
         if (const auto* camera = registry.tryGet<CameraComponent>(handle))
             result.camera = *camera;
+        if (const auto* script = registry.tryGet<ScriptComponent>(handle))
+            result.script = *script;
         return result;
     }
 
@@ -235,6 +241,12 @@ namespace Incubator::Scene
                 if (entity.camera->primary && hasPrimary)
                     throw Error::Exception(Error::Code::CONFIG, "Entity restore has multiple primary cameras");
                 hasPrimary |= entity.camera->primary;
+            }
+            if (entity.script)
+            {
+                const std::string normalized = Resource::normalizeScriptPath(entity.script->path);
+                if (normalized != entity.script->path)
+                    throw Error::Exception(Error::Code::CONFIG, "Entity restore requires normalized script path");
             }
             if (!entity.materialOverrides.empty())
             {
@@ -491,6 +503,25 @@ namespace Incubator::Scene
     bool Scene::removeCameraComponent(EntityId id)
     {
         return storage_.registry.remove<CameraComponent>(storage_.handle(id));
+    }
+
+    bool Scene::setScriptComponent(EntityId id, std::string_view path)
+    {
+        const auto handle = storage_.handle(id);
+        if (handle == ECS::Entity{})
+            return false;
+        std::string normalized = Resource::normalizeScriptPath(path);
+        auto& registry = storage_.registry;
+        if (auto* existing = registry.tryGet<ScriptComponent>(handle))
+            existing->path = std::move(normalized);
+        else
+            registry.emplace<ScriptComponent>(handle, ScriptComponent{std::move(normalized)});
+        return true;
+    }
+
+    bool Scene::removeScriptComponent(EntityId id)
+    {
+        return storage_.registry.remove<ScriptComponent>(storage_.handle(id));
     }
 
     std::optional<Camera> Scene::primaryCamera() const

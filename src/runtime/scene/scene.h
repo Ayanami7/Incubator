@@ -131,6 +131,10 @@ namespace Incubator::Scene
         bool removeCameraComponent(EntityId id);
         /// @brief 按层级解析主相机的世界位姿与投影。无主相机时返回空，不修改观察相机。
         std::optional<Camera> primaryCamera() const;
+        /// @brief 挂载或替换实体的 Lua 脚本引用（规范化路径）；实体不存在返回 false，非法路径抛 CONFIG 并保留原值。
+        bool setScriptComponent(EntityId id, std::string_view path);
+        /// @brief 移除实体的脚本引用；实体或脚本不存在时返回 false。
+        bool removeScriptComponent(EntityId id);
         /// @brief 设置或解除实体的父级（传入无效 EntityId 表示解除挂接），保留局部 Transform。
         /// @return 实体或非空父级不存在、自挂接或形成循环时返回 false 且保持原关系；重复设置同一父级返回 true。
         bool setParent(EntityId id, EntityId parent);

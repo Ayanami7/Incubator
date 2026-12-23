@@ -63,6 +63,7 @@ add_executable(runtime_scene_cpu_test
     scene/scene_ecs_test.cpp
     scene/scene_play_clone_test.cpp
     scene/scene_game_camera_test.cpp
+    scene/scene_script_test.cpp
     scene/scene_file_test.cpp
     scene/scene_frame_test.cpp
     render/render_input_test.cpp

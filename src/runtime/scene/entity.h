@@ -121,6 +121,14 @@ namespace Incubator::Scene
         bool operator==(const LightComponent&) const = default;
     };
 
+    /// @brief 挂载在实体上的 Lua 脚本组件，仅保存规范化后的项目资产根相对路径。
+    struct ScriptComponent
+    {
+        std::string path;
+
+        bool operator==(const ScriptComponent&) const = default;
+    };
+
     /// @brief 实体的只读视图，按值保存身份、父级、可见性与可选组件状态，其余字段借用场景数据。
     /// @note 仅在所属场景存活且数据未修改时使用。写入后重新查询，跨帧保存 ID 或快照。
     struct EntityView
@@ -134,10 +142,11 @@ namespace Incubator::Scene
         std::span<const EntityMaterialOverride> materialOverrides;
         std::optional<LightComponent> light;
         std::optional<CameraComponent> camera;
+        std::optional<ScriptComponent> script;
     };
 
     /// @brief 编辑历史持有的实体快照，保留逻辑身份与局部状态。
-    /// @note 名称、覆盖列表、灯光与相机组件按值复制，模型与已准备的覆盖材质共享只读资源。
+    /// @note 名称、覆盖列表、灯光、相机与脚本组件按值复制，模型与已准备的覆盖材质共享只读资源。
     struct EntitySnapshot
     {
         EntityId id;
@@ -149,6 +158,7 @@ namespace Incubator::Scene
         std::vector<EntityMaterialOverride> materialOverrides;
         std::optional<LightComponent> light;
         std::optional<CameraComponent> camera;
+        std::optional<ScriptComponent> script;
 
     private:
         friend class Scene;

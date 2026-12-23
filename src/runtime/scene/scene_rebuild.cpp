@@ -62,6 +62,8 @@ namespace Incubator::Scene
                 scene->setLight(createdId, *entity.light);
             if (entity.camera)
                 scene->setCameraComponent(createdId, *entity.camera);
+            if (entity.script)
+                scene->setScriptComponent(createdId, entity.script->path);
             if (!entity.materialOverrides.empty())
             {
                 if (!model)
