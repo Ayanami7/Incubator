@@ -168,6 +168,22 @@ namespace
         }
     }
 
+    TEST(RenderFrameInputTest, CascadesSkipEmptyShadowRange)
+    {
+        ShadowSettings settings;
+        settings.enabled = true;
+        settings.cascadeCount = 3;
+        settings.maxDistance = 12.0f;
+        for (const float nearPlane : {10.0f, 12.0f, 13.0f, 20000.0f, 32768.0f})
+        {
+            constexpr float farPlane = 50000.0f;
+            FrameInput input{{64, 64}, {glm::mat4(1), glm::perspectiveRH_ZO(0.8f, 1.0f, nearPlane, farPlane)}, {}};
+            input.shadow = makeCascadedShadowFrame(settings, input.lighting.direction, input.camera, nearPlane, farPlane);
+            EXPECT_EQ(input.shadow.has_value(), nearPlane < settings.maxDistance) << nearPlane;
+            EXPECT_NO_THROW(makeFrameUniform(input));
+        }
+    }
+
     TEST(RenderFrameInputTest, CascadeFitKeepsFiniteShadowRangeWhenFarPlaneRoundsToInfinity)
     {
         ShadowSettings settings;

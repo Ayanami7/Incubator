@@ -86,6 +86,7 @@ namespace Incubator::Render
     /// @param cameraNear 相机近裁面正距离。
     /// @param cameraFar 相机远裁面正距离，须大于 cameraNear。
     /// @param casterBounds 可选投射物世界包围盒；提供时用于收紧光源深度范围以提高深度精度。
+    /// @return 阴影关闭或近裁面达到最大阴影距离时返回 std::nullopt。
     /// @throws Error::Exception 启用时配置、相机矩阵或裁面参数无效抛出 CONFIG。
     std::optional<ShadowFrame> makeCascadedShadowFrame(
         const ShadowSettings& settings, const glm::vec3& direction, const CameraMatrices& camera, float cameraNear,

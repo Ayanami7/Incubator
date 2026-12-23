@@ -172,6 +172,9 @@ namespace Incubator::Render
                 if (!std::isfinite(camera.view[column][row]) || !std::isfinite(camera.projection[column][row]))
                     throw Error::Exception(Error::Code::CONFIG, "Camera matrices for cascaded shadow must be finite");
 
+        if (cameraNear >= settings.maxDistance)
+            return std::nullopt;
+
         const glm::dmat4 viewProj = glm::dmat4(camera.projection) * glm::dmat4(camera.view);
         const double det = glm::determinant(viewProj);
         if (!std::isfinite(det) || std::abs(det) <= 1e-18)

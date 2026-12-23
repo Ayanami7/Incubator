@@ -133,7 +133,7 @@ resources.reset();
 |---|---|
 | `makeShadowFrame(settings, direction)` | 根据固定 `center` / `halfExtent` / `nearPlane` / `farPlane` 构造单级正交阴影投影 |
 | `makeShadowFrameForBounds(settings, direction, casterBounds)` | 按投射物世界包围盒自适应拟合范围并执行纹素网格对齐防抖 |
-| `makeCascadedShadowFrame(settings, direction, camera, near, far, casterBounds)` | 按相机视锥执行 PSSM 对数-线性切分、包围球包裹与纹素对齐，生成 1–4 级 `cascadeViewProjections` 与 `cascadeSplits` |
+| `makeCascadedShadowFrame(settings, direction, camera, near, far, casterBounds)` | 按相机视锥执行 PSSM 对数-线性切分、包围球包裹与纹素对齐，生成 1–4 级 `cascadeViewProjections` 与 `cascadeSplits`。当 `near >= maxDistance` 时返回 `std::nullopt`，聚光灯阴影独立生效 |
 | `makeSpotShadowViewProjection(light)` | 为启用的投影聚光灯（需满足正强度、非零外锥角与 `range > 0.05`）构造透视光源矩阵 |
 
 采样与平滑使用 **3×3 亚像素 Tent PCF** 过滤、级联交界混合以及 90%–100% 远距平滑淡出。
