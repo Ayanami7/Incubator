@@ -188,11 +188,22 @@ namespace Incubator::Editor
                 playAction_ = PlayAction::Play;
             ImGui::SetItemTooltip("Run a copy of the current scene");
             ImGui::SameLine();
-            ImGui::BeginDisabled(!selectedRoot(app.scene()));
+            bool hasScript = false;
+            for (size_t i = 0; i < app.scene().entityCount(); ++i)
+            {
+                if (app.scene().entityAt(i).script.has_value())
+                {
+                    hasScript = true;
+                    break;
+                }
+            }
+            ImGui::BeginDisabled(hasScript || !selectedRoot(app.scene()));
             if (ImGui::Button("Move selected (WASD)"))
                 playAction_ = PlayAction::MoveSelected;
             if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
-                ImGui::SetTooltip("Play movement example: select one root object, then move it with WASD");
+                ImGui::SetTooltip(hasScript
+                                      ? "Disabled when the scene contains Lua scripts; use Play instead"
+                                      : "Play movement example: select one root object, then move it with WASD");
             ImGui::EndDisabled();
             ImGui::EndDisabled();
             ImGui::SameLine();

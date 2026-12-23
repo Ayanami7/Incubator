@@ -5,9 +5,22 @@
 #include <utility>
 
 #include "runtime/core/error/error.h"
+#include "runtime/core/log/logger.h"
 
 namespace Incubator::Editor
 {
+    namespace
+    {
+        bool sceneHasScript(const Scene::Scene& scene) noexcept
+        {
+            for (size_t i = 0; i < scene.entityCount(); ++i)
+            {
+                if (scene.entityAt(i).script.has_value())
+                    return true;
+            }
+            return false;
+        }
+    }  // namespace
     bool EditorView::canPlay() const
     {
         return requestedDocumentDialog() == DocumentDialog::None && documentDialog_ == DocumentDialog::None &&
@@ -28,6 +41,17 @@ namespace Incubator::Editor
 
     Game::GameSession* EditorView::beginFrame(EditorApp& app)
     {
+        // 在借出场景前优先处理上一帧 update 阶段的脚本错误，安全退回 Edit 并保留未保存编辑。
+        if (game_ && !game_->scriptError().empty())
+        {
+            std::string errorText(game_->scriptError());
+            playAction_ = PlayAction::None;
+            game_.reset();
+            Log::Registry::get("Editor").error("Script error stopped Play: {}", errorText);
+            controller_.operations().setStatus("Script error: " + errorText, true);
+            return nullptr;
+        }
+
         const auto action = std::exchange(playAction_, PlayAction::None);
         switch (action)
         {
@@ -36,6 +60,13 @@ namespace Incubator::Editor
             {
                 if (!canPlay())
                     break;
+                const bool hasScripts = sceneHasScript(app.scene());
+                if (action == PlayAction::MoveSelected && hasScripts)
+                {
+                    controller_.operations().setStatus("MoveSelected is disabled when the scene contains scripts",
+                                                       true);
+                    break;
+                }
                 const auto target = action == PlayAction::MoveSelected ? selectedRoot(app.scene()) : std::nullopt;
                 if (action == PlayAction::MoveSelected && !target)
                     break;
@@ -44,10 +75,14 @@ namespace Incubator::Editor
                 activeViewportContext_.reset();
                 try
                 {
-                    game_.emplace(app.scene(), app.clearColor(), target);
+                    if (action == PlayAction::Play)
+                        game_.emplace(app.scene(), app.clearColor(), app.assetSource());
+                    else
+                        game_.emplace(app.scene(), app.clearColor(), target);
                 }
                 catch (const Error::Exception& error)
                 {
+                    Log::Registry::get("Editor").error("Cannot start Play: {}", error.message());
                     controller_.operations().setStatus("Cannot start Play: " + error.message(), true);
                 }
                 break;
