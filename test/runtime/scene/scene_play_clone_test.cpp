@@ -24,9 +24,8 @@ namespace
         source.setFxaaEnabled(true);
         source.setEnvironmentPath("sky/studio.hdr");
 
-        const auto [copy, target] = source.cloneForPlay();
+        const auto copy = source.cloneForPlay();
         ASSERT_TRUE(copy);
-        EXPECT_FALSE(target.valid());
         EXPECT_EQ(copy->entityCount(), 0u);
         EXPECT_NE(copy->snapshotOwner(), source.snapshotOwner());
         EXPECT_EQ(copy->camera().position(), source.camera().position());
@@ -61,10 +60,11 @@ namespace
         Scene::LightComponent spot;
         spot.type = Render::LocalLightType::Spot;
         ASSERT_TRUE(source.setLight(child, spot));
+        ASSERT_TRUE(source.setScriptComponent(child, "scripts/spin.lua"));
 
-        auto [copy, target] = source.cloneForPlay(child);
+        auto copy = source.cloneForPlay();
         ASSERT_EQ(copy->entityCount(), 3u);
-        EXPECT_EQ(target, copy->entityAt(0).id);
+        const auto copyChild = copy->entityAt(0).id;
         EXPECT_EQ(copy->entityAt(0).parent, copy->entityAt(1).id);
         EXPECT_EQ(copy->entityAt(1).parent, copy->entityAt(2).id);
         EXPECT_FALSE(copy->entityAt(2).parent.valid());
@@ -77,6 +77,7 @@ namespace
             EXPECT_EQ(dst.name, src.name);
             EXPECT_EQ(dst.visible, src.visible);
             EXPECT_EQ(dst.light, src.light);
+            EXPECT_EQ(dst.script, src.script);
             EXPECT_EQ(dst.transform.matrix(), src.transform.matrix());
             EXPECT_EQ(copy->worldMatrix(dst), source.worldMatrix(src));
             EXPECT_EQ(copy->worldRotation(dst), source.worldRotation(src));
@@ -86,33 +87,19 @@ namespace
         const auto runtimeHistory = copy->captureEntities();
         EXPECT_THROW(copy->restoreEntities(history), Error::Exception);
         EXPECT_THROW(source.restoreEntities(runtimeHistory), Error::Exception);
-        ASSERT_TRUE(copy->removeLight(target));
-        ASSERT_TRUE(copy->setName(target, "Runtime"));
+        ASSERT_TRUE(copy->removeLight(copyChild));
+        ASSERT_TRUE(copy->removeScriptComponent(copyChild));
+        ASSERT_TRUE(copy->setName(copyChild, "Runtime"));
         ASSERT_TRUE(source.setTransform(root, Scene::Transform{}));
-        EXPECT_NE(copy->worldMatrix(target), source.worldMatrix(child));
+        EXPECT_NE(copy->worldMatrix(copyChild), source.worldMatrix(child));
         EXPECT_EQ(source.lookup(child)->light, spot);
+        EXPECT_EQ(source.lookup(child)->script->path, "scripts/spin.lua");
         EXPECT_EQ(source.lookup(child)->name, "Twin");
         ASSERT_TRUE(source.destroyEntity(child));
-        EXPECT_TRUE(copy->lookup(target));
-        ASSERT_TRUE(copy->destroyEntity(target));
+        EXPECT_TRUE(copy->lookup(copyChild));
+        ASSERT_TRUE(copy->destroyEntity(copyChild));
         EXPECT_EQ(source.entityCount(), 2u);
         source.restoreEntities(history);
         EXPECT_EQ(source.lookup(child)->parent, parent);
-    }
-
-    TEST(ScenePlayCloneTest, RejectsMissingTargetWithoutChangingSource)
-    {
-        Scene::Scene source;
-        const auto stale = source.createEntity();
-        ASSERT_TRUE(source.destroyEntity(stale));
-        const auto live = source.createEntity();
-        Scene::Scene other;
-        EXPECT_THROW(source.cloneForPlay(stale), Error::Exception);
-        EXPECT_THROW(source.cloneForPlay(other.createEntity()), Error::Exception);
-        EXPECT_THROW(source.cloneForPlay(Scene::EntityId{}), Error::Exception);
-        ASSERT_EQ(source.entityCount(), 1u);
-        EXPECT_EQ(source.entityAt(0).id, live);
-        const auto next = source.cloneForPlay(live);
-        EXPECT_EQ(next.target, next.scene->entityAt(0).id);
     }
 }  // namespace

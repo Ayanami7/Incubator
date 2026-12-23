@@ -55,6 +55,7 @@ set(RESOURCE_HEADERS
     resource/resource_id.h
     resource/resource_registry.h
     resource/asset_source.h
+    resource/script_source.h
     resource/asset_importer.h
     resource/asset_info.h
     resource/resource_object.h
@@ -74,6 +75,7 @@ set(RESOURCE_HEADERS
 )
 set(RESOURCE_SOURCES
     resource/asset_source.cpp
+    resource/script_source.cpp
     resource/asset_importer.cpp
     resource/resource_id.cpp
     resource/resource_registry.cpp
@@ -176,9 +178,13 @@ set(SCENE_SOURCES
 
 set(GAME_HEADERS
     game/game_session.h
+    game/script/script_bindings.h
+    game/script/script_runtime.h
 )
 set(GAME_SOURCES
     game/game_session.cpp
+    game/script/script_bindings.cpp
+    game/script/script_runtime.cpp
 )
 
 set(MODEL_HEADERS
@@ -238,6 +244,7 @@ target_link_libraries(${TARGET_NAME} PUBLIC utf8::utf8cpp)
 target_link_libraries(${TARGET_NAME} PRIVATE imgui)
 target_link_libraries(${TARGET_NAME} PRIVATE stb_image)
 target_link_libraries(${TARGET_NAME} PRIVATE assimp::assimp)
+target_link_libraries(${TARGET_NAME} PRIVATE IncubatorLua)
 
 # Model input checks and scene files use Assimp's bundled JSON parser privately.
 target_include_directories(${TARGET_NAME} SYSTEM PRIVATE

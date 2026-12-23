@@ -35,13 +35,6 @@ namespace Incubator::Scene
         double parameter;
     };
 
-    /// @brief 运行场景及可选目标在副本中的新身份。
-    struct PlaySceneCopy
-    {
-        std::unique_ptr<Scene> scene;
-        EntityId target;  ///< 未指定源目标时为无效 ID。
-    };
-
     /// @brief 扁平、单线程的逻辑场景。
     /// @note 共享 PreparedModel 不会转移 GPU 资源的所有权。实体视图仅供当前读取，修改后须重新查询。
     class Scene
@@ -54,10 +47,8 @@ namespace Incubator::Scene
         Scene& operator=(Scene&&) = delete;
 
         /// @brief 创建独立的运行场景，保留实体顺序与层级，共享已准备的模型和覆盖材质。
-        /// @param target 可选的源实体 ID，用于在副本中定位同一对象。
-        /// @return 拥有全新实体身份和快照归属的场景及映射后的目标 ID。
-        /// @throws Error::Exception 指定的目标不属于当前场景或已被删除时抛出 CONFIG。
-        PlaySceneCopy cloneForPlay(std::optional<EntityId> target = std::nullopt) const;
+        /// @return 拥有全新实体身份和快照归属的场景副本。
+        std::unique_ptr<Scene> cloneForPlay() const;
 
         /// @brief 在场景中创建实体。
         /// @param model 实体使用的模型；为空时仍会创建有效的逻辑实体。
@@ -131,6 +122,10 @@ namespace Incubator::Scene
         bool removeCameraComponent(EntityId id);
         /// @brief 按层级解析主相机的世界位姿与投影。无主相机时返回空，不修改观察相机。
         std::optional<Camera> primaryCamera() const;
+        /// @brief 挂载或替换实体的 Lua 脚本引用（规范化路径）；实体不存在返回 false，非法路径抛 CONFIG 并保留原值。
+        bool setScriptComponent(EntityId id, std::string_view path);
+        /// @brief 移除实体的脚本引用；实体或脚本不存在时返回 false。
+        bool removeScriptComponent(EntityId id);
         /// @brief 设置或解除实体的父级（传入无效 EntityId 表示解除挂接），保留局部 Transform。
         /// @return 实体或非空父级不存在、自挂接或形成循环时返回 false 且保持原关系；重复设置同一父级返回 true。
         bool setParent(EntityId id, EntityId parent);

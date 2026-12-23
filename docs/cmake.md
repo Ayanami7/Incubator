@@ -45,7 +45,7 @@ Incubator/
 
 | 目标 | 类型 | IDE 分组 | 职责与核心链接关系 |
 |---|---|---|---|
-| `IncubatorRuntime` | 静态库 | `Engine` | 收集 `core`、`ecs`、`platform`、`resource`、`model`、`scene`、`game`、`render` 八个逻辑模块；`PUBLIC` 链接 `spdlog`、`fmt`、`glfw`、`glm`、`utf8cpp`，`PRIVATE` 链接 `imgui`、`stb_image`、`assimp`、`vulkan`（Windows）及 Assimp 附带的 RapidJSON 头路径 |
+| `IncubatorRuntime` | 静态库 | `Engine` | 收集 `core`、`ecs`、`platform`、`resource`、`model`、`scene`、`game`、`render` 八个逻辑模块；`PUBLIC` 链接 `spdlog`、`fmt`、`glfw`、`glm`、`utf8cpp`，`PRIVATE` 链接 `imgui`、`stb_image`、`assimp`、`IncubatorLua`、`vulkan`（Windows）及 Assimp 附带的 RapidJSON 头路径 |
 | `IncubatorAppCommon` | 静态库 | `app/common` | 编译 `AppSession`、启动配置（`startup_config.cpp`）、轨道相机、视口输入与光照控件；`PUBLIC` 链接 `IncubatorRuntime`、`imgui`，`PRIVATE` 包含 RapidJSON |
 | `IncubatorEditorSupport` | 静态库 | `app/editor` | 编译除 `main.cpp` 外的全部编辑器实现（控制器、操作、场景面板、主题、Gizmo、缩略图缓存、截屏等），供 `Incubator` 与编辑器测试共用；`PUBLIC` 链接 `IncubatorAppCommon`，`PRIVATE` 链接 `comdlg32` |
 | `Incubator` | 可执行文件 | `app/editor` | 正式场景编辑工具（`app/editor/main.cpp`），链接 `IncubatorEditorSupport`，依赖 `incubator_assets` 和 `editor_resources` |
@@ -146,6 +146,7 @@ TestMate 不读取 CTest 预设，且本地 `.vscode/settings.json` 不入库。
 
 - 注册新第三方库时，在 `3rdparty/CMakeLists.txt` 中统一使用 `if(NOT TARGET ...)` 防止重复定义，并通过 `FOLDER` 属性归入 `3rdparty/<name>`。
 - **Assimp（`3rdparty/assimp/`）**：内置固定 **v6.0.3** 源码（其上游脚本内部版本自报 6.0.2），启用 glTF / OBJ 导入与自带 `zlibstatic`，关闭导出器、Draco、工具、示例、上游测试、文档与安装，使用动态 CRT（Debug `/MDd`、Release `/MD`），由 `IncubatorRuntime` 私有链接。具体裁剪范围与来源校验见 [Assimp 来源说明](../3rdparty/assimp/SOURCE.md)。
+- **Lua 5.5.1（`3rdparty/lua-5.5.1/`）**：内置官方 **5.5.1** 源码，通过 `IncubatorLua` C 静态库（排除 `lua.c`/`luac.c`）由 `IncubatorRuntime` 私有链接；公开头不暴露 Lua 依赖，配置与构建不访问网络。详见 [Lua 来源说明](../3rdparty/lua-5.5.1/SOURCE.md)。
 - **GLFW（`3rdparty/glfw/`）**：内置固定 **v3.3.8** 源码并静态链接。`3rdparty/CMakeLists.txt` 默认启用 `INCUBATOR_GLFW_DISABLE_WIN32_JOYSTICKS=ON`，在 `win32_init.c` 与 `win32_window.c` 中跳过 Win32 DirectInput/XInput 枚举与 HID 设备变更通知，避免无手柄需求的编辑器/展示程序被系统异常 USB/音频线控 HID 驱动阻塞建窗；未来如需手柄支持可在 CMake 中将其关闭并改用非阻塞枚举方案。
 
 ---

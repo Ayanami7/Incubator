@@ -2,6 +2,7 @@
 
 #include "app/editor/assets/editor_asset_drag.h"
 #include "runtime/scene/scene_file.h"
+#include "support/script_fixture.h"
 
 namespace
 {
@@ -273,6 +274,89 @@ namespace
         EXPECT_THROW(app.run(std::move(callbacks)), EndPlay);
         EXPECT_EQ(frame, 6);
         EXPECT_TRUE(model.expired());
+        cleanValidation();
+    }
+
+    TEST_F(EditorPlayTest, ScriptUpdateErrorStopsSessionReturnsToEditAndPreservesHistory)
+    {
+        const auto scriptRoot = fs::temp_directory_path() / "incubator_editor_play_script_err";
+        fs::remove_all(scriptRoot);
+        fs::create_directories(scriptRoot);
+        Incubator::Test::writeTestScript(scriptRoot, "scripts/ok.lua",
+                              "return { update = function(self, dt) self.entity:translate(dt, 0, 0) end }\n");
+        Incubator::Test::writeTestScript(scriptRoot, "scripts/boom.lua",
+                              "return { update = function(self, dt) error('editor update boom') end }\n");
+
+        auto config = options(false, 1280, 720);
+        config.projectAssetRoot = Utils::Utf8::toUtf8String(scriptRoot);
+        Editor::EditorApp app(config, userConfigDir());
+        Editor::EditorView view;
+        auto& controller = view.controller();
+        auto& edits = controller.operations();
+        auto* window = static_cast<GLFWwindow*>(app.window().getNativeHandle());
+        const auto hooks = hookWindowCallbacks(window);
+
+        int frame = 0;
+        uint64_t savedRevision = 0;
+        bool sawError = false;
+        bool thirdEntityMoved = false;
+        bool returnedToEditAfterError = false;
+        Game::GameSession* activeGame = nullptr;
+        Editor::Callbacks callbacks;
+        callbacks.initialize = [&](auto& session) {
+            view.initialize(session, "");
+            const auto e1 = edits.createEmpty(session.scene(), session.clearColor(), "First");
+            const auto e2 = edits.createEmpty(session.scene(), session.clearColor(), "Second");
+            const auto e3 = edits.createEmpty(session.scene(), session.clearColor(), "Third");
+            ASSERT_TRUE(session.scene().setScriptComponent(e1, "scripts/ok.lua"));
+            ASSERT_TRUE(session.scene().setScriptComponent(e2, "scripts/boom.lua"));
+            ASSERT_TRUE(session.scene().setScriptComponent(e3, "scripts/ok.lua"));
+            ASSERT_TRUE(controller.renameEntity(session, e1, "UnsavedFirst"));
+            savedRevision = edits.currentRevision();
+        };
+        callbacks.beginFrame = [&](auto& session) {
+            ++frame;
+            hooks.focus(window, GLFW_TRUE);
+            if (activeGame && !activeGame->scriptError().empty())
+            {
+                sawError = true;
+                thirdEntityMoved = std::abs(activeGame->scene().entityAt(2).transform.position().x) > 1e-6f;
+            }
+            activeGame = view.beginFrame(session);
+            if (sawError)
+            {
+                EXPECT_EQ(activeGame, nullptr);
+                returnedToEditAfterError = activeGame == nullptr;
+            }
+            return activeGame;
+        };
+        callbacks.update = [&](auto& session, const auto&) {
+            if (frame == 10)
+            {
+                EXPECT_TRUE(sawError);
+                EXPECT_TRUE(returnedToEditAfterError);
+                EXPECT_FALSE(thirdEntityMoved);
+                EXPECT_EQ(activeGame, nullptr);
+                EXPECT_EQ(edits.currentRevision(), savedRevision);
+                EXPECT_TRUE(controller.canUndo());
+                EXPECT_EQ(session.scene().entityAt(0).name, "UnsavedFirst");
+                EXPECT_NE(edits.message().find("editor update boom"), std::string::npos) << edits.message();
+                session.requestExit();
+            }
+        };
+        callbacks.layout = [&](auto& session) {
+            if (frame == 3)
+                activateWindowButton("##toolbar", "Play");
+            view.layout(session);
+        };
+        callbacks.input = [&](auto& session, auto extent, const auto& input) { view.input(session, extent, input); };
+        callbacks.ui = [&](auto& session) { view.ui(session); };
+        callbacks.closeRequested = [&](auto& session) { view.requestClose(session); };
+        callbacks.cancelInteraction = [&](auto& session) { view.cancelInteraction(session); };
+        app.run(std::move(callbacks));
+
+        std::error_code ec;
+        fs::remove_all(scriptRoot, ec);
         cleanValidation();
     }
 }  // namespace

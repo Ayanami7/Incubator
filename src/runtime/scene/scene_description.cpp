@@ -8,6 +8,7 @@
 
 #include "runtime/core/error/error.h"
 #include "runtime/model/prepared_model.h"
+#include "runtime/resource/script_source.h"
 #include "runtime/scene/scene.h"
 
 namespace Incubator::Scene
@@ -76,6 +77,18 @@ namespace Incubator::Scene
                     return false;
                 hasPrimary |= entity.camera->primary;
             }
+            if (entity.script)
+            {
+                try
+                {
+                    if (Resource::normalizeScriptPath(entity.script->path) != entity.script->path)
+                        return false;
+                }
+                catch (const Error::Exception&)
+                {
+                    return false;
+                }
+            }
             for (size_t i = 0; i < entity.materialOverrides.size(); ++i)
             {
                 if (!entity.materialOverrides[i].valid())
@@ -128,7 +141,7 @@ namespace Incubator::Scene
                 overrides.push_back(entry.value);
             std::ranges::sort(overrides, {}, &MaterialOverride::materialSlot);
             result.entities.push_back({std::move(model), entity.transform, entity.visible, entity.name, parentIndex,
-                                       std::move(overrides), entity.light, entity.camera});
+                                       std::move(overrides), entity.light, entity.camera, entity.script});
         }
         return result;
     }

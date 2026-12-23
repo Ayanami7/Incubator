@@ -898,4 +898,58 @@ namespace
         EXPECT_EQ(scene.lookup(copiedLamp)->parent, copiedParent);
         EXPECT_EQ(scene.lightCount(), Render::MAX_LOCAL_LIGHTS);
     }
+
+    TEST(EditorOperationsHistoryTest, ScriptComponentAttachReplaceRemoveUndoRedoAndDirtyState)
+    {
+        Scene::Scene scene;
+        std::array<float, 4> clearColor{0.12f, 0.16f, 0.22f, 1.0f};
+        Editor::EditorOperations ops;
+
+        const auto entity = scene.createEntity(nullptr, Scene::Transform{}, true, "Actor");
+        ASSERT_TRUE(entity.valid());
+        EXPECT_FALSE(ops.isDirty());
+
+        // 非法路径拒绝，不改变场景与脏状态。
+        EXPECT_FALSE(ops.setEntityScript(scene, clearColor, entity, "../escape.lua"));
+        EXPECT_FALSE(scene.lookup(entity)->script.has_value());
+        EXPECT_FALSE(ops.isDirty());
+
+        // 添加规范化路径。
+        ASSERT_TRUE(ops.setEntityScript(scene, clearColor, entity, "Scripts\\Player.LUA"));
+        ASSERT_TRUE(scene.lookup(entity)->script.has_value());
+        EXPECT_EQ(scene.lookup(entity)->script->path, "scripts/player.lua");
+        EXPECT_TRUE(ops.isDirty());
+
+        // 重复设置同一路径不新增历史步骤。
+        const size_t stepsAfterAttach = ops.historyEntries().size();
+        EXPECT_TRUE(ops.setEntityScript(scene, clearColor, entity, "scripts/player.lua"));
+        EXPECT_EQ(ops.historyEntries().size(), stepsAfterAttach);
+
+        // 替换路径与移除组件。
+        ASSERT_TRUE(ops.setEntityScript(scene, clearColor, entity, "scripts/spin.lua"));
+        EXPECT_EQ(scene.lookup(entity)->script->path, "scripts/spin.lua");
+        ASSERT_TRUE(ops.setEntityScript(scene, clearColor, entity, std::nullopt));
+        EXPECT_FALSE(scene.lookup(entity)->script.has_value());
+
+        // 逐步撤销与重做。
+        ASSERT_TRUE(ops.undo(scene, clearColor));
+        EXPECT_EQ(scene.lookup(entity)->script->path, "scripts/spin.lua");
+        ASSERT_TRUE(ops.undo(scene, clearColor));
+        EXPECT_EQ(scene.lookup(entity)->script->path, "scripts/player.lua");
+        ASSERT_TRUE(ops.undo(scene, clearColor));
+        EXPECT_FALSE(scene.lookup(entity)->script.has_value());
+        EXPECT_FALSE(ops.isDirty());
+        ASSERT_TRUE(ops.redo(scene, clearColor));
+        EXPECT_EQ(scene.lookup(entity)->script->path, "scripts/player.lua");
+        EXPECT_TRUE(ops.isDirty());
+
+        // 复制保留脚本引用，修改副本不影响源实体。
+        ops.select(entity);
+        const auto copy = ops.duplicateSelected(scene, clearColor);
+        ASSERT_TRUE(copy.valid());
+        EXPECT_EQ(scene.lookup(copy)->script->path, "scripts/player.lua");
+        ASSERT_TRUE(ops.setEntityScript(scene, clearColor, copy, "scripts/other.lua"));
+        EXPECT_EQ(scene.lookup(entity)->script->path, "scripts/player.lua");
+        EXPECT_EQ(scene.lookup(copy)->script->path, "scripts/other.lua");
+    }
 }  // namespace

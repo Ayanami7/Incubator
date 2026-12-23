@@ -89,6 +89,9 @@ namespace Incubator::Editor
         /// @param camera 添加时仅场景首台相机自动设为主相机，忽略传入的 primary。编辑时采用传入值，空值移除组件。
         bool setEntityCamera(Scene::Scene& scene, const std::array<float, 4>& clearColor, Scene::EntityId id,
                              std::optional<Scene::CameraComponent> camera);
+        /// @brief 为实体挂载、替换或移除（传 nullopt）Lua 脚本引用；非法路径记录状态并返回 false。
+        bool setEntityScript(Scene::Scene& scene, const std::array<float, 4>& clearColor, Scene::EntityId id,
+                             std::optional<std::string_view> path);
         /// @brief 创建一个带局部光源组件的实体并选中；满额时在创建前拒绝且不改状态。
         Scene::EntityId createLight(Scene::Scene& scene, const std::array<float, 4>& clearColor,
                                     Render::LocalLightType type, std::string name = {});

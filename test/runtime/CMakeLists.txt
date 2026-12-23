@@ -25,6 +25,7 @@ gtest_discover_tests(runtime_core_cpu_test PROPERTIES LABELS "cpu\\;runtime\\;co
 # 2. Resource 与 Model 导入/加载纯 CPU 测试目标。
 add_executable(runtime_asset_cpu_test
     resource/asset_source_test.cpp
+    resource/script_source_test.cpp
     resource/assimp_fileio_test.cpp
     resource/resource_id_test.cpp
     resource/resource_registry_test.cpp
@@ -54,6 +55,8 @@ gtest_discover_tests(runtime_asset_cpu_test PROPERTIES LABELS "cpu\\;runtime\\;r
 # 3. Game、Scene 与 Render 输入纯 CPU 测试目标。
 add_executable(runtime_scene_cpu_test
     game/game_session_test.cpp
+    game/script_runtime_test.cpp
+    game/script_binding_test.cpp
     scene/frustum_test.cpp
     scene/scene_transform_camera_test.cpp
     scene/scene_test.cpp
@@ -61,6 +64,7 @@ add_executable(runtime_scene_cpu_test
     scene/scene_ecs_test.cpp
     scene/scene_play_clone_test.cpp
     scene/scene_game_camera_test.cpp
+    scene/scene_script_test.cpp
     scene/scene_file_test.cpp
     scene/scene_frame_test.cpp
     render/render_input_test.cpp

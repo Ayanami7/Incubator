@@ -5,6 +5,7 @@
 #include <utility>
 
 #include "runtime/core/error/error.h"
+#include "runtime/core/log/logger.h"
 
 namespace Incubator::Editor
 {
@@ -15,39 +16,36 @@ namespace Incubator::Editor
                !projectsModalRequested_ && !saveCameraBookmarkRequested_;
     }
 
-    std::optional<Scene::EntityId> EditorView::selectedRoot(const Scene::Scene& scene) const
-    {
-        const auto selected = controller_.selectedEntities();
-        if (selected.size() != 1)
-            return std::nullopt;
-        const auto entity = scene.lookup(selected.front());
-        if (!entity || entity->parent.valid())
-            return std::nullopt;
-        return entity->id;
-    }
-
     Game::GameSession* EditorView::beginFrame(EditorApp& app)
     {
+        // 在借出场景前优先处理上一帧 update 阶段的脚本错误，安全退回 Edit 并保留未保存编辑。
+        if (game_ && !game_->scriptError().empty())
+        {
+            std::string errorText(game_->scriptError());
+            playAction_ = PlayAction::None;
+            game_.reset();
+            Log::Registry::get("Editor").error("Script error stopped Play: {}", errorText);
+            controller_.operations().setStatus("Script error: " + errorText, true);
+            return nullptr;
+        }
+
         const auto action = std::exchange(playAction_, PlayAction::None);
         switch (action)
         {
             case PlayAction::Play:
-            case PlayAction::MoveSelected:
             {
                 if (!canPlay())
-                    break;
-                const auto target = action == PlayAction::MoveSelected ? selectedRoot(app.scene()) : std::nullopt;
-                if (action == PlayAction::MoveSelected && !target)
                     break;
                 controller_.commitPanelTransactions(app);
                 controller_.cancelInteraction(app.scene(), app.clearColor(), true, true);
                 activeViewportContext_.reset();
                 try
                 {
-                    game_.emplace(app.scene(), app.clearColor(), target);
+                    game_.emplace(app.scene(), app.clearColor(), app.assetSource());
                 }
                 catch (const Error::Exception& error)
                 {
+                    Log::Registry::get("Editor").error("Cannot start Play: {}", error.message());
                     controller_.operations().setStatus("Cannot start Play: " + error.message(), true);
                 }
                 break;

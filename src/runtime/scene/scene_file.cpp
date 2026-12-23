@@ -14,6 +14,7 @@
 #include "runtime/core/error/error.h"
 #include "runtime/core/utils/utf8.h"
 #include "runtime/platform/fileio/fileio.h"
+#include "runtime/resource/script_source.h"
 #include "runtime/scene/detail/scene_file_lights.h"
 #include "runtime/scene/entity.h"
 #include "runtime/scene/scene.h"
@@ -263,12 +264,31 @@ namespace Incubator::Scene
                                            fmt::format("entities[{}].camera.primary: multiple primary cameras", i));
                 hasPrimary |= camera->primary;
             }
+            for (size_t i = 0; i < d.entities.size(); ++i)
+            {
+                const auto& script = d.entities[i].script;
+                if (!script)
+                    continue;
+                try
+                {
+                    if (Resource::normalizeScriptPath(script->path) != script->path)
+                        throw Error::Exception(Error::Code::CONFIG,
+                                               fmt::format("entities[{}].script.path: noncanonical script path", i));
+                }
+                catch (const Error::Exception& e)
+                {
+                    throw Error::Exception(Error::Code::CONFIG,
+                                           fmt::format("entities[{}].script.path: {}", i, e.message()));
+                }
+            }
             throw Error::Exception(Error::Code::CONFIG, "Cannot encode invalid scene settings or entities");
         }
         int minorVersion = 6;
         for (const auto& entity : d.entities)
         {
-            if (entity.camera)
+            if (entity.script)
+                minorVersion = 8;
+            else if (entity.camera && minorVersion < 7)
                 minorVersion = 7;
             if (!entity.model)
                 continue;
@@ -389,6 +409,14 @@ namespace Incubator::Scene
                 key(w, "primary");
                 w.Bool(e.camera->primary);
                 writePerspective(w, e.camera->perspective);
+                w.EndObject();
+            }
+            if (e.script)
+            {
+                key(w, "script");
+                w.StartObject();
+                key(w, "path");
+                text(w, e.script->path);
                 w.EndObject();
             }
             w.EndObject();
@@ -520,8 +548,8 @@ namespace Incubator::Scene
         int minorVersion = 0;
         if (const auto minorIt = doc.FindMember("minorVersion"); minorIt != doc.MemberEnd())
         {
-            if (!minorIt->value.IsInt() || minorIt->value.GetInt() < 0 || minorIt->value.GetInt() > 7)
-                fail("minorVersion", "expected integer in [0, 7]");
+            if (!minorIt->value.IsInt() || minorIt->value.GetInt() < 0 || minorIt->value.GetInt() > 8)
+                fail("minorVersion", "expected integer in [0, 8]");
             minorVersion = minorIt->value.GetInt();
         }
         const auto& entities = member(doc, "entities", "root");
@@ -634,6 +662,21 @@ namespace Incubator::Scene
                         fail(path + ".primary", "multiple primary cameras");
                     item.camera = CameraComponent{readPerspective(it->value, path), primary};
                     hasPrimary |= primary;
+                }
+            }
+            if (minorVersion >= 8)
+            {
+                if (const auto it = e.FindMember("script"); it != e.MemberEnd())
+                {
+                    const auto path = p + ".script";
+                    if (!it->value.IsObject())
+                        fail(path, "expected object");
+                    const auto& scriptPathValue = member(it->value, "path", path);
+                    if (!scriptPathValue.IsString())
+                        fail(path + ".path", "expected non-empty string");
+                    const std::string_view rawPath(scriptPathValue.GetString(), scriptPathValue.GetStringLength());
+                    item.script = ScriptComponent{
+                        checked(path + ".path", [&] { return Resource::normalizeScriptPath(rawPath); })};
                 }
             }
             result.entities.push_back(std::move(item));

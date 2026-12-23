@@ -16,6 +16,7 @@ namespace Incubator::Resource
         Model,
         Texture,
         Dependency,
+        Script,
         File
     };
 

@@ -108,7 +108,7 @@ namespace
         };
         check(replace("\"version\": 1", "\"version\": 2"), "version");
         check(replace("\"version\": 1", "\"version\": 1.0"), "version");
-        check(replace("\"minorVersion\": 6", "\"minorVersion\": 8"), "minorVersion");
+        check(replace("\"minorVersion\": 6", "\"minorVersion\": 9"), "minorVersion");
         check(replace("\"minorVersion\": 6", "\"minorVersion\": -1"), "minorVersion");
         check(replace("\"minorVersion\": 6", "\"minorVersion\": 1.0"), "minorVersion");
         check(replace("\"visible\": false", "\"visible\": 0"), "visible");
@@ -902,7 +902,7 @@ namespace
             return text;
         };
 
-        rejectDecode(replaceFirst(fullJson, "\"minorVersion\": 6", "\"minorVersion\": 8"), "minorVersion");
+        rejectDecode(replaceFirst(fullJson, "\"minorVersion\": 6", "\"minorVersion\": 9"), "minorVersion");
         rejectDecode(replaceFirst(fullJson, "\"minorVersion\": 6", "\"minorVersion\": 99"), "minorVersion");
         rejectDecode(replaceFirst(fullJson, "\"iblEnabled\": true", "\"iblEnabled\": 1"), "display.iblEnabled");
         rejectDecode(replaceFirst(fullJson, "\"fxaaEnabled\": true", "\"fxaaEnabled\": \"true\""), "display.fxaaEnabled");
