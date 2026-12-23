@@ -33,6 +33,7 @@ add_executable(editor_test
     editor_script_creation_test.cpp
     editor_script_navigation_test.cpp
     editor_lua_definitions_test.cpp
+    editor_script_workflow_test.cpp
     editor_command_feedback_test.cpp
     editor_workspace_docs_test.cpp
     editor_workspace_layout_test.cpp

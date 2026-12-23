@@ -128,12 +128,30 @@ namespace Incubator::Editor
         const auto buttonWidth = [&](const char* label) {
             return ImGui::CalcTextSize(label).x + 2.0f * style.FramePadding.x;
         };
+        const bool hasProject = controller_.projectRoot().has_value();
+        const float newScriptWidth = buttonWidth("New Script");
+        if (right - ImGui::GetItemRectMax().x >= newScriptWidth + style.ItemSpacing.x)
+        {
+            ImGui::SameLine();
+            const float slack = right - ImGui::GetCursorScreenPos().x - newScriptWidth;
+            if (slack > 0.0f)
+                ImGui::SetCursorScreenPos({right - newScriptWidth, ImGui::GetCursorScreenPos().y});
+        }
+        ImGui::BeginDisabled(!hasProject);
+        if (ImGui::SmallButton("New Script"))
+        {
+            newScriptName_.fill('\0');
+            newScriptError_.clear();
+            newScriptProjectRoot_ = controller_.projectRoot();
+            newScriptModalRequested_ = true;
+        }
+        ImGui::EndDisabled();
+
         const bool hasParent = !controller_.assetDirectory().empty();
         const float viewWidth = ImGui::CalcTextSize("List").x + ImGui::CalcTextSize("Grid").x +
                                 2.0f * (ImGui::GetFrameHeight() + style.ItemInnerSpacing.x);
-        const float primaryWidth = buttonWidth("Import...") + buttonWidth("New Script") +
-                                   buttonWidth("Refresh") + buttonWidth("More...") +
-                                   3.0f * style.ItemSpacing.x;
+        const float primaryWidth = buttonWidth("Import...") + buttonWidth("Refresh") + buttonWidth("More...") +
+                                   2.0f * style.ItemSpacing.x;
         const float available = ImGui::GetContentRegionAvail().x;
         const bool showRefresh = available >= primaryWidth;
         const bool showAllTools = available >= primaryWidth + viewWidth + 2.0f * style.ItemSpacing.x +
@@ -147,18 +165,6 @@ namespace Incubator::Editor
         bool revealImported = false;
         if (ImGui::SmallButton("Import..."))
             revealImported = importModel(app);
-        const bool hasProject = controller_.projectRoot().has_value();
-        if (available >= buttonWidth("Import...") + buttonWidth("New Script") + style.ItemSpacing.x)
-            ImGui::SameLine();
-        ImGui::BeginDisabled(!hasProject);
-        if (ImGui::SmallButton("New Script"))
-        {
-            newScriptName_.fill('\0');
-            newScriptError_.clear();
-            newScriptProjectRoot_ = controller_.projectRoot();
-            newScriptModalRequested_ = true;
-        }
-        ImGui::EndDisabled();
         const auto refresh = [&] {
             app.thumbnails().clear();
             controller_.browseDirectory(controller_.assetDirectory());
