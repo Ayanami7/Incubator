@@ -183,6 +183,7 @@ namespace Incubator::App
 
         // 先释放与旧项目绑定的 HDRI 环境缓存，避免新项目存在同名路径时误复用旧环境贴图。
         customIblResources_.reset();
+        prepared_.ibl = false;
         activeEnvironmentPath_.clear();
         requestedEnvironmentPath_.reset();
 

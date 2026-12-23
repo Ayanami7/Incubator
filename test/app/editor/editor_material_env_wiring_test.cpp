@@ -265,6 +265,62 @@ namespace
         cleanValidation();
     }
 
+    TEST_F(EditorMaterialEnvWiringTest, ProjectSwitchRestoresStudioAfterCustomHdri)
+    {
+        fs::copy(Utils::Utf8::toFsPath(RUNTIME_TEST_ASSET_DIR) / "ibl", "assets/ibl", fs::copy_options::recursive);
+        fs::create_directories("other/assets");
+        const auto bytes = makeHdrFixture({192, 0, 0, 128}, {192, 0, 0, 128});
+        std::ofstream("assets/warm.hdr", std::ios::binary)
+            .write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
+
+        Editor::EditorApp session(options(), userConfigDir());
+        const auto enableSkybox = [](auto& app) {
+            auto display = app.scene().display();
+            display.skyboxEnabled = true;
+            app.scene().setDisplay(display);
+            app.scene().setIblEnabled(true);
+        };
+        std::vector<uint8_t> studio;
+        int frame = 0;
+        session.run({enableSkybox,
+                     [&](auto& app, const auto&) {
+                         if (++frame > 12)
+                         {
+                             app.requestExit();
+                             FAIL() << "Missing viewport capture";
+                         }
+                         if (frame % 4 != 0)
+                             return;
+                         const auto pixels = app.renderer().captureLastSceneViewport();
+                         ASSERT_TRUE(pixels);
+                         if (frame == 4)
+                         {
+                             studio = pixels->rgba8;
+                             app.scene().setEnvironmentPath("warm.hdr");
+                         }
+                         else if (frame == 8)
+                         {
+                             EXPECT_NE(pixels->rgba8, studio);
+                             app.rebindProjectAssetRoot(sandbox_ / "other/assets");
+                             app.setScene(std::make_unique<Scene::Scene>());
+                             enableSkybox(app);
+                         }
+                         else
+                         {
+                             EXPECT_EQ(pixels->rgba8, studio);
+                             app.requestExit();
+                         }
+                     },
+                     {}, {}, {},
+                     [](auto& app) {
+                         ImGui::SetNextWindowSize({500, 360});
+                         ImGui::Begin("Skybox", nullptr, ImGuiWindowFlags_NoSavedSettings);
+                         app.drawSceneImage();
+                         ImGui::End();
+                     }});
+        EXPECT_EQ(frame, 12);
+    }
+
     TEST_F(EditorMaterialEnvWiringTest, CustomHdriSwitchesSkyboxAndRecoversMissingEnvironmentOnReopen)
     {
         copyShowcaseModels();
