@@ -62,6 +62,8 @@ namespace Incubator::Resource
                 kind = AssetKind::Texture;
             else if (Path::hasExtension(path, "bin") || Path::hasExtension(path, "mtl"))
                 kind = AssetKind::Dependency;
+            else if (Path::hasExtension(path, "lua"))
+                kind = AssetKind::Script;
             result.push_back({entry.name, Path::toLowerASCII(path), kind});
         }
         std::ranges::sort(result, {}, &AssetEntry::path);

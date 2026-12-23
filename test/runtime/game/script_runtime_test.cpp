@@ -2,7 +2,14 @@
 
 #include <gtest/gtest.h>
 
+#include <filesystem>
+#include <fstream>
 #include <string>
+
+#include "runtime/core/utils/utf8.h"
+#include "runtime/platform/fileio/fileio.h"
+#include "runtime/resource/asset_source.h"
+#include "runtime/resource/script_source.h"
 
 namespace Incubator::Game
 {
@@ -121,5 +128,31 @@ namespace Incubator::Game
             EXPECT_TRUE(result.ok) << result.error;
             EXPECT_EQ(runtime.stackTop(), 0);
         }
+    }
+
+    TEST(ScriptRuntimeTest, ExecutesSourceReadFromAssetSource)
+    {
+        const auto root = std::filesystem::temp_directory_path() / "incubator_script_runtime_asset_test";
+        std::filesystem::remove_all(root);
+        const auto scriptFile = root / Utils::Utf8::toFsPath("scripts/check.lua");
+        std::filesystem::create_directories(scriptFile.parent_path());
+        {
+            std::ofstream out(scriptFile, std::ios::binary | std::ios::trunc);
+            ASSERT_TRUE(out.is_open());
+            out << "\xEF\xBB\xBF"
+                << "assert(utf8.len('脚本') == 2)\n";
+        }
+
+        auto fileIO = FileIO::createPlatformFileIO();
+        Resource::AssetSource source(*fileIO, root);
+        const std::string text = Resource::readScriptSource(source, "Scripts/Check.LUA");
+
+        ScriptRuntime runtime;
+        const auto result = runtime.executeChunk(text, "scripts/check.lua");
+        EXPECT_TRUE(result.ok) << result.error;
+        EXPECT_EQ(runtime.stackTop(), 0);
+
+        std::error_code ec;
+        std::filesystem::remove_all(root, ec);
     }
 }  // namespace Incubator::Game

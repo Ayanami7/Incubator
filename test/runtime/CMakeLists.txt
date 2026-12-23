@@ -25,6 +25,7 @@ gtest_discover_tests(runtime_core_cpu_test PROPERTIES LABELS "cpu\\;runtime\\;co
 # 2. Resource 与 Model 导入/加载纯 CPU 测试目标。
 add_executable(runtime_asset_cpu_test
     resource/asset_source_test.cpp
+    resource/script_source_test.cpp
     resource/assimp_fileio_test.cpp
     resource/resource_id_test.cpp
     resource/resource_registry_test.cpp
